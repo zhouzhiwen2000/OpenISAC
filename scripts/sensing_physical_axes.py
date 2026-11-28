@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 
+import numpy as np
+
 from sensing_runtime_protocol import FLAG_BISTATIC, PARAMS_VERSION, ViewerRuntimeParams
 
 C_LIGHT_MPS = 299_792_458.0
@@ -104,3 +106,17 @@ def format_doppler_readout(doppler_hz: float, carrier_hz: float | None = None, *
     factor, unit = doppler_display_units(carrier_hz)
     label = "v_r" if unit == "m/s" else "f_D"
     return f"{label}={doppler_hz * factor:+.{precision}f} {unit}"
+
+
+def estimate_aoa_from_phase(phase_values, center_freq_hz: float, antenna_spacing_m: float):
+    if phase_values is None or len(phase_values) < 2 or center_freq_hz <= 0.0:
+        return None, None
+    x = np.arange(len(phase_values), dtype=np.float64)
+    try:
+        slope = float(np.polyfit(x, phase_values, 1)[0])
+    except Exception:
+        return None, None
+    wavelength = C_LIGHT_MPS / center_freq_hz
+    sin_theta = np.clip(slope * wavelength / (2.0 * np.pi * antenna_spacing_m), -1.0, 1.0)
+    aoa_deg = float(np.degrees(np.arcsin(sin_theta)))
+    return aoa_deg, slope

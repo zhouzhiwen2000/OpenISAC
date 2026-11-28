@@ -642,11 +642,6 @@ function boundCpuValues(model) {
   return [...new Set(values.filter((v) => Number.isFinite(v) && v >= 0))].sort((a, b) => a - b);
 }
 
-/** Legacy helper: critical isolated cores only. */
-function moduleCpuValues(model) {
-  return criticalCpuPlan(model).values;
-}
-
 function defaultCpuSpec(tab = currentTab) {
   const prefs = currentRuntimePrefs(tab);
   if (prefs.isolateBoth) {
@@ -721,10 +716,6 @@ function isolatedCpuPlan(tab = currentTab) {
     source: prefs.isolateBoth ? "both" : "critical",
     critical,
   };
-}
-
-function effectiveIsolateSpec(tab = currentTab) {
-  return isolatedCpuPlan(tab).spec;
 }
 
 function buildClientCpuPlan(tab = currentTab) {
@@ -2447,8 +2438,7 @@ function renderScalarControl(host, field, onChange = () => {}) {
   }
 }
 
-function renderMappingListItems(field, valueCol) {
-  field.items = Array.isArray(field.items) ? field.items : [];
+function renderMappingListItems(field, valueCol, showSimulation) {
   field.items.forEach((item, index) => {
     const channel = document.createElement("div");
     channel.className = "channel-card";
@@ -2457,7 +2447,7 @@ function renderMappingListItems(field, valueCol) {
     channel.appendChild(heading);
     const inner = document.createElement("div");
     inner.className = "kv";
-    field.item_fields.forEach((sub) => {
+    visibleMappingItemFields(field, showSimulation).forEach((sub) => {
       const row = document.createElement("div");
       row.className = "kv-row";
       const value = item[sub.key] ?? "";
@@ -2511,135 +2501,6 @@ function renderMappingListItems(field, valueCol) {
     channel.appendChild(inner);
     valueCol.appendChild(channel);
   });
-}
-
-function renderStructuredMapping(field) {
-  const isUplink = field.type === "uplink_mapping";
-  const holder = document.createElement("div");
-  holder.className = "kv-row";
-  holder.innerHTML = `
-        <div class="key-col">
-          <code>${fieldDisplayKey(field)}</code>
-          <div class="hint">${fieldHintText(field)}</div>
-        </div>
-        <div class="value-col"></div>
-      `;
-  const valueCol = holder.querySelector(".value-col");
-  const card = document.createElement("div");
-  card.className = "simulation-card";
-
-  const scalarGrid = document.createElement("div");
-  scalarGrid.className = "simulation-grid";
-  for (const sub of field.scalar_fields || []) {
-    const row = document.createElement("div");
-    row.className = "field";
-    row.innerHTML = `
-          <label>${sub.key}</label>
-          <div class="hint">${fieldHintText(sub)}</div>
-        `;
-    renderScalarControl(row, sub);
-    scalarGrid.appendChild(row);
-  }
-  card.appendChild(scalarGrid);
-
-  for (const listField of field.list_fields || []) {
-    listField.items = Array.isArray(listField.items) ? listField.items : [];
-    const listBlock = document.createElement("div");
-    listBlock.className = "simulation-list";
-    const head = document.createElement("div");
-    head.className = "simulation-list-head";
-    head.innerHTML = `
-          <div>
-            <code>${listField.key}</code>
-            <div class="hint">${listField.display_comment || listField.comment || ""}</div>
-          </div>
-        `;
-    const addBtn = document.createElement("button");
-    addBtn.className = "btn";
-    addBtn.textContent = "Add";
-    addBtn.addEventListener("click", () => {
-      listField.items.push({ ...(listField.default_item || {}) });
-      listField.is_set = true;
-      renderSections();
-    });
-    head.appendChild(addBtn);
-    listBlock.appendChild(head);
-
-    const itemsHost = document.createElement("div");
-    itemsHost.className = "planner-block-list";
-    listField.items.forEach((item, index) => {
-      const block = document.createElement("div");
-      block.className = "planner-block";
-      const blockHead = document.createElement("div");
-      blockHead.className = "planner-block-head";
-      const strong = document.createElement("strong");
-      strong.textContent = `${listField.key}[${index}]`;
-      const removeBtn = document.createElement("button");
-      removeBtn.className = "btn danger";
-      removeBtn.textContent = "Delete";
-      removeBtn.addEventListener("click", () => {
-        listField.items.splice(index, 1);
-        listField.is_set = true;
-        renderSections();
-      });
-      blockHead.appendChild(strong);
-      blockHead.appendChild(removeBtn);
-      block.appendChild(blockHead);
-      const grid = document.createElement("div");
-      grid.className = "planner-block-grid";
-      for (const sub of listField.item_fields || []) {
-        const cell = document.createElement("div");
-        cell.innerHTML = `<label>${sub.key}</label>`;
-        const input = document.createElement("input");
-        input.type = "text";
-        input.value = item[sub.key] === null || item[sub.key] === undefined ? "" : String(item[sub.key]);
-        input.addEventListener("input", () => {
-          item[sub.key] = input.value;
-          listField.is_set = true;
-        });
-        cell.appendChild(input);
-        if (sub.display_comment || sub.comment) {
-          const hint = document.createElement("div");
-          hint.className = "hint";
-          hint.textContent = sub.display_comment || sub.comment;
-          cell.appendChild(hint);
-        }
-        grid.appendChild(cell);
-      }
-      block.appendChild(grid);
-      itemsHost.appendChild(block);
-    });
-    if (!listField.items.length) {
-      const empty = document.createElement("div");
-      empty.className = "planner-empty";
-      empty.textContent = "No entries";
-      itemsHost.appendChild(empty);
-    }
-    listBlock.appendChild(itemsHost);
-    card.appendChild(listBlock);
-  }
-
-  const extraRow = document.createElement("div");
-  extraRow.className = "kv-row";
-  extraRow.innerHTML = `
-        <div class="key-col">
-          <code>extra</code>
-          <div class="hint">Additional ${isUplink ? "uplink" : "simulation"} keys not represented above.</div>
-        </div>
-        <div class="value-col"></div>
-      `;
-  const extraHost = extraRow.querySelector(".value-col");
-  const extraTextarea = document.createElement("textarea");
-  extraTextarea.value = field.extra_text || "";
-  extraTextarea.rows = Math.max(3, Math.min(10, extraTextarea.value.split("\n").length + 1));
-  extraTextarea.addEventListener("input", () => {
-    field.extra_text = extraTextarea.value;
-  });
-  extraHost.appendChild(extraTextarea);
-  card.appendChild(extraRow);
-
-  valueCol.appendChild(card);
-  return holder;
 }
 
 function renderUplinkMappingRows(field) {
@@ -2954,68 +2815,7 @@ function renderSections() {
               <div class="value-col"></div>
             `;
         const valueCol = holder.querySelector(".value-col");
-        field.items.forEach((item, index) => {
-          const channel = document.createElement("div");
-          channel.className = "channel-card";
-          const heading = document.createElement("h4");
-          heading.textContent = `${fieldDisplayKey(field)}[${index}]`;
-          channel.appendChild(heading);
-          const inner = document.createElement("div");
-          inner.className = "kv";
-          visibleMappingItemFields(field, showSimulation).forEach((sub) => {
-            const row = document.createElement("div");
-            row.className = "kv-row";
-            const value = item[sub.key] ?? "";
-            row.innerHTML = `
-                  <div class="key-col">
-                    <code>${sub.key}</code>
-                    <div class="hint">${sub.display_comment || sub.comment || ""}</div>
-                  </div>
-                  <div class="value-col"></div>
-                `;
-            const controlHost = row.querySelector(".value-col");
-            if (sub.kind === "bool") {
-              const wrapper = document.createElement("label");
-              wrapper.className = "checkbox-row";
-              const input = document.createElement("input");
-              input.type = "checkbox";
-              input.checked = Boolean(value);
-              input.addEventListener("change", () => {
-                item[sub.key] = input.checked;
-              });
-              wrapper.appendChild(input);
-              controlHost.appendChild(wrapper);
-            } else if (Array.isArray(sub.options) && sub.options.length) {
-              const select = document.createElement("select");
-              for (const optionValue of sub.options) {
-                const option = document.createElement("option");
-                option.value = String(optionValue);
-                option.textContent = String(optionValue);
-                select.appendChild(option);
-              }
-              select.value = value === null || value === undefined ? "" : String(value);
-              if (!sub.options.map(String).includes(select.value) && sub.options.length) {
-                select.value = String(sub.options[0]);
-                item[sub.key] = select.value;
-              }
-              select.addEventListener("change", () => {
-                item[sub.key] = select.value;
-              });
-              controlHost.appendChild(select);
-            } else {
-              const input = document.createElement("input");
-              input.type = "text";
-              input.value = value === null || value === undefined ? "" : String(value);
-              input.addEventListener("input", () => {
-                item[sub.key] = input.value;
-              });
-              controlHost.appendChild(input);
-            }
-            inner.appendChild(row);
-          });
-          channel.appendChild(inner);
-          valueCol.appendChild(channel);
-        });
+        renderMappingListItems(field, valueCol, showSimulation);
         kv.appendChild(holder);
         continue;
       }

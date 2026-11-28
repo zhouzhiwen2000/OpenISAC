@@ -22,6 +22,7 @@
 #include "AirFrameTxGate.hpp"
 #include "TxBurstRecovery.hpp"
 #include "LDPCCodec.hpp"
+#include "MeasurementCsv.hpp"
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
@@ -32,82 +33,6 @@
 #include <filesystem>
 
 // Type aliases are now defined in Common.hpp
-
-namespace {
-
-const char* tx_async_event_code_to_string(radio::AsyncEvent event_code) {
-    switch (event_code) {
-    case radio::AsyncEvent::BurstAck:
-        return "BURST_ACK";
-    case radio::AsyncEvent::Underflow:
-        return "UNDERFLOW";
-    case radio::AsyncEvent::SeqError:
-        return "SEQ_ERROR";
-    case radio::AsyncEvent::TimeError:
-        return "TIME_ERROR";
-    case radio::AsyncEvent::UnderflowInPacket:
-        return "UNDERFLOW_IN_PACKET";
-    case radio::AsyncEvent::SeqErrorInBurst:
-        return "SEQ_ERROR_IN_BURST";
-    case radio::AsyncEvent::UserPayload:
-        return "USER_PAYLOAD";
-    default:
-        return "UNKNOWN";
-    }
-}
-
-std::string csv_escape(const std::string& value) {
-    if (value.find_first_of(",\"\n") == std::string::npos) {
-        return value;
-    }
-    std::string escaped;
-    escaped.reserve(value.size() + 2);
-    escaped.push_back('"');
-    for (char ch : value) {
-        if (ch == '"') {
-            escaped.push_back('"');
-        }
-        escaped.push_back(ch);
-    }
-    escaped.push_back('"');
-    return escaped;
-}
-
-bool append_csv_row(const std::string& path, const std::vector<std::string>& header,
-                    const std::vector<std::string>& row) {
-    if (path.empty() || header.size() != row.size()) {
-        return false;
-    }
-    try {
-        const std::filesystem::path csv_path(path);
-        if (csv_path.has_parent_path()) {
-            std::filesystem::create_directories(csv_path.parent_path());
-        }
-        const bool write_header = !std::filesystem::exists(csv_path);
-        std::ofstream out(path, std::ios::app);
-        if (!out) {
-            return false;
-        }
-        auto write_line = [&out](const std::vector<std::string>& cols) {
-            for (size_t i = 0; i < cols.size(); ++i) {
-                if (i > 0) {
-                    out << ',';
-                }
-                out << csv_escape(cols[i]);
-            }
-            out << '\n';
-        };
-        if (write_header) {
-            write_line(header);
-        }
-        write_line(row);
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
-}
-
-} // namespace
 
 struct QueuedTxFrame {
     AlignedVector samples;
@@ -1083,14 +1008,6 @@ private:
         }
     }
 
-    void _set_alignment_for_channel(uint32_t ch_id, int32_t value) {
-        if (ch_id >= _sensing_channels.size()) {
-            LOG_G_WARN_M(Sensing) << "Invalid sensing channel id for ALGN: " << ch_id;
-            return;
-        }
-        _sensing_channels[ch_id]->set_alignment(value);
-    }
-
     void _set_target_alignment_for_channel(uint32_t ch_id, int32_t value) {
         if (ch_id >= _sensing_channels.size()) {
             LOG_G_WARN_M(Sensing) << "Invalid sensing channel id for target ALGN: " << ch_id;
@@ -1826,7 +1743,7 @@ private:
             std::to_string(_cfg.measurement.measurement_payload_bytes),
             std::to_string(_cfg.measurement.measurement_prbs_seed),
         };
-        if (!append_csv_row(_measurement_summary_path, header, row)) {
+        if (!measurement::append_csv_row(_measurement_summary_path, header, row)) {
             LOG_G_WARN_M(Config) << "Failed to append measurement epoch row to " << _measurement_summary_path;
         }
     }

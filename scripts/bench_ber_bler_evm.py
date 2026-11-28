@@ -5,8 +5,6 @@ import argparse
 import datetime as dt
 import math
 import os
-import socket
-import struct
 import subprocess
 import time
 from pathlib import Path

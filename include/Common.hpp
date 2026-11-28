@@ -9,7 +9,6 @@
 #include <omp.h>
 #endif
 
-#include <vector>
 #include <complex>
 #include <functional>
 #include <array>
@@ -45,8 +44,10 @@
 #endif
 #include <fftw3.h>
 #include <boost/circular_buffer.hpp>
-#include <functional>
 #include <unordered_map>
+#include "AlignedVector.hpp"
+#include "BufferPool.hpp"
+#include "ErtmDebugFrame.hpp"
 #include "DigitalModulation.hpp"
 #include "LdpcRateMatching.hpp"
 #include "RadioTypes.hpp"
@@ -61,53 +62,10 @@
 #include <iomanip>
 #include <sstream>
 #include <queue>
-#include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <yaml-cpp/yaml.h>
 #include "AsyncLogger.hpp"
 #include "ZmqTransport.hpp"
-
-/**
- * @brief STL-compliant Aligned Memory Allocator.
- * 
- * Ensures that allocated memory is aligned to specific boundaries (default 64 bytes).
- * This is critical for SIMD operations (AVX2/AVX-512) and other low-level optimizations.
- */
-template <typename T, size_t Alignment = 64> class AlignedAllocator {
-public:
-    using value_type = T;
-    using pointer = T*;
-    using const_pointer = const T*;
-    using size_type = size_t;
-
-    template <class U> struct rebind {
-        using other = AlignedAllocator<U, Alignment>;
-    };
-
-    bool operator==(const AlignedAllocator&) const { return true; }
-    bool operator!=(const AlignedAllocator& other) const { return !(*this == other); }
-
-    pointer allocate(size_type n) {
-        if (n > (std::numeric_limits<size_type>::max() / sizeof(value_type))) {
-            throw std::bad_alloc();
-        }
-        size_type bytes = n * sizeof(value_type);
-        size_type aligned_bytes = (bytes + Alignment - 1) & ~(Alignment - 1);
-        void* ptr = std::aligned_alloc(Alignment, aligned_bytes);
-        if (!ptr)
-            throw std::bad_alloc();
-        return static_cast<pointer>(ptr);
-    }
-
-    void deallocate(pointer p, size_type) { std::free(p); }
-};
-
-// Type Definitions (64-byte alignment for AVX-512 optimization)
-using AlignedVector = std::vector<std::complex<float>, AlignedAllocator<std::complex<float>, 64>>;
-using AlignedFloatVector = std::vector<float, AlignedAllocator<float, 64>>;
-using AlignedIntVector = std::vector<int, AlignedAllocator<int, 64>>;
-using SymbolVector = std::vector<AlignedVector>;
 
 inline constexpr const char* kEqualizerModeZf = "zf";
 inline constexpr const char* kEqualizerModeMmse = "mmse";
@@ -606,224 +564,6 @@ struct SensingMetadata {
         return !cfar_enabled && !micro_doppler_enabled && cfar_points.empty() && target_clusters.empty() &&
                micro_doppler_spectrum.empty() && cfar_hits == 0 && cfar_shown_hits == 0;
     }
-};
-
-/**
- * @brief Thread-safe Object Pool for Memory Reuse.
- * 
- * Provides a pool of pre-allocated objects that can be acquired and released
- * to avoid repeated heap allocations. Uses mutex-based synchronization for
- * thread safety. Objects are created using a factory function that allows
- * custom initialization (e.g., pre-sized vectors).
- * 
- * Usage pattern:
- * - Producer thread: acquire() -> use object -> move to consumer
- * - Consumer thread: use object -> release() to return to pool
- * 
- * If the pool is empty when acquire() is called, a new object is created
- * using the factory function (graceful degradation).
- * 
- * @tparam T Type of objects to pool (must be movable)
- */
-template <typename T> class ObjectPool {
-public:
-    using FactoryFunc = std::function<T()>;
-
-    /**
-     * @brief Construct an object pool with initial capacity.
-     * 
-     * @param initial_size Number of objects to pre-allocate
-     * @param factory Function that creates a new properly-initialized object
-     */
-    ObjectPool(size_t initial_size, FactoryFunc factory, size_t max_available = 0)
-        : _factory(std::move(factory)), _max_available(max_available) {
-        _pool.reserve(initial_size);
-        for (size_t i = 0; i < initial_size; ++i) {
-            _pool.push_back(_factory());
-        }
-    }
-
-    /**
-     * @brief Acquire an object from the pool.
-     * 
-     * If the pool is empty, creates a new object using the factory function.
-     * The returned object is moved out of the pool.
-     * 
-     * @return T An object ready for use
-     */
-    T acquire() {
-        std::lock_guard<std::mutex> lock(_mutex);
-        if (_pool.empty()) {
-            // Pool exhausted, create new object
-            return _factory();
-        }
-        T obj = std::move(_pool.back());
-        _pool.pop_back();
-        return obj;
-    }
-
-    /**
-     * @brief Return an object to the pool for reuse.
-     * 
-     * The object is moved into the pool. Caller should not use the
-     * object after calling release().
-     * 
-     * @param obj Object to return to the pool
-     */
-    void release(T&& obj) {
-        std::lock_guard<std::mutex> lock(_mutex);
-        if (_max_available > 0 && _pool.size() >= _max_available) {
-            return;
-        }
-        _pool.push_back(std::move(obj));
-    }
-
-    /**
-     * @brief Get the number of available objects in the pool.
-     * 
-     * @return size_t Number of objects currently in the pool
-     */
-    size_t available() const {
-        std::lock_guard<std::mutex> lock(_mutex);
-        return _pool.size();
-    }
-
-    /**
-     * @brief Pre-allocate additional objects into the pool.
-     * 
-     * @param count Number of additional objects to create
-     */
-    void prefill(size_t count) {
-        std::lock_guard<std::mutex> lock(_mutex);
-        _pool.reserve(_pool.size() + count);
-        for (size_t i = 0; i < count; ++i) {
-            _pool.push_back(_factory());
-        }
-    }
-
-private:
-    FactoryFunc _factory;
-    size_t _max_available = 0;
-    std::vector<T> _pool;
-    mutable std::mutex _mutex;
-};
-
-/**
- * @brief Single-producer single-consumer fixed-slot ring buffer.
- *
- * Storage is pre-allocated at construction/reset time and then reused without
- * further allocation. The producer and consumer communicate only through the
- * atomic head/tail indices, so queue access itself is lock-free.
- *
- * @tparam T Slot type stored in the ring.
- */
-template <typename T> class SPSCRingBuffer {
-public:
-    using FactoryFunc = std::function<T()>;
-    using value_type = T;
-
-    SPSCRingBuffer() = default;
-
-    explicit SPSCRingBuffer(size_t capacity) {
-        reset(capacity, []() { return T{}; });
-    }
-
-    SPSCRingBuffer(size_t capacity, FactoryFunc factory) { reset(capacity, std::move(factory)); }
-
-    SPSCRingBuffer(const SPSCRingBuffer&) = delete;
-    SPSCRingBuffer& operator=(const SPSCRingBuffer&) = delete;
-
-    template <typename Factory> void reset(size_t capacity, Factory&& factory) {
-        _slots.clear();
-        _slots.reserve(capacity);
-        for (size_t i = 0; i < capacity; ++i) {
-            _slots.push_back(factory());
-        }
-        _head.store(0, std::memory_order_relaxed);
-        _tail.store(0, std::memory_order_relaxed);
-    }
-
-    bool empty() const {
-        return _head.load(std::memory_order_acquire) == _tail.load(std::memory_order_acquire);
-    }
-
-    bool full() const {
-        if (_slots.empty()) {
-            return true;
-        }
-        const size_t head = _head.load(std::memory_order_acquire);
-        const size_t tail = _tail.load(std::memory_order_acquire);
-        return (head - tail) >= _slots.size();
-    }
-
-    size_t size() const {
-        const size_t head = _head.load(std::memory_order_acquire);
-        const size_t tail = _tail.load(std::memory_order_acquire);
-        return head - tail;
-    }
-
-    size_t capacity() const { return _slots.size(); }
-
-    T* producer_slot() {
-        if (_slots.empty()) {
-            return nullptr;
-        }
-        const size_t head = _head.load(std::memory_order_relaxed);
-        const size_t tail = _tail.load(std::memory_order_acquire);
-        if ((head - tail) >= _slots.size()) {
-            return nullptr;
-        }
-        return &_slots[head % _slots.size()];
-    }
-
-    void producer_commit() {
-        const size_t head = _head.load(std::memory_order_relaxed);
-        _head.store(head + 1, std::memory_order_release);
-    }
-
-    template <typename U> bool try_push(U&& value) {
-        T* slot = producer_slot();
-        if (slot == nullptr) {
-            return false;
-        }
-        *slot = std::forward<U>(value);
-        producer_commit();
-        return true;
-    }
-
-    T* consumer_slot() {
-        if (_slots.empty()) {
-            return nullptr;
-        }
-        const size_t tail = _tail.load(std::memory_order_relaxed);
-        const size_t head = _head.load(std::memory_order_acquire);
-        if (tail == head) {
-            return nullptr;
-        }
-        return &_slots[tail % _slots.size()];
-    }
-
-    void consumer_pop() {
-        const size_t tail = _tail.load(std::memory_order_relaxed);
-        _tail.store(tail + 1, std::memory_order_release);
-    }
-
-    bool try_pop(T& out) {
-        T* slot = consumer_slot();
-        if (slot == nullptr) {
-            return false;
-        }
-        out = std::move(*slot);
-        consumer_pop();
-        return true;
-    }
-
-    void clear() { _tail.store(_head.load(std::memory_order_acquire), std::memory_order_release); }
-
-private:
-    std::vector<T> _slots;
-    std::atomic<size_t> _head{0};
-    std::atomic<size_t> _tail{0};
 };
 
 /**
@@ -5861,22 +5601,6 @@ public:
     }
 };
 
-/**
- * @brief Owned eRTM debug frame handed from DSP to the asynchronous sender.
- *
- * Keeping the multipart buffers alive in one movable object lets the producer
- * enqueue without calling the ZeroMQ socket.  The sender thread only builds
- * byte views after it owns the frame.
- */
-struct ErtmDebugFrameData {
-    std::vector<uint8_t> header;
-    AlignedVector uplink_delay;
-    AlignedVector downlink_delay;
-    std::vector<float> correlation;
-    AlignedVector corrected_uplink_delay;
-    AlignedVector corrected_downlink_delay;
-};
-
 inline std::vector<zmq_transport::MsgPart> make_ertm_debug_msg_parts(const ErtmDebugFrameData& frame) {
     return {
         {frame.header.data(), frame.header.size()},
@@ -6232,63 +5956,14 @@ private:
         return fd.data.size();
     }
 
-    static uint16_t _float32_to_half_bits(float value) {
-        uint32_t bits = 0;
-        std::memcpy(&bits, &value, sizeof(bits));
-
-        const uint32_t sign = (bits >> 16) & 0x8000u;
-        uint32_t exponent = (bits >> 23) & 0xFFu;
-        uint32_t mantissa = bits & 0x7FFFFFu;
-
-        if (exponent == 0xFFu) {
-            if (mantissa != 0) {
-                return static_cast<uint16_t>(sign | 0x7E00u);
-            }
-            return static_cast<uint16_t>(sign | 0x7C00u);
-        }
-
-        if (exponent == 0) {
-            return static_cast<uint16_t>(sign);
-        }
-
-        int32_t half_exponent = static_cast<int32_t>(exponent) - 127 + 15;
-        if (half_exponent >= 31) {
-            return static_cast<uint16_t>(sign | 0x7C00u);
-        }
-        if (half_exponent <= 0) {
-            if (half_exponent < -10) {
-                return static_cast<uint16_t>(sign);
-            }
-            mantissa |= 0x800000u;
-            const uint32_t shift = static_cast<uint32_t>(14 - half_exponent);
-            uint32_t rounded = mantissa >> shift;
-            const uint32_t round_bit = 1u << (shift - 1);
-            if ((mantissa & round_bit) && (((mantissa & (round_bit - 1u)) != 0u) || (rounded & 0x1u))) {
-                ++rounded;
-            }
-            return static_cast<uint16_t>(sign | rounded);
-        }
-
-        mantissa += 0x1000u;
-        if (mantissa & 0x800000u) {
-            mantissa = 0;
-            ++half_exponent;
-            if (half_exponent >= 31) {
-                return static_cast<uint16_t>(sign | 0x7C00u);
-            }
-        }
-
-        return static_cast<uint16_t>(sign | (static_cast<uint32_t>(half_exponent) << 10) | (mantissa >> 13));
-    }
-
     static void _append_cf16_payload(std::vector<uint8_t>& out, const std::complex<float>* data_ptr,
                                      size_t data_size) {
         const size_t start = out.size();
         out.resize(start + data_size * sensing_on_wire_complex_bytes(SensingOnWireFormat::ComplexFloat16));
         auto* dst = out.data() + static_cast<std::ptrdiff_t>(start);
         for (size_t i = 0; i < data_size; ++i) {
-            const uint16_t re_bits = _float32_to_half_bits(data_ptr[i].real());
-            const uint16_t im_bits = _float32_to_half_bits(data_ptr[i].imag());
+            const uint16_t re_bits = float32_to_half_ieee_bits(data_ptr[i].real());
+            const uint16_t im_bits = float32_to_half_ieee_bits(data_ptr[i].imag());
             std::memcpy(dst + i * 4, &re_bits, sizeof(re_bits));
             std::memcpy(dst + i * 4 + sizeof(re_bits), &im_bits, sizeof(im_bits));
         }

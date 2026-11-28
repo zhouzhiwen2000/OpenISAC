@@ -259,7 +259,6 @@ def main():
     num_antennas = max(1, int(args.rx_ant))
     spacing_lambda = float(args.array_spacing)
     look_angle = float(args.look_angle)
-    last_range_time_m = None
     last_rd_m = None
     last_range_bin_est = None
     last_doppler_bin_est = None
@@ -328,7 +327,6 @@ def main():
         last_rd_mag = rd_mag
         last_range_m = range_m
         last_vel_mps = vel_mps
-        last_range_time_m = range_time_m
         last_rd_m = rd_m
         last_range_bin_est = int(peak_range_idx)
         last_doppler_bin_est = int(peak_vel_idx)

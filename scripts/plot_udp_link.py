@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 from collections import deque
 from fractions import Fraction
-import json
 import math
 import sys
 import time

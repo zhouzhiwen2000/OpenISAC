@@ -38,7 +38,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 try:
     import yaml
@@ -1393,9 +1393,9 @@ def run_application(
         "systemd-run",
         f"--slice={RT_SLICE}",
         "--pty",
-        f"-p",
+        "-p",
         f"AllowedCPUs={format_cpu_list(process_cpus)}",
-        f"-p",
+        "-p",
         f"WorkingDirectory={workdir}",
         *run_env_args,
         *command,

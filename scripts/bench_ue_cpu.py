@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import os
 import resource
 import subprocess
@@ -10,16 +9,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from bench_utils import (
+    collect_unit_logs,
     apply_fft_sample_rate_sweep,
     load_yaml,
-    mean_of,
-    peak_of,
     safe_stem,
     sample_cpu_usage_with_threads,
     save_yaml,
-    summarize_thread_rows,
+    write_cpu_run_summary,
+    write_cpu_sweep_summary,
     terminate_process_tree,
-    write_csv,
 )
 
 
@@ -268,16 +266,6 @@ def launch_ue_with_isolation(
     return launcher, main_pid, log_since
 
 
-def collect_unit_logs(unit_name: str, since_epoch: float) -> bytes:
-    since_text = dt.datetime.fromtimestamp(since_epoch).strftime("%Y-%m-%d %H:%M:%S.%f")
-    result = subprocess.run(
-        ["journalctl", "-u", unit_name, "--since", since_text, "--no-pager", "--output", "cat"],
-        capture_output=True,
-        check=False,
-    )
-    return result.stdout
-
-
 def stop_unit(unit_name: str) -> None:
     subprocess.run(["systemctl", "stop", unit_name], capture_output=True, check=False)
 
@@ -338,7 +326,6 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     summary_rows: list[dict[str, object]] = []
-    dynamic_role_fields: set[str] = set()
     for sample_rate in sample_rates:
         for fft_size in fft_sizes:
             run_id = f"demod_sr{safe_stem(str(int(sample_rate)))}_fft{fft_size}"
@@ -433,90 +420,13 @@ def main() -> None:
                 raise RuntimeError(f"Failed to launch UE for run {run_id}")
 
             role_map = build_demod_role_map(demod_cfg, demod_pid)
-            role_rows = summarize_thread_rows(thread_rows, role_map)
-            for row in thread_rows:
-                row["role"] = role_map.get((int(row["pid"]), str(row["allowed_cpus"])), "")
-                row["run_id"] = run_id
-            for row in role_rows:
-                row["run_id"] = run_id
-
-            write_csv(
-                run_dir / "thread_cpu_summary.csv",
-                [
-                    "run_id",
-                    "pid",
-                    "tid",
-                    "comm",
-                    "allowed_cpus",
-                    "last_processor",
-                    "role",
-                    "avg_cpu_pct",
-                    "peak_cpu_pct",
-                    "samples",
-                ],
-                thread_rows,
-            )
-            write_csv(
-                run_dir / "thread_role_cpu_summary.csv",
-                [
-                    "run_id",
-                    "pid",
-                    "allowed_cpus",
-                    "role",
-                    "avg_cpu_pct",
-                    "peak_cpu_pct",
-                    "thread_count",
-                    "threads",
-                ],
-                role_rows,
-            )
-
-            role_metrics: dict[str, object] = {}
-            for row in role_rows:
-                role = str(row.get("role", "")).strip()
-                if not role:
-                    continue
-                role_key = safe_stem(role)
-                avg_field = f"{role_key}_avg_cpu_pct"
-                peak_field = f"{role_key}_peak_cpu_pct"
-                role_metrics[avg_field] = row["avg_cpu_pct"]
-                role_metrics[peak_field] = row["peak_cpu_pct"]
-                dynamic_role_fields.add(avg_field)
-                dynamic_role_fields.add(peak_field)
-
             summary_rows.append(
-                {
-                    "run_id": run_id,
-                    "sample_rate": sample_rate,
-                    "fft_size": fft_size,
-                    "avg_cpu_pct": mean_of(cpu_rows, "proc_cpu_pct"),
-                    "peak_cpu_pct": peak_of(cpu_rows, "proc_cpu_pct"),
-                    "avg_host_cpu_pct": mean_of(cpu_rows, "host_cpu_pct"),
-                    "peak_host_cpu_pct": peak_of(cpu_rows, "host_cpu_pct"),
-                    "thread_cpu_summary": str(run_dir / "thread_cpu_summary.csv"),
-                    "thread_role_cpu_summary": str(run_dir / "thread_role_cpu_summary.csv"),
-                    "isolated_cpu_spec": isolated_cpu_spec,
-                    "run_dir": str(run_dir),
-                    **role_metrics,
-                }
+                write_cpu_run_summary(
+                    run_dir, run_id, sample_rate, fft_size, isolated_cpu_spec, cpu_rows, thread_rows, role_map
+                )
             )
 
-    base_fields = [
-        "run_id",
-        "sample_rate",
-        "fft_size",
-        "avg_cpu_pct",
-        "peak_cpu_pct",
-        "avg_host_cpu_pct",
-        "peak_host_cpu_pct",
-        "thread_cpu_summary",
-        "thread_role_cpu_summary",
-        "isolated_cpu_spec",
-        "run_dir",
-    ]
-    write_csv(
-        args.output_dir / "debs_cpu_summary.csv", base_fields + sorted(dynamic_role_fields), summary_rows
-    )
+    write_cpu_sweep_summary(args.output_dir / "debs_cpu_summary.csv", summary_rows)
 
 
 if __name__ == "__main__":

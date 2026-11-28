@@ -4,7 +4,6 @@ import argparse
 import datetime
 import logging
 import os
-import socket
 import struct
 import sys
 import threading
@@ -16,11 +15,11 @@ from queue import Empty, Full, Queue
 import numpy as np
 import pyqtgraph as pg
 import scipy.io as sio
-import yaml
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from sensing_plot_axes import SensingPlotAxes
-from sensing_physical_axes import image_bounds_from_centers, physical_axes
+from sensing_phase_calibration import estimate_phase_bias_from_samples, normalize_channel_bias_vector
+from sensing_physical_axes import estimate_aoa_from_phase, image_bounds_from_centers, physical_axes
 
 from sensing_detection import build_detection_views
 import zmq
@@ -54,15 +53,11 @@ DEFAULT_PORT_BI = 8889
 DEFAULT_DISPLAY_RANGE_BINS = 256
 DEFAULT_DISPLAY_DOPPLER_BINS = 128
 PENDING_BUNDLE_LIMIT = 8
-C_LIGHT_MPS = 299792458.0
 # Physical ULA element spacing in metres.  Overridden by --antenna-spacing-m and
 # the UI field so this default only applies when neither source is given.
 ANTENNA_SPACING_M = 42.83e-3
 PHASE_CALIBRATION_TARGET_SAMPLES = 300
 PHASE_CALIBRATION_PROGRESS_INTERVAL = 25
-PHASE_CALIBRATION_MAD_SCALE = 3.5
-PHASE_CALIBRATION_MIN_ERROR = 0.05
-PHASE_CALIBRATION_MIN_INLIERS = 80
 PHASE_CALIBRATION_AUTO_SAVE = True
 TARGET_SECTOR_HALF_ANGLE_DEG = 90.0
 TARGET_SECTOR_POINT_LIMIT = 5
@@ -1646,20 +1641,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self.btn_calibrate.setText("Start Phase Calibration")
             self.btn_calibrate.setStyleSheet("")
 
-    def _normalize_channel_bias_vector(self, bias_vector: np.ndarray) -> np.ndarray:
-        channels = self.runtime.channel_count()
-        vec = np.asarray(bias_vector, dtype=np.complex128)
-        if vec.ndim != 1 or vec.shape[0] != channels:
-            return np.ones(channels, dtype=np.complex128)
-        if not np.all(np.isfinite(vec.real)) or not np.all(np.isfinite(vec.imag)):
-            return np.ones(channels, dtype=np.complex128)
-        ref = vec[0]
-        if np.abs(ref) <= 1e-12:
-            return np.ones(channels, dtype=np.complex128)
-        vec = vec / ref
-        vec[0] = 1.0 + 0.0j
-        return vec
-
     def _format_complex_bias_vector(self, bias_vector: np.ndarray) -> str:
         mags = np.abs(bias_vector)
         phases = np.unwrap(np.angle(bias_vector).astype(np.float64))
@@ -1693,7 +1674,7 @@ class MainWindow(QtWidgets.QMainWindow):
         fname = f"./capture/capture_phase_calibration_{status}_{ts}.mat"
         try:
             os.makedirs("./capture", exist_ok=True)
-            bias_vec = self._normalize_channel_bias_vector(bias_vector)
+            bias_vec = normalize_channel_bias_vector(bias_vector, self.runtime.channel_count())
             payload = {
                 "status": status,
                 "channel_bias_vector": np.asarray(bias_vec, dtype=np.complex128),
@@ -1742,7 +1723,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         if not np.all(np.isfinite(bias_vec.real)) or not np.all(np.isfinite(bias_vec.imag)):
             return False
-        self.channel_bias_vector = self._normalize_channel_bias_vector(bias_vec)
+        self.channel_bias_vector = normalize_channel_bias_vector(bias_vec, self.runtime.channel_count())
         self.phase_calibrated = True
         self.phase_calibration_last_saved_path = str(path)
         center_freq_raw = data.get("center_freq_hz")
@@ -1905,7 +1886,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 phase_result = self._compute_phase_vectors_at(d_idx, r_idx)
                 if phase_result is not None:
                     _, _, _, _, phase_comp = phase_result
-                    aoa_deg, _ = self._estimate_aoa_from_phase(phase_comp)
+                    aoa_deg, _ = estimate_aoa_from_phase(
+                        phase_comp, self.center_freq_hz, self.antenna_spacing_m
+                    )
                     if aoa_deg is not None:
                         aoa_text = f"AoA={aoa_deg:+6.1f}deg"
             lines.append(
@@ -1994,48 +1977,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_phase_calibration_button()
         print(f"Phase calibration cancelled: {reason} (collected {sample_count} valid samples)")
 
-    def _estimate_phase_bias_from_samples(self, samples: np.ndarray):
-        if samples is None or samples.ndim != 2 or samples.shape[0] == 0:
-            return None, None, None
-        samples = samples.astype(np.complex128, copy=False)
-        compare = samples[:, 1:] if samples.shape[1] > 1 else samples
-        if compare.shape[1] == 0:
-            return None, None, None
-        safe_compare = np.where(np.abs(compare) > 1e-12, compare, 1.0 + 0.0j)
-        if samples.shape[0] == 1:
-            center = samples[0]
-        else:
-            pairwise_ratio = compare[:, None, :] / safe_compare[None, :, :]
-            pairwise_error = np.mean(np.square(np.abs(pairwise_ratio - 1.0)), axis=2)
-            center_idx = int(np.argmin(np.median(pairwise_error, axis=1)))
-            center = samples[center_idx]
-        center_compare = center[1:] if center.shape[0] > 1 else center
-        safe_center_compare = np.where(np.abs(center_compare) > 1e-12, center_compare, 1.0 + 0.0j)
-        sample_ratio = compare / safe_center_compare[None, :]
-        sample_error = np.sqrt(np.mean(np.square(np.abs(sample_ratio - 1.0)), axis=1))
-        median_error = float(np.median(sample_error))
-        mad_error = float(np.median(np.abs(sample_error - median_error)))
-        robust_sigma = max(1.4826 * mad_error, PHASE_CALIBRATION_MIN_ERROR)
-        threshold = median_error + PHASE_CALIBRATION_MAD_SCALE * robust_sigma
-        inlier_mask = sample_error <= threshold
-        min_inliers = max(PHASE_CALIBRATION_MIN_INLIERS, samples.shape[0] // 3)
-        if int(np.count_nonzero(inlier_mask)) < min_inliers:
-            return None, inlier_mask, threshold
-        mean_vector = np.mean(samples[inlier_mask], axis=0)
-        if not np.all(np.isfinite(mean_vector.real)) or not np.all(np.isfinite(mean_vector.imag)):
-            return None, inlier_mask, threshold
-        if np.abs(mean_vector[0]) <= 1e-12:
-            return None, inlier_mask, threshold
-        bias = self._normalize_channel_bias_vector(mean_vector)
-        return bias, inlier_mask, threshold
-
     def _finish_phase_calibration(self) -> None:
         sample_count = len(self.phase_calibration_samples)
         samples = np.asarray(self.phase_calibration_samples, dtype=np.complex128)
         frame_ids = np.asarray(self.phase_calibration_frame_ids, dtype=np.int64)
         range_indices = np.asarray(self.phase_calibration_range_indices, dtype=np.int32)
         doppler_bins = np.asarray(self.phase_calibration_doppler_bins, dtype=np.float64)
-        bias, inlier_mask, threshold = self._estimate_phase_bias_from_samples(samples)
+        bias, inlier_mask, threshold = estimate_phase_bias_from_samples(samples, self.runtime.channel_count())
         self.phase_calibration_active = False
         self._refresh_phase_calibration_button()
         if bias is None or inlier_mask is None:
@@ -2060,7 +2008,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._reset_phase_calibration_collection()
             self.update_phase_probe_text()
             return
-        self.channel_bias_vector = self._normalize_channel_bias_vector(bias)
+        self.channel_bias_vector = normalize_channel_bias_vector(bias, self.runtime.channel_count())
         self.phase_calibrated = True
         if PHASE_CALIBRATION_AUTO_SAVE:
             self._save_phase_calibration_data(
@@ -2223,19 +2171,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.phase_curve_plot.setXRange(0.5, self.runtime.channel_count() + 0.5, padding=0.0)
         self.phase_curve_plot.setYRange(-10.0, 10.0, padding=0.0)
 
-    def _estimate_aoa_from_phase(self, phase_values):
-        if phase_values is None or len(phase_values) < 2 or self.center_freq_hz <= 0.0:
-            return None, None
-        x = np.arange(len(phase_values), dtype=np.float64)
-        try:
-            slope = float(np.polyfit(x, phase_values, 1)[0])
-        except Exception:
-            return None, None
-        wavelength = C_LIGHT_MPS / self.center_freq_hz
-        sin_theta = np.clip(slope * wavelength / (2.0 * np.pi * self.antenna_spacing_m), -1.0, 1.0)
-        aoa_deg = float(np.degrees(np.arcsin(sin_theta)))
-        return aoa_deg, slope
-
     def on_rd_mouse_clicked(self, event) -> None:
         if event.button() != QtCore.Qt.MouseButton.LeftButton:
             return
@@ -2373,7 +2308,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.phase_target_range_idx = r_idx
         self.phase_target_doppler_idx = int(top_target["peak_doppler_idx"])
         self._update_phase_curve_plot()
-        aoa_deg, slope = self._estimate_aoa_from_phase(phase_comp)
+        aoa_deg, slope = estimate_aoa_from_phase(phase_comp, self.center_freq_hz, self.antenna_spacing_m)
         clicked_text = "Phase@Clicked: click RD map to query"
         if self.clicked_range_idx is not None and self.clicked_doppler_idx is not None:
             clicked_phase = self._compute_phase_vectors()

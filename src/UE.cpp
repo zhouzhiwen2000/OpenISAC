@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <Common.hpp>
 #include "LDPCCodec.hpp"
+#include "MeasurementCsv.hpp"
 #include "UplinkTxEngine.hpp"
 #include "OFDMCore.hpp"
 #include "ErtmAbsoluteFrameState.hpp"
@@ -38,99 +39,6 @@ inline int64_t host_now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::high_resolution_clock::now().time_since_epoch())
         .count();
-}
-
-const char* tx_async_event_code_to_string(radio::AsyncEvent event_code) {
-    switch (event_code) {
-    case radio::AsyncEvent::BurstAck:
-        return "BURST_ACK";
-    case radio::AsyncEvent::Underflow:
-        return "UNDERFLOW";
-    case radio::AsyncEvent::SeqError:
-        return "SEQ_ERROR";
-    case radio::AsyncEvent::TimeError:
-        return "TIME_ERROR";
-    case radio::AsyncEvent::UnderflowInPacket:
-        return "UNDERFLOW_IN_PACKET";
-    case radio::AsyncEvent::SeqErrorInBurst:
-        return "SEQ_ERROR_IN_BURST";
-    case radio::AsyncEvent::UserPayload:
-        return "USER_PAYLOAD";
-    default:
-        return "UNKNOWN";
-    }
-}
-
-const char* rx_error_code_to_string(radio::RxError error_code) {
-    switch (error_code) {
-    case radio::RxError::None:
-        return "NONE";
-    case radio::RxError::Timeout:
-        return "TIMEOUT";
-    case radio::RxError::LateCommand:
-        return "LATE_COMMAND";
-    case radio::RxError::BrokenChain:
-        return "BROKEN_CHAIN";
-    case radio::RxError::Overflow:
-        return "OVERFLOW";
-    case radio::RxError::Alignment:
-        return "ALIGNMENT";
-    case radio::RxError::BadPacket:
-        return "BAD_PACKET";
-    default:
-        return "UNKNOWN";
-    }
-}
-
-std::string csv_escape(const std::string& value) {
-    if (value.find_first_of(",\"\n") == std::string::npos) {
-        return value;
-    }
-    std::string escaped;
-    escaped.reserve(value.size() + 2);
-    escaped.push_back('"');
-    for (char ch : value) {
-        if (ch == '"') {
-            escaped.push_back('"');
-        }
-        escaped.push_back(ch);
-    }
-    escaped.push_back('"');
-    return escaped;
-}
-
-bool append_csv_row(const std::string& path, const std::vector<std::string>& header,
-                    const std::vector<std::string>& row) {
-    if (path.empty() || header.size() != row.size()) {
-        return false;
-    }
-    try {
-        const std::filesystem::path csv_path(path);
-        if (csv_path.has_parent_path()) {
-            std::filesystem::create_directories(csv_path.parent_path());
-        }
-        const bool write_header = !std::filesystem::exists(csv_path);
-        std::ofstream out(path, std::ios::app);
-        if (!out) {
-            return false;
-        }
-        auto write_line = [&out](const std::vector<std::string>& cols) {
-            for (size_t i = 0; i < cols.size(); ++i) {
-                if (i > 0) {
-                    out << ',';
-                }
-                out << csv_escape(cols[i]);
-            }
-            out << '\n';
-        };
-        if (write_header) {
-            write_line(header);
-        }
-        write_line(row);
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
 }
 
 double power_to_db(double value) {
@@ -169,25 +77,6 @@ std::string format_sync_alias_candidates(const char* label,
     return oss.str();
 }
 
-std::vector<AlignedVector> make_midframe_pilot_sequences(const Config& cfg,
-                                                         const DataResourceGridLayout& layout) {
-    std::vector<AlignedVector> sequences;
-    sequences.reserve(layout.midframe_pilot_symbols.size());
-    const AlignedVector comb_pilot_seq = generate_zc_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root);
-    for (const int sym : layout.midframe_pilot_symbols) {
-        sequences.push_back(generate_midframe_bpsk_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.midframe_pilot_seed,
-                                                              static_cast<size_t>(sym),
-                                                              cfg.ofdm.pilot_positions, comb_pilot_seq));
-    }
-    return sequences;
-}
-
-AlignedVector make_cfo_training_sequence(const Config& cfg) {
-    if (!cfo_training_sequence_enabled(cfg)) {
-        return {};
-    }
-    return generate_cfo_training_freq(cfg.ofdm.fft_size, cfg.ofdm.cfo_training_period_samples);
-}
 } // namespace
 
 /**
@@ -1713,125 +1602,6 @@ private:
         return true;
     }
 
-    static void _append_u32_le(std::vector<uint8_t>& out, uint32_t value) {
-        out.push_back(static_cast<uint8_t>(value & 0xFFu));
-        out.push_back(static_cast<uint8_t>((value >> 8) & 0xFFu));
-        out.push_back(static_cast<uint8_t>((value >> 16) & 0xFFu));
-        out.push_back(static_cast<uint8_t>((value >> 24) & 0xFFu));
-    }
-
-    static void _append_i32_le(std::vector<uint8_t>& out, int32_t value) {
-        _append_u32_le(out, static_cast<uint32_t>(value));
-    }
-
-    static void _append_u64_le(std::vector<uint8_t>& out, uint64_t value) {
-        for (int i = 0; i < 8; ++i) {
-            out.push_back(static_cast<uint8_t>((value >> (i * 8)) & 0xFFu));
-        }
-    }
-
-    static void _append_i64_le(std::vector<uint8_t>& out, int64_t value) {
-        _append_u64_le(out, static_cast<uint64_t>(value));
-    }
-
-    static void _append_double_le(std::vector<uint8_t>& out, double value) {
-        uint64_t bits = 0;
-        static_assert(sizeof(bits) == sizeof(value), "Unexpected double size");
-        std::memcpy(&bits, &value, sizeof(bits));
-        _append_u64_le(out, bits);
-    }
-
-    size_t _ertm_debug_window_bins(size_t full_bins) const {
-        if (full_bins == 0) {
-            return 0;
-        }
-        size_t window = std::max(cfg_.ofdm.fft_size, 2 * cfg_.ofdm.cp_length * _ertm_delay_oversample_factor);
-        window = std::min(window, full_bins);
-        if ((window & 1u) != 0u && window > 1) {
-            --window;
-        }
-        return std::max<size_t>(window, 1);
-    }
-
-    static void _copy_center_delay_window(const AlignedVector& input, size_t window_bins,
-                                          AlignedVector& output) {
-        const size_t n = input.size();
-        if (window_bins == 0 || window_bins >= n) {
-            output = input;
-            return;
-        }
-        const size_t positive_bins = window_bins / 2;
-        const size_t negative_bins = window_bins - positive_bins;
-        output.resize(window_bins);
-        std::copy(input.begin(), input.begin() + positive_bins, output.begin());
-        std::copy(input.end() - negative_bins, input.end(), output.begin() + positive_bins);
-    }
-
-    static void _copy_center_delay_window(const std::vector<float>& input, size_t window_bins,
-                                          std::vector<float>& output) {
-        const size_t n = input.size();
-        if (window_bins == 0 || window_bins >= n) {
-            output = input;
-            return;
-        }
-        const size_t positive_bins = window_bins / 2;
-        const size_t negative_bins = window_bins - positive_bins;
-        output.resize(window_bins);
-        std::copy(input.begin(), input.begin() + positive_bins, output.begin());
-        std::copy(input.end() - negative_bins, input.end(), output.begin() + positive_bins);
-    }
-
-    void _publish_ertm_debug_frame(const ErtmTimingPayloadView& bs_payload,
-                                   const AlignedVector& bs_uplink_delay,
-                                   const AlignedVector& ue_downlink_delay,
-                                   const std::vector<float>& correlation,
-                                   const AlignedVector& corrected_uplink_delay,
-                                   const AlignedVector& corrected_downlink_delay, size_t peak_index,
-                                   int64_t signed_shift_bins, double metric, int32_t tadv_samples,
-                                   double rf_delay_samples, double tau_c_samples, double to_bs_ue_samples,
-                                   double to_ue_samples, double to_bs_samples) {
-        if (!cfg_.uplink.ertm_debug_output_enabled || !ertm_debug_pub_) {
-            return;
-        }
-        const size_t n = bs_uplink_delay.size();
-        if (n == 0 || ue_downlink_delay.size() != n || correlation.size() != n ||
-            corrected_uplink_delay.size() != n || corrected_downlink_delay.size() != n) {
-            return;
-        }
-
-        const size_t wire_bins = _ertm_debug_window_bins(n);
-        ErtmDebugFrameData frame;
-        _copy_center_delay_window(bs_uplink_delay, wire_bins, frame.uplink_delay);
-        _copy_center_delay_window(ue_downlink_delay, wire_bins, frame.downlink_delay);
-        _copy_center_delay_window(corrected_uplink_delay, wire_bins, frame.corrected_uplink_delay);
-        _copy_center_delay_window(corrected_downlink_delay, wire_bins, frame.corrected_downlink_delay);
-        _copy_center_delay_window(correlation, wire_bins, frame.correlation);
-
-        frame.header.reserve(112);
-        static constexpr uint8_t kMagic[8] = {'E', 'R', 'T', 'M', 'D', 'B', 'G', '1'};
-        frame.header.insert(frame.header.end(), kMagic, kMagic + sizeof(kMagic));
-        _append_u32_le(frame.header, 3); // format version
-        _append_u32_le(frame.header, static_cast<uint32_t>(wire_bins));
-        _append_u32_le(frame.header, static_cast<uint32_t>(cfg_.ofdm.fft_size));
-        _append_u32_le(frame.header, static_cast<uint32_t>(_ertm_delay_oversample_factor));
-        _append_u32_le(frame.header, bs_payload.seq);
-        _append_u32_le(frame.header, static_cast<uint32_t>(peak_index));
-        _append_i64_le(frame.header, signed_shift_bins);
-        _append_i32_le(frame.header, bs_payload.duti_samples);
-        _append_i32_le(frame.header, tadv_samples);
-        _append_double_le(frame.header, bs_payload.sample_rate);
-        _append_double_le(frame.header, metric);
-        _append_double_le(frame.header, rf_delay_samples);
-        _append_double_le(frame.header, tau_c_samples);
-        _append_double_le(frame.header, to_bs_ue_samples);
-        _append_double_le(frame.header, to_ue_samples);
-        _append_double_le(frame.header, to_bs_samples);
-
-        DataSender<ErtmDebugFrameData>::DataPackage package;
-        package.emplace_back(std::move(frame));
-        ertm_debug_sender_.add_data(std::move(package));
-    }
-
     // Fast-path classifier, called inline from the LDPC decode/bit-processing
     // thread. Only cheap checks happen here; sensing consumes the queued report
     // and pairs it with the downlink channel from its current frame.
@@ -2223,11 +1993,30 @@ private:
                     << "[eRTM] failed to compute TO-corrected debug spectra; dropping debug frame";
                 return;
             }
-            _publish_ertm_debug_frame(bs_payload, _ertm_bs_uplink_delay, _ertm_local_delay,
-                                      _ertm_correlation_spectrum, _ertm_corrected_uplink_delay,
-                                      _ertm_corrected_downlink_delay, peak_index, signed_shift_bins, metric,
-                                      tadv_m, rf_delay_samples, tau_c_samples, to_bs_ue_samples,
-                                      to_ue_samples, to_bs_samples);
+            if (ertm_debug_pub_) {
+                const ertm_debug::FrameMetadata metadata{cfg_.ofdm.fft_size,
+                                                         _ertm_delay_oversample_factor,
+                                                         bs_payload.seq,
+                                                         peak_index,
+                                                         signed_shift_bins,
+                                                         bs_payload.duti_samples,
+                                                         tadv_m,
+                                                         bs_payload.sample_rate,
+                                                         metric,
+                                                         rf_delay_samples,
+                                                         tau_c_samples,
+                                                         to_bs_ue_samples,
+                                                         to_ue_samples,
+                                                         to_bs_samples};
+                ErtmDebugFrameData frame;
+                if (ertm_debug::build_frame(frame, metadata, cfg_.ofdm.cp_length, _ertm_bs_uplink_delay,
+                                            _ertm_local_delay, _ertm_correlation_spectrum,
+                                            _ertm_corrected_uplink_delay, _ertm_corrected_downlink_delay)) {
+                    DataSender<ErtmDebugFrameData>::DataPackage package;
+                    package.emplace_back(std::move(frame));
+                    ertm_debug_sender_.add_data(std::move(package));
+                }
+            }
         }
     }
 
@@ -2900,7 +2689,7 @@ private:
             std::to_string(evm_first_db_mean),   std::to_string(evm_last_db_mean),
             std::to_string(evm_max_db_mean),     std::to_string(evm_slope_db_per_symbol_mean),
         };
-        if (!append_csv_row(_measurement_summary_path, header, row)) {
+        if (!measurement::append_csv_row(_measurement_summary_path, header, row)) {
             LOG_G_WARN_M(Config) << "Failed to append UE measurement row to " << _measurement_summary_path;
         }
     }

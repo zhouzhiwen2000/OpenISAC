@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import re
 import socket
-import struct
 import threading
 import time
 from pathlib import Path
@@ -21,7 +20,6 @@ from bench_bs_cpu import (
 from bench_utils import (
     configure_logging,
     load_yaml,
-    mean_of,
     safe_stem,
     sample_cpu_usage_with_threads,
     save_yaml,

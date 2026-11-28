@@ -1688,174 +1688,162 @@ def load_yaml_with_layout(
     return data, layout, exists, source
 
 
+def _mapping_list_form_field(
+    field: dict[str, Any], data: dict[str, Any], key: str, yaml_key: str
+) -> dict[str, Any]:
+    items = copy.deepcopy(data.get(key, []) or [])
+    if not isinstance(items, list):
+        items = []
+    if yaml_key == "rx_channels":
+        items = normalized_sensing_channel_items(data, items)
+    item_fields = []
+    for item_field in field["item_fields"]:
+        sample_value = ""
+        for item in items:
+            if isinstance(item, dict) and item_field["key"] in item:
+                sample_value = item[item_field["key"]]
+                break
+        item_fields.append(
+            {
+                "key": item_field["key"],
+                "comment": item_field.get("comment", ""),
+                "display_comment": display_comment_override(item_field["key"], item_field.get("comment", "")),
+                "kind": item_field.get("kind") or detect_kind(sample_value),
+                "options": copy.deepcopy(item_field.get("options", [])),
+            }
+        )
+    field_payload = {
+        "type": "mapping_list",
+        "key": key,
+        "yaml_key": yaml_key,
+        "comment": field.get("comment", ""),
+        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+        "item_fields": item_fields,
+        "items": items,
+        "allow_omit": bool(field.get("allow_omit", False)),
+        "optional": bool(field.get("optional", False)),
+        "planner_kind": field.get("planner_kind", ""),
+    }
+    if yaml_key == "rx_channels":
+        base_item = items[0] if items else None
+        field_payload["default_item"] = default_sensing_channel_item(
+            data,
+            0,
+            base_item,
+            preserve_usrp_channel=True,
+        )
+    if key == "data_resource_blocks":
+        field_payload["default_item"] = default_data_resource_block_item(data)
+        if key not in data:
+            field_payload["mode"] = "legacy"
+        elif items:
+            field_payload["mode"] = "custom"
+        else:
+            field_payload["mode"] = "disabled"
+    if yaml_key == "mask_blocks":
+        field_payload["default_item"] = default_data_resource_block_item(data)
+        sensing_mode = (
+            str(data.get("sensing.output_mode", data.get("output_mode", "dense")) or "dense").strip().lower()
+        )
+        field_payload["mode"] = "custom" if sensing_mode == "compact_mask" else "strd"
+    return field_payload
+
+
+def _form_field_payload(tab_name: str, data: dict[str, Any], field: dict[str, Any]) -> dict[str, Any]:
+    key = field_data_key(field)
+    yaml_key = field_yaml_key(field)
+    has_value = key in data
+    value = data.get(key)
+    if field["type"] == "mapping_list":
+        return _mapping_list_form_field(field, data, key, yaml_key)
+
+    if field["type"] == "simulation_mapping":
+        return build_simulation_mapping_payload(value, field, has_value)
+
+    if field["type"] == "logging_mapping":
+        return build_logging_mapping_payload(value, field, has_value, side=tab_name)
+
+    if field["type"] == "uplink_mapping":
+        return build_uplink_mapping_payload(value, field, has_value)
+
+    if field["type"] == "mapping":
+        value_map = copy.deepcopy(value) if isinstance(value, dict) else {}
+        default_value = field.get("default", {})
+        default_text = format_mapping_text(default_value) if isinstance(default_value, dict) else ""
+        return {
+            "type": "mapping",
+            "key": key,
+            "yaml_key": yaml_key,
+            "comment": field.get("comment", ""),
+            "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+            "optional": bool(field.get("optional", False)),
+            "default_text": default_text,
+            "value_text": format_mapping_text(value_map) if has_value else "",
+            "is_set": has_value,
+        }
+
+    if field["type"] == "flow_list":
+        item_kind = detect_kind(value[0], "int") if isinstance(value, list) and value else "int"
+        if field.get("item_kind"):
+            item_kind = str(field.get("item_kind"))
+        default_value = field.get("default", [])
+        default_text = ""
+        if isinstance(default_value, list) and default_value:
+            default_text = ", ".join(str(v) for v in default_value)
+        return {
+            "type": "flow_list",
+            "key": key,
+            "yaml_key": yaml_key,
+            "comment": field.get("comment", ""),
+            "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+            "kind": item_kind,
+            "optional": bool(field.get("optional", False)),
+            "default_text": default_text,
+            "value_text": ", ".join(str(v) for v in (value or [])) if has_value else "",
+            "options": copy.deepcopy(field.get("options", [])),
+            "enabled_if": copy.deepcopy(field.get("enabled_if")),
+        }
+
+    kind = str(field.get("kind") or detect_kind(value))
+    unit_meta = display_unit_meta(yaml_key)
+    default_value = field.get("default")
+    default_text = scalar_field_default_text(yaml_key, kind, default_value)
+    effective_value = value
+    effective_has_value = has_value
+    if kind == "bool" and not has_value and default_value is not None:
+        effective_value = bool(default_value)
+        effective_has_value = True
+    value_text = format_display_value(yaml_key, value) if has_value else ""
+    if kind == "bool":
+        value_text = "true" if bool(effective_value) else "false"
+    return {
+        "type": "scalar",
+        "key": key,
+        "yaml_key": yaml_key,
+        "comment": field.get("comment", ""),
+        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+        "kind": kind,
+        "optional": bool(field.get("optional", False)),
+        "default_text": default_text,
+        "value": effective_value,
+        "value_text": value_text,
+        "display_unit": unit_meta[1] if unit_meta is not None else "",
+        "options": copy.deepcopy(field.get("options", [])),
+        "is_set": effective_has_value,
+        "enabled_if": copy.deepcopy(field.get("enabled_if")),
+    }
+
+
 def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[str, Any]]) -> dict[str, Any]:
-    sections: list[dict[str, Any]] = []
-    for section in layout:
-        section_payload = {"title": section["title"], "fields": []}
-        for field in section["fields"]:
-            key = field_data_key(field)
-            yaml_key = field_yaml_key(field)
-            has_value = key in data
-            value = data.get(key)
-            if field["type"] == "mapping_list":
-                items = copy.deepcopy(data.get(key, []) or [])
-                if not isinstance(items, list):
-                    items = []
-                if yaml_key == "rx_channels":
-                    items = normalized_sensing_channel_items(data, items)
-                item_fields = []
-                for item_field in field["item_fields"]:
-                    sample_value = ""
-                    for item in items:
-                        if isinstance(item, dict) and item_field["key"] in item:
-                            sample_value = item[item_field["key"]]
-                            break
-                    item_fields.append(
-                        {
-                            "key": item_field["key"],
-                            "comment": item_field.get("comment", ""),
-                            "display_comment": display_comment_override(
-                                item_field["key"], item_field.get("comment", "")
-                            ),
-                            "kind": item_field.get("kind") or detect_kind(sample_value),
-                            "options": copy.deepcopy(item_field.get("options", [])),
-                        }
-                    )
-                field_payload = {
-                    "type": "mapping_list",
-                    "key": key,
-                    "yaml_key": yaml_key,
-                    "comment": field.get("comment", ""),
-                    "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                    "item_fields": item_fields,
-                    "items": items,
-                    "allow_omit": bool(field.get("allow_omit", False)),
-                    "optional": bool(field.get("optional", False)),
-                    "planner_kind": field.get("planner_kind", ""),
-                }
-                if yaml_key == "rx_channels":
-                    base_item = items[0] if items else None
-                    field_payload["default_item"] = default_sensing_channel_item(
-                        data,
-                        0,
-                        base_item,
-                        preserve_usrp_channel=True,
-                    )
-                if key == "data_resource_blocks":
-                    field_payload["default_item"] = default_data_resource_block_item(data)
-                    if key not in data:
-                        field_payload["mode"] = "legacy"
-                    elif items:
-                        field_payload["mode"] = "custom"
-                    else:
-                        field_payload["mode"] = "disabled"
-                if yaml_key == "mask_blocks":
-                    field_payload["default_item"] = default_data_resource_block_item(data)
-                    sensing_mode = (
-                        str(data.get("sensing.output_mode", data.get("output_mode", "dense")) or "dense")
-                        .strip()
-                        .lower()
-                    )
-                    field_payload["mode"] = "custom" if sensing_mode == "compact_mask" else "strd"
-                section_payload["fields"].append(field_payload)
-                continue
-
-            if field["type"] == "simulation_mapping":
-                section_payload["fields"].append(build_simulation_mapping_payload(value, field, has_value))
-                continue
-
-            if field["type"] == "logging_mapping":
-                section_payload["fields"].append(
-                    build_logging_mapping_payload(value, field, has_value, side=tab_name)
-                )
-                continue
-
-            if field["type"] == "uplink_mapping":
-                section_payload["fields"].append(build_uplink_mapping_payload(value, field, has_value))
-                continue
-
-            if field["type"] == "mapping":
-                value_map = copy.deepcopy(value) if isinstance(value, dict) else {}
-                default_value = field.get("default", {})
-                default_text = format_mapping_text(default_value) if isinstance(default_value, dict) else ""
-                section_payload["fields"].append(
-                    {
-                        "type": "mapping",
-                        "key": key,
-                        "yaml_key": yaml_key,
-                        "comment": field.get("comment", ""),
-                        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                        "optional": bool(field.get("optional", False)),
-                        "default_text": default_text,
-                        "value_text": format_mapping_text(value_map) if has_value else "",
-                        "is_set": has_value,
-                    }
-                )
-                continue
-
-            if field["type"] == "flow_list":
-                item_kind = detect_kind(value[0], "int") if isinstance(value, list) and value else "int"
-                if field.get("item_kind"):
-                    item_kind = str(field.get("item_kind"))
-                default_value = field.get("default", [])
-                default_text = ""
-                if isinstance(default_value, list) and default_value:
-                    default_text = ", ".join(str(v) for v in default_value)
-                section_payload["fields"].append(
-                    {
-                        "type": "flow_list",
-                        "key": key,
-                        "yaml_key": yaml_key,
-                        "comment": field.get("comment", ""),
-                        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                        "kind": item_kind,
-                        "optional": bool(field.get("optional", False)),
-                        "default_text": default_text,
-                        "value_text": ", ".join(str(v) for v in (value or [])) if has_value else "",
-                        "options": copy.deepcopy(field.get("options", [])),
-                        "enabled_if": copy.deepcopy(field.get("enabled_if")),
-                    }
-                )
-                continue
-
-            kind = str(field.get("kind") or detect_kind(value))
-            unit_meta = display_unit_meta(yaml_key)
-            default_value = field.get("default")
-            default_text = ""
-            if default_value is not None:
-                if kind == "bool":
-                    default_text = "true" if bool(default_value) else "false"
-                else:
-                    default_text = format_display_value(yaml_key, default_value)
-            effective_value = value
-            effective_has_value = has_value
-            if kind == "bool" and not has_value and default_value is not None:
-                effective_value = bool(default_value)
-                effective_has_value = True
-            value_text = format_display_value(yaml_key, value) if has_value else ""
-            if kind == "bool":
-                value_text = "true" if bool(effective_value) else "false"
-            section_payload["fields"].append(
-                {
-                    "type": "scalar",
-                    "key": key,
-                    "yaml_key": yaml_key,
-                    "comment": field.get("comment", ""),
-                    "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                    "kind": kind,
-                    "optional": bool(field.get("optional", False)),
-                    "default_text": default_text,
-                    "value": effective_value,
-                    "value_text": value_text,
-                    "display_unit": unit_meta[1] if unit_meta is not None else "",
-                    "options": copy.deepcopy(field.get("options", [])),
-                    "is_set": effective_has_value,
-                    "enabled_if": copy.deepcopy(field.get("enabled_if")),
-                }
-            )
-        sections.append(section_payload)
-
-    return {"sections": sections}
+    return {
+        "sections": [
+            {
+                "title": section["title"],
+                "fields": [_form_field_payload(tab_name, data, field) for field in section["fields"]],
+            }
+            for section in layout
+        ]
+    }
 
 
 def render_yaml(tab_name: str, layout: list[dict[str, Any]], data: dict[str, Any]) -> str:
@@ -2291,7 +2279,6 @@ class ProcessController:
     def stop(self, sudo_password: str = "") -> dict[str, Any]:
         with self._lock:
             process = self._process
-            running = process is not None and process.poll() is None
         self._cleanup_unit(sudo_password=sudo_password)
         if process is not None:
             for _ in range(30):

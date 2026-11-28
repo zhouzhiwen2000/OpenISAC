@@ -148,6 +148,28 @@ enum class RxError {
     BadPacket,
 };
 
+/** @brief Return the RX metadata error label used in runtime logs. */
+inline const char* rx_error_code_to_string(RxError error_code) {
+    switch (error_code) {
+    case RxError::None:
+        return "NONE";
+    case RxError::Timeout:
+        return "TIMEOUT";
+    case RxError::LateCommand:
+        return "LATE_COMMAND";
+    case RxError::BrokenChain:
+        return "BROKEN_CHAIN";
+    case RxError::Overflow:
+        return "OVERFLOW";
+    case RxError::Alignment:
+        return "ALIGNMENT";
+    case RxError::BadPacket:
+        return "BAD_PACKET";
+    default:
+        return "UNKNOWN";
+    }
+}
+
 struct RxMetadata {
     bool has_time_spec = false;
     TimeSpec time_spec{};
@@ -191,6 +213,28 @@ enum class AsyncEvent {
     UserPayload,
     Unknown,
 };
+
+/** @brief Return the TX asynchronous event label used in runtime logs. */
+inline const char* tx_async_event_code_to_string(AsyncEvent event_code) {
+    switch (event_code) {
+    case AsyncEvent::BurstAck:
+        return "BURST_ACK";
+    case AsyncEvent::Underflow:
+        return "UNDERFLOW";
+    case AsyncEvent::SeqError:
+        return "SEQ_ERROR";
+    case AsyncEvent::TimeError:
+        return "TIME_ERROR";
+    case AsyncEvent::UnderflowInPacket:
+        return "UNDERFLOW_IN_PACKET";
+    case AsyncEvent::SeqErrorInBurst:
+        return "SEQ_ERROR_IN_BURST";
+    case AsyncEvent::UserPayload:
+        return "USER_PAYLOAD";
+    default:
+        return "UNKNOWN";
+    }
+}
 
 struct AsyncMetadata {
     AsyncEvent event_code = AsyncEvent::Unknown;
