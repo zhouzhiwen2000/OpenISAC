@@ -25,3 +25,7 @@ plans
 site/public
 docs
 capture
+
+.venv-format
+tools/format/node_modules
+.ruff_cache

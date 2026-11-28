@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-11-29 - 贡献者开发环境与源码检查
+
+新增独立的贡献者开发依赖和贡献指南。`make format-install` 安装固定版本工具，`make format` 整理源码，`make format-check` 检查全库或相对指定 Git 版本的改动。新增的 Python 和主机 C++ 标识符可用 `make naming-check` 检查。
+
 ## 2026-11-26 - USRP2/N210 的 PPS 启动对时
 
 修复 USRP2/N210 已在 PPS 边沿清零、BS 或 UE 仍报告对时超时的问题。遇到锁存清零前时间的设备时，启动流程会等到后续 PPS 更新各设备的时间戳，并复核设备间时差，再使用新的 PPS 时间戳。

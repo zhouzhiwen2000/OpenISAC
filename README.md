@@ -38,6 +38,7 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 
 ## Quick Navigation
 
+- [Contributor setup and source style](CONTRIBUTING.md)
 - Documentation: [English manual](https://openisac.zzw123app.top/docs/) and [Chinese manual](https://openisac.zzw123app.top/zh-cn/docs/)
 - Setup and installation: [Hardware](https://openisac.zzw123app.top/docs/getting-started/hardware/), [Installation](https://openisac.zzw123app.top/docs/getting-started/installation/), [Build](https://openisac.zzw123app.top/docs/getting-started/build/)
 - [Docker deployment](https://openisac.zzw123app.top/docs/getting-started/docker/)

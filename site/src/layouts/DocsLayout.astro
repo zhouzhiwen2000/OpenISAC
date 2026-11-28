@@ -1,4 +1,5 @@
 ---
+import MathAutoRender from "../components/MathAutoRender.astro";
 import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import "../styles/global.css";
@@ -53,21 +54,7 @@ const bodyClass =
           defer
           src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
         ></script>
-        <script is:inline>
-          document.addEventListener("DOMContentLoaded", function () {
-            if (typeof renderMathInElement === "function") {
-              renderMathInElement(document.body, {
-                delimiters: [
-                  { left: "$$", right: "$$", display: true },
-                  { left: "$", right: "$", display: false },
-                  { left: "\\(", right: "\\)", display: false },
-                  { left: "\\[", right: "\\]", display: true }
-                ],
-                throwOnError: false
-              });
-            }
-          });
-        </script>
+        <MathAutoRender />
       </>
     )}
   </head>

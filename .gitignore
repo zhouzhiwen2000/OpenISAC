@@ -22,3 +22,7 @@ site/dist/
 **/.openisac_ocxo_dac_state.yaml
 **/.openisac_ocxo_dac_state.yaml.tmp*
 .omx/
+
+/.venv-format/
+/tools/format/node_modules/
+/.ruff_cache/

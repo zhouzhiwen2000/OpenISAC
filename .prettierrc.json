@@ -1,0 +1,5 @@
+{
+  "printWidth": 110,
+  "plugins": ["./tools/format/node_modules/prettier-plugin-astro/dist/index.js"],
+  "overrides": [{ "files": "*.astro", "options": { "parser": "astro" } }]
+}
