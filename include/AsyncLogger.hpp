@@ -61,29 +61,29 @@ enum class LogModule : uint16_t {
     DemodLdpc,
     DemodLdpcDetail,
     DemodLlr,
-    DemodSnr,            // demod.snr — SNR diagnostics (debug, not timers)
-    DemodProfiling,      // demod_profiling — demod load / latency reports
-    DemodEqProfiling,    // demod_eq_profiling — equalizer stage breakdown
+    DemodSnr,         // demod.snr — SNR diagnostics (debug, not timers)
+    DemodProfiling,   // demod_profiling — demod load / latency reports
+    DemodEqProfiling, // demod_eq_profiling — equalizer stage breakdown
     Mod,
     ModLdpc,
     ModLdpcDetail,
-    ModProfiling,        // mod_profiling — modulation load / latency
-    ModLdpcProfiling,    // mod_ldpc_profiling — LDPC encode timing
+    ModProfiling,     // mod_profiling — modulation load / latency
+    ModLdpcProfiling, // mod_ldpc_profiling — LDPC encode timing
     UlRx,
     UlTx,
-    AirFrame,            // air_frame — absolute air-frame timeline / Identity SIB
+    AirFrame, // air_frame — absolute air-frame timeline / Identity SIB
     Arq,
     ArqDl,
     ArqUl,
     Ertm,
     Sensing,
     SensingAggregate,
-    SensingProfiling,    // sensing_profiling — sensing processing timers
+    SensingProfiling, // sensing_profiling — sensing processing timers
     Recovery,
     Agc,
     Ocxo,
     ChannelSim,
-    UdpEgressProfiling,  // udp_egress_profiling — UDP pacer throughput stats
+    UdpEgressProfiling, // udp_egress_profiling — UDP pacer throughput stats
     Cuda,
     CudaDemod,
     CudaDemodLdpc,
@@ -103,9 +103,9 @@ enum class LogModule : uint16_t {
 
 struct LogModuleInfo {
     LogModule id;
-    LogModule parent;   // parent == id means no parent (root of registry tree)
-    const char* path;   // e.g. "demod.ldpc"; Root uses ""
-    const char* title;  // short UI label
+    LogModule parent;  // parent == id means no parent (root of registry tree)
+    const char* path;  // e.g. "demod.ldpc"; Root uses ""
+    const char* title; // short UI label
 };
 
 struct LoggerStats {
@@ -135,9 +135,7 @@ struct LoggerRuntimeConfig {
 
 namespace detail {
 constexpr uint32_t fnv1a_32(const char* s, uint32_t hash = 2166136261u) {
-    return (*s == '\0')
-        ? hash
-        : fnv1a_32(s + 1, (hash ^ static_cast<uint8_t>(*s)) * 16777619u);
+    return (*s == '\0') ? hash : fnv1a_32(s + 1, (hash ^ static_cast<uint8_t>(*s)) * 16777619u);
 }
 
 constexpr uint32_t mix_callsite(uint32_t file_hash, uint32_t line) {
@@ -172,7 +170,8 @@ public:
     LoggerRuntimeConfig snapshot_config() const;
 
     bool should_log(LogModule mod, LogLevel level) const;
-    bool should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override, uint64_t& suppressed_count);
+    bool should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override,
+                              uint64_t& suppressed_count);
     void submit_realtime(LogLevel level, LogModule mod, std::string&& msg);
     void submit_guaranteed(LogLevel level, LogModule mod, std::string&& msg);
 
@@ -193,15 +192,11 @@ private:
 
 class LoggerThreadModeGuard {
 public:
-    explicit LoggerThreadModeGuard(LoggerThreadMode mode)
-        : _prev(AsyncLogger::instance().thread_mode())
-    {
+    explicit LoggerThreadModeGuard(LoggerThreadMode mode) : _prev(AsyncLogger::instance().thread_mode()) {
         AsyncLogger::instance().set_thread_mode(mode);
     }
 
-    ~LoggerThreadModeGuard() {
-        AsyncLogger::instance().set_thread_mode(_prev);
-    }
+    ~LoggerThreadModeGuard() { AsyncLogger::instance().set_thread_mode(_prev); }
 
 private:
     LoggerThreadMode _prev;
@@ -209,24 +204,16 @@ private:
 
 class AsyncLoggerGuard {
 public:
-    AsyncLoggerGuard() {
-        AsyncLogger::instance().start();
-    }
+    AsyncLoggerGuard() { AsyncLogger::instance().start(); }
 
-    ~AsyncLoggerGuard() {
-        AsyncLogger::instance().shutdown();
-    }
+    ~AsyncLoggerGuard() { AsyncLogger::instance().shutdown(); }
 };
 
 class LogLine {
 public:
-    LogLine(LoggerPath path, LogLevel level, LogModule mod, uint32_t callsite_id,
-            int hz_override = 0, bool bypass_filters = false)
-        : _path(path),
-          _level(level),
-          _mod(mod),
-          _callsite_id(callsite_id)
-    {
+    LogLine(LoggerPath path, LogLevel level, LogModule mod, uint32_t callsite_id, int hz_override = 0,
+            bool bypass_filters = false)
+        : _path(path), _level(level), _mod(mod), _callsite_id(callsite_id) {
         auto& logger = AsyncLogger::instance();
         if (!bypass_filters && !logger.should_log(_mod, _level)) {
             _enabled = false;
@@ -235,8 +222,8 @@ public:
         }
 
         if (_path == LoggerPath::Realtime) {
-            _enabled = bypass_filters || logger.should_emit_realtime(
-                _level, _callsite_id, hz_override, _suppressed_count);
+            _enabled = bypass_filters ||
+                       logger.should_emit_realtime(_level, _callsite_id, hz_override, _suppressed_count);
             return;
         }
 
@@ -248,10 +235,12 @@ public:
     }
 
     ~LogLine() {
-        if (!_enabled) return;
+        if (!_enabled)
+            return;
 
         std::string msg = _stream.str();
-        if (msg.empty()) return;
+        if (msg.empty())
+            return;
 
         if (_suppressed_count > 0) {
             msg = "[rl_drop=" + std::to_string(_suppressed_count) + "] " + msg;
@@ -265,8 +254,7 @@ public:
         }
     }
 
-    template<typename T>
-    LogLine& operator<<(const T& value) {
+    template <typename T> LogLine& operator<<(const T& value) {
         if (_enabled) {
             _stream << value;
         }
@@ -311,47 +299,47 @@ private:
 
 // Module-aware macros. Prefer these for new / retagged call sites.
 // Example: LOG_G_INFO_M(DemodLdpc) << "blocks=" << n;
-#define LOG_G_M(mod, level) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Guaranteed, (level), \
-                            ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID)
-#define LOG_RT_M(mod, level) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, (level), \
-                            ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID)
+#define LOG_G_M(mod, level)                                                                                  \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Guaranteed, (level), ::async_logger::LogModule::mod, \
+                            ASYNC_LOG_CALLSITE_ID)
+#define LOG_RT_M(mod, level)                                                                                 \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, (level), ::async_logger::LogModule::mod,   \
+                            ASYNC_LOG_CALLSITE_ID)
 
 #define LOG_G_DEBUG_M(mod) LOG_G_M(mod, ::async_logger::LogLevel::Debug)
-#define LOG_G_INFO_M(mod)  LOG_G_M(mod, ::async_logger::LogLevel::Info)
-#define LOG_G_WARN_M(mod)  LOG_G_M(mod, ::async_logger::LogLevel::Warn)
+#define LOG_G_INFO_M(mod) LOG_G_M(mod, ::async_logger::LogLevel::Info)
+#define LOG_G_WARN_M(mod) LOG_G_M(mod, ::async_logger::LogLevel::Warn)
 #define LOG_G_ERROR_M(mod) LOG_G_M(mod, ::async_logger::LogLevel::Error)
 
 #define LOG_RT_DEBUG_M(mod) LOG_RT_M(mod, ::async_logger::LogLevel::Debug)
-#define LOG_RT_INFO_M(mod)  LOG_RT_M(mod, ::async_logger::LogLevel::Info)
-#define LOG_RT_WARN_M(mod)  LOG_RT_M(mod, ::async_logger::LogLevel::Warn)
+#define LOG_RT_INFO_M(mod) LOG_RT_M(mod, ::async_logger::LogLevel::Info)
+#define LOG_RT_WARN_M(mod) LOG_RT_M(mod, ::async_logger::LogLevel::Warn)
 #define LOG_RT_ERROR_M(mod) LOG_RT_M(mod, ::async_logger::LogLevel::Error)
 // Bypasses module filtering and realtime callsite rate limiting. Keep this for
 // explicitly enabled, low-rate operational status such as calibration output.
-#define LOG_RT_INFO_UNGATED_M(mod) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Info, \
+#define LOG_RT_INFO_UNGATED_M(mod)                                                                           \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Info,            \
                             ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID, 0, true)
-#define LOG_RT_WARN_HZ_M(mod, hz) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Warn, \
+#define LOG_RT_WARN_HZ_M(mod, hz)                                                                            \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Warn,            \
                             ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID, (hz))
-#define LOG_RT_INFO_HZ_M(mod, hz) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Info, \
+#define LOG_RT_INFO_HZ_M(mod, hz)                                                                            \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Info,            \
                             ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID, (hz))
-#define LOG_RT_DEBUG_HZ_M(mod, hz) \
-    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Debug, \
+#define LOG_RT_DEBUG_HZ_M(mod, hz)                                                                           \
+    ::async_logger::LogLine(::async_logger::LoggerPath::Realtime, ::async_logger::LogLevel::Debug,           \
                             ::async_logger::LogModule::mod, ASYNC_LOG_CALLSITE_ID, (hz))
 
 // Legacy macros — Root module (still subject to default_level / force_error).
 #define LOG_RT_DEBUG() LOG_RT_DEBUG_M(Root)
-#define LOG_RT_INFO()  LOG_RT_INFO_M(Root)
-#define LOG_RT_WARN()  LOG_RT_WARN_M(Root)
+#define LOG_RT_INFO() LOG_RT_INFO_M(Root)
+#define LOG_RT_WARN() LOG_RT_WARN_M(Root)
 #define LOG_RT_ERROR() LOG_RT_ERROR_M(Root)
 #define LOG_RT_WARN_HZ(hz) LOG_RT_WARN_HZ_M(Root, hz)
 
 #define LOG_G_DEBUG() LOG_G_DEBUG_M(Root)
-#define LOG_G_INFO()  LOG_G_INFO_M(Root)
-#define LOG_G_WARN()  LOG_G_WARN_M(Root)
+#define LOG_G_INFO() LOG_G_INFO_M(Root)
+#define LOG_G_WARN() LOG_G_WARN_M(Root)
 #define LOG_G_ERROR() LOG_G_ERROR_M(Root)
 
 /**
@@ -361,11 +349,11 @@ private:
  * via LOG_*_M. Performance modules use paths ending in `_profiling` and do
  * **not** inherit parent verbosity (stay off until set explicitly).
  */
-#define LOG_MOD_ON(mod) \
-    (::async_logger::AsyncLogger::instance().should_log( \
-        ::async_logger::LogModule::mod, ::async_logger::LogLevel::Info))
-#define LOG_MOD_DEBUG_ON(mod) \
-    (::async_logger::AsyncLogger::instance().should_log( \
-        ::async_logger::LogModule::mod, ::async_logger::LogLevel::Debug))
+#define LOG_MOD_ON(mod)                                                                                      \
+    (::async_logger::AsyncLogger::instance().should_log(::async_logger::LogModule::mod,                      \
+                                                        ::async_logger::LogLevel::Info))
+#define LOG_MOD_DEBUG_ON(mod)                                                                                \
+    (::async_logger::AsyncLogger::instance().should_log(::async_logger::LogModule::mod,                      \
+                                                        ::async_logger::LogLevel::Debug))
 
 #endif // ASYNC_LOGGER_HPP

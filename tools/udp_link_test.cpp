@@ -23,7 +23,9 @@
 using Clock = std::chrono::steady_clock;
 using namespace udp_link_test;
 static volatile std::sig_atomic_t running = 1;
-static void stop(int) { running = 0; }
+static void stop(int) {
+    running = 0;
+}
 
 struct Options {
     bool tx = false, quiet = false;
@@ -43,23 +45,25 @@ static std::string hex_id(uint64_t id) {
 static Options parse(int argc, char** argv) {
     if (argc < 2 || std::string(argv[1]) == "--help") {
         std::cout << "UdpLinkTest tx|rx [options]\n"
-          "  --host HOST             UDP destination (tx) or bind address (rx)\n"
-          "  --port PORT             Default: tx 50000, rx 50001\n"
-          "  --rate-mbps RATE        UDP datagram bit rate, default 50; 0 pauses TX\n"
-          "  --packet-bytes BYTES    Whole UDP datagram size, default 1316 (104..65507)\n"
-          "  --telemetry ENDPOINT    PUB bind: tx tcp://127.0.0.1:18100, rx :18101\n"
-          "  --control ENDPOINT      REP bind: TX :18102 (RATE), RX :18103 (RESET_LOSS/RESET_ERRORS), localhost by default\n"
-          "  --sender-telemetry EP   RX SUB connect, default tcp://127.0.0.1:18100\n"
-          "  --session HEX          Shared session ID; default TX random, RX automatic\n"
-          "  --loss-grace SEC       Reordering grace, default 1 (0.1..10)\n"
-          "  --count PACKETS        Stop TX after this many successful datagrams\n"
-          "  --duration SEC         Stop after elapsed seconds (0 = unlimited)\n"
-          "  --quiet                Suppress periodic JSON on stdout\n";
+                     "  --host HOST             UDP destination (tx) or bind address (rx)\n"
+                     "  --port PORT             Default: tx 50000, rx 50001\n"
+                     "  --rate-mbps RATE        UDP datagram bit rate, default 50; 0 pauses TX\n"
+                     "  --packet-bytes BYTES    Whole UDP datagram size, default 1316 (104..65507)\n"
+                     "  --telemetry ENDPOINT    PUB bind: tx tcp://127.0.0.1:18100, rx :18101\n"
+                     "  --control ENDPOINT      REP bind: TX :18102 (RATE), RX :18103 "
+                     "(RESET_LOSS/RESET_ERRORS), localhost by default\n"
+                     "  --sender-telemetry EP   RX SUB connect, default tcp://127.0.0.1:18100\n"
+                     "  --session HEX          Shared session ID; default TX random, RX automatic\n"
+                     "  --loss-grace SEC       Reordering grace, default 1 (0.1..10)\n"
+                     "  --count PACKETS        Stop TX after this many successful datagrams\n"
+                     "  --duration SEC         Stop after elapsed seconds (0 = unlimited)\n"
+                     "  --quiet                Suppress periodic JSON on stdout\n";
         std::exit(0);
     }
     Options o;
     const std::string role = argv[1];
-    if (role != "tx" && role != "rx") throw std::invalid_argument("Expected tx or rx");
+    if (role != "tx" && role != "rx")
+        throw std::invalid_argument("Expected tx or rx");
     o.tx = role == "tx";
     o.port = o.tx ? 50000 : 50001;
     o.telemetry = o.tx ? "tcp://127.0.0.1:18100" : "tcp://127.0.0.1:18101";
@@ -67,31 +71,48 @@ static Options parse(int argc, char** argv) {
     o.sender_telemetry = "tcp://127.0.0.1:18100";
     for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
-        if (key == "--quiet") { o.quiet = true; continue; }
-        if (++i == argc) throw std::invalid_argument("Missing value for " + key);
+        if (key == "--quiet") {
+            o.quiet = true;
+            continue;
+        }
+        if (++i == argc)
+            throw std::invalid_argument("Missing value for " + key);
         const std::string value = argv[i];
-        if (key == "--host") o.host = value;
-        else if (key == "--port") o.port = std::stoi(value);
-        else if (key == "--rate-mbps") o.rate_mbps = std::stod(value);
-        else if (key == "--packet-bytes") o.packet_bytes = std::stoul(value);
-        else if (key == "--telemetry") o.telemetry = value;
-        else if (key == "--control") o.control = value;
-        else if (key == "--sender-telemetry") o.sender_telemetry = value;
-        else if (key == "--session") o.session = std::stoull(value, nullptr, 16);
-        else if (key == "--loss-grace") o.grace_s = std::stod(value);
-        else if (key == "--count") o.count = std::stoull(value);
-        else if (key == "--duration") o.duration_s = std::stod(value);
-        else throw std::invalid_argument("Unknown option " + key);
+        if (key == "--host")
+            o.host = value;
+        else if (key == "--port")
+            o.port = std::stoi(value);
+        else if (key == "--rate-mbps")
+            o.rate_mbps = std::stod(value);
+        else if (key == "--packet-bytes")
+            o.packet_bytes = std::stoul(value);
+        else if (key == "--telemetry")
+            o.telemetry = value;
+        else if (key == "--control")
+            o.control = value;
+        else if (key == "--sender-telemetry")
+            o.sender_telemetry = value;
+        else if (key == "--session")
+            o.session = std::stoull(value, nullptr, 16);
+        else if (key == "--loss-grace")
+            o.grace_s = std::stod(value);
+        else if (key == "--count")
+            o.count = std::stoull(value);
+        else if (key == "--duration")
+            o.duration_s = std::stod(value);
+        else
+            throw std::invalid_argument("Unknown option " + key);
     }
-    if (o.port < 1 || o.port > 65535 || o.packet_bytes < kPrefixBytes + 8 ||
-        o.packet_bytes > 65507 || !std::isfinite(o.rate_mbps) || o.rate_mbps < 0 ||
-        o.rate_mbps > 10000 || !std::isfinite(o.duration_s) || o.duration_s < 0 ||
-        !std::isfinite(o.grace_s) || o.grace_s < .1 || o.grace_s > 10)
+    if (o.port < 1 || o.port > 65535 || o.packet_bytes < kPrefixBytes + 8 || o.packet_bytes > 65507 ||
+        !std::isfinite(o.rate_mbps) || o.rate_mbps < 0 || o.rate_mbps > 10000 ||
+        !std::isfinite(o.duration_s) || o.duration_s < 0 || !std::isfinite(o.grace_s) || o.grace_s < .1 ||
+        o.grace_s > 10)
         throw std::invalid_argument("Option outside supported range");
     if (o.tx && !o.session) {
         std::random_device random;
         o.session = (uint64_t(random()) << 32) ^ random();
-        if (!o.session) o.session = 1;
+        if (!o.session)
+            o.session = 1;
     }
     return o;
 }
@@ -104,20 +125,26 @@ public:
         hints.ai_socktype = SOCK_DGRAM;
         addrinfo* result = nullptr;
         const int error = getaddrinfo(o.host.c_str(), std::to_string(o.port).c_str(), &hints, &result);
-        if (error) throw std::runtime_error(gai_strerror(error));
+        if (error)
+            throw std::runtime_error(gai_strerror(error));
         std::memcpy(&address, result->ai_addr, sizeof(address));
         freeaddrinfo(result);
         fd = socket(AF_INET, SOCK_DGRAM, 0);
-        if (fd < 0) throw std::runtime_error("Cannot create UDP socket");
+        if (fd < 0)
+            throw std::runtime_error("Cannot create UDP socket");
         const int buffer = 16 * 1024 * 1024;
         setsockopt(fd, SOL_SOCKET, o.tx ? SO_SNDBUF : SO_RCVBUF, &buffer, sizeof(buffer));
         if (!o.tx && bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address))) {
             const std::string message = std::strerror(errno);
-            close(fd); fd = -1;
+            close(fd);
+            fd = -1;
             throw std::runtime_error("UDP bind: " + message);
         }
     }
-    ~UdpSocket() { if (fd >= 0) close(fd); }
+    ~UdpSocket() {
+        if (fd >= 0)
+            close(fd);
+    }
     UdpSocket(const UdpSocket&) = delete;
     UdpSocket& operator=(const UdpSocket&) = delete;
     int fd = -1;
@@ -133,14 +160,17 @@ public:
     }
     void publish(const std::string& data) {
         (void)socket.send(zmq::buffer(data), zmq::send_flags::dontwait);
-        if (!quiet) std::cout << data << std::endl;
+        if (!quiet)
+            std::cout << data << std::endl;
     }
     zmq::context_t context{1};
     zmq::socket_t socket;
     bool quiet;
 };
 
-static double seconds(Clock::duration delta) { return std::chrono::duration<double>(delta).count(); }
+static double seconds(Clock::duration delta) {
+    return std::chrono::duration<double>(delta).count();
+}
 
 static int transmit(Options o) {
     UdpSocket udp(o);
@@ -165,7 +195,8 @@ static int transmit(Options o) {
     telemetry.publish(report(true));
     while (running) {
         auto now = Clock::now();
-        if ((o.duration_s > 0 && seconds(now - began) >= o.duration_s) || (o.count && sent >= o.count)) break;
+        if ((o.duration_s > 0 && seconds(now - began) >= o.duration_s) || (o.count && sent >= o.count))
+            break;
         zmq::message_t request;
         if (control.recv(request, zmq::recv_flags::dontwait)) {
             std::istringstream input(request.to_string());
@@ -173,29 +204,38 @@ static int transmit(Options o) {
             double target = -1;
             const bool valid = bool(input >> command >> target) && !(input >> extra) && command == "RATE" &&
                                std::isfinite(target) && target >= 0 && target <= 10000;
-            if (valid) { o.rate_mbps = target; next_send = now; }
+            if (valid) {
+                o.rate_mbps = target;
+                next_send = now;
+            }
             const std::string response = valid ? "{\"ok\":true}" : "{\"ok\":false}";
             (void)control.send(zmq::buffer(response), zmq::send_flags::none);
         }
         if (o.rate_mbps > 0 && now >= next_send) {
             make_packet(packet.data(), packet.size(), o.session, sent);
             const auto n = sendto(udp.fd, packet.data(), packet.size(), MSG_DONTWAIT,
-                                 reinterpret_cast<const sockaddr*>(&udp.address), sizeof(udp.address));
-            if (n == static_cast<ssize_t>(packet.size())) { ++sent; bytes += packet.size(); }
-            else ++errors;
+                                  reinterpret_cast<const sockaddr*>(&udp.address), sizeof(udp.address));
+            if (n == static_cast<ssize_t>(packet.size())) {
+                ++sent;
+                bytes += packet.size();
+            } else
+                ++errors;
             const auto interval = std::chrono::duration_cast<Clock::duration>(
                 std::chrono::duration<double>(packet.size() * 8.0 / (o.rate_mbps * 1e6)));
             next_send += interval;
             // Do not release a large catch-up burst after descheduling.
-            if (now - next_send > 2 * interval) next_send = now + interval;
+            if (now - next_send > 2 * interval)
+                next_send = now + interval;
         }
         now = Clock::now();
         if (seconds(now - last_publish) >= .2) {
             rate = (bytes - last_bytes) * 8.0 / seconds(now - last_publish) / 1e6;
             telemetry.publish(report(true));
-            last_publish = now; last_bytes = bytes;
+            last_publish = now;
+            last_bytes = bytes;
         }
-        if (o.rate_mbps <= 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (o.rate_mbps <= 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
         else if (next_send > now)
             std::this_thread::sleep_until(std::min(next_send, now + std::chrono::milliseconds(5)));
     }
@@ -229,26 +269,26 @@ static int receive(const Options& o) {
     auto report = [&](bool active) {
         std::ostringstream s;
         s << std::setprecision(12) << "{\"version\":1,\"role\":\"rx\",\"session\":\"" << hex_id(session)
-          << "\",\"running\":" << (active ? "true" : "false")
-          << ",\"received_packets\":" << all_packets << ",\"unique_packets\":" << sequence.unique
-          << ",\"received_bytes\":" << received_bytes << ",\"duplicate_packets\":" << sequence.duplicates
+          << "\",\"running\":" << (active ? "true" : "false") << ",\"received_packets\":" << all_packets
+          << ",\"unique_packets\":" << sequence.unique << ",\"received_bytes\":" << received_bytes
+          << ",\"duplicate_packets\":" << sequence.duplicates
           << ",\"reordered_packets\":" << sequence.reordered << ",\"late_packets\":" << sequence.late
           << ",\"too_old_packets\":" << sequence.too_old << ",\"invalid_packets\":" << invalid
           << ",\"foreign_packets\":" << foreign << ",\"confirmed_sent_packets\":" << sequence.confirmed_sent
           << ",\"loss_started\":" << (sequence.started() ? "true" : "false")
-          << ",\"loss_expected_packets\":" << sequence.expected()
-          << ",\"loss_resets\":" << loss_resets << ",\"error_resets\":" << error_resets
-          << ",\"lost_packets\":" << sequence.lost() << ",\"loss_percent\":"
-          << (sequence.expected() ? 100.0 * sequence.lost() / sequence.expected() : 0)
+          << ",\"loss_expected_packets\":" << sequence.expected() << ",\"loss_resets\":" << loss_resets
+          << ",\"error_resets\":" << error_resets << ",\"lost_packets\":" << sequence.lost()
+          << ",\"loss_percent\":" << (sequence.expected() ? 100.0 * sequence.lost() / sequence.expected() : 0)
           << ",\"bit_errors\":" << errors << ",\"compared_bits\":" << compared_bits
-          << ",\"ber\":" << (compared_bits ? double(errors) / compared_bits : 0)
-          << ",\"rx_mbps\":" << rate << ",\"sender_seen\":" << (sender_seen ? "true" : "false")
+          << ",\"ber\":" << (compared_bits ? double(errors) / compared_bits : 0) << ",\"rx_mbps\":" << rate
+          << ",\"sender_seen\":" << (sender_seen ? "true" : "false")
           << ",\"elapsed_s\":" << seconds(Clock::now() - began) << '}';
         return s.str();
     };
     while (running) {
         auto now = Clock::now();
-        if (o.duration_s > 0 && seconds(now - began) >= o.duration_s) break;
+        if (o.duration_s > 0 && seconds(now - began) >= o.duration_s)
+            break;
         pollfd item{udp.fd, POLLIN, 0};
         (void)poll(&item, 1, 5);
         for (int batch = 0; batch < 256; ++batch) {
@@ -265,12 +305,18 @@ static int receive(const Options& o) {
                 received_bytes += uint64_t(size);
                 continue;
             }
-            if (!session) session = header.session;
-            if (header.session != session) { ++foreign; continue; }
+            if (!session)
+                session = header.session;
+            if (header.session != session) {
+                ++foreign;
+                continue;
+            }
             if (!sequence.started() && sender_seen)
                 pending.emplace_back(Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                    std::chrono::duration<double>(o.grace_s)), sender_count);
-            if (!sequence.record(header.sequence)) continue;
+                                                        std::chrono::duration<double>(o.grace_s)),
+                                     sender_count);
+            if (!sequence.record(header.sequence))
+                continue;
             make_packet(expected.data(), size_t(size), header.session, header.sequence);
             errors += bit_errors(packet.data(), expected.data(), size_t(size));
             compared_bits += uint64_t(size) * 8;
@@ -280,16 +326,21 @@ static int receive(const Options& o) {
         while (sender.recv(message, zmq::recv_flags::dontwait)) {
             try {
                 const auto data = YAML::Load(message.to_string());
-                if (data["role"].as<std::string>() != "tx") continue;
+                if (data["role"].as<std::string>() != "tx")
+                    continue;
                 const auto incoming = std::stoull(data["session"].as<std::string>(), nullptr, 16);
-                if (!session) session = incoming;
-                if (session != incoming) continue;
+                if (!session)
+                    session = incoming;
+                if (session != incoming)
+                    continue;
                 sender_seen = true;
                 sender_count = std::max(sender_count, data["sent_packets"].as<uint64_t>());
                 if (sequence.started())
                     pending.emplace_back(Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                        std::chrono::duration<double>(o.grace_s)), sender_count);
-            } catch (const std::exception&) { /* Ignore unrelated telemetry. */ }
+                                                            std::chrono::duration<double>(o.grace_s)),
+                                         sender_count);
+            } catch (const std::exception&) { /* Ignore unrelated telemetry. */
+            }
         }
         zmq::message_t request;
         if (control.recv(request, zmq::recv_flags::dontwait)) {
@@ -305,7 +356,8 @@ static int receive(const Options& o) {
             }
             const std::string response = valid ? "{\"ok\":true}" : "{\"ok\":false}";
             (void)control.send(zmq::buffer(response), zmq::send_flags::none);
-            if (valid) telemetry.publish(report(true));
+            if (valid)
+                telemetry.publish(report(true));
         }
         now = Clock::now();
         while (!pending.empty() && pending.front().first <= now) {
@@ -314,11 +366,14 @@ static int receive(const Options& o) {
         }
         if (seconds(now - last_publish) >= .2) {
             // A missing sender monitor still permits in-stream gap accounting.
-            if (!sender_seen && sequence.started()) pending.emplace_back(now + std::chrono::duration_cast<Clock::duration>(
-                std::chrono::duration<double>(o.grace_s)), sequence.highest);
+            if (!sender_seen && sequence.started())
+                pending.emplace_back(now + std::chrono::duration_cast<Clock::duration>(
+                                               std::chrono::duration<double>(o.grace_s)),
+                                     sequence.highest);
             rate = (received_bytes - last_bytes) * 8.0 / seconds(now - last_publish) / 1e6;
             telemetry.publish(report(true));
-            last_publish = now; last_bytes = received_bytes;
+            last_publish = now;
+            last_bytes = received_bytes;
         }
     }
     telemetry.publish(report(false));
@@ -332,7 +387,8 @@ int main(int argc, char** argv) {
         std::signal(SIGTERM, stop);
         return options.tx ? transmit(options) : receive(options);
     } catch (const zmq::error_t& e) {
-        if (!running && e.num() == EINTR) return 0;
+        if (!running && e.num() == EINTR)
+            return 0;
         std::cerr << "UdpLinkTest: " << e.what() << '\n';
     } catch (const std::exception& e) {
         std::cerr << "UdpLinkTest: " << e.what() << '\n';

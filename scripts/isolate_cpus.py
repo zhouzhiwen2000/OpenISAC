@@ -43,9 +43,7 @@ from typing import Any, Iterable, Sequence
 try:
     import yaml
 except ImportError as exc:  # pragma: no cover
-    raise SystemExit(
-        "PyYAML is required for isolate_cpus.py. Install with: pip install pyyaml"
-    ) from exc
+    raise SystemExit("PyYAML is required for isolate_cpus.py. Install with: pip install pyyaml") from exc
 
 
 APP_CPUS_CONF = Path("/tmp/isolate_cpus_app.conf")
@@ -127,10 +125,7 @@ class IsolationPlan:
             "smt_sibling_cpus": list(self.smt_sibling_cpus),
             "yaml_files": list(self.yaml_files),
             "nic_irq": self.nic_irq.to_dict(),
-            "assignments": [
-                {"core": a.core, "role": a.role, "source": a.source}
-                for a in self.assignments
-            ],
+            "assignments": [{"core": a.core, "role": a.role, "source": a.source} for a in self.assignments],
         }
 
 
@@ -278,9 +273,7 @@ def normalize_smt_sibling_mode(mode: str) -> str:
         "off": "share",
     }
     if key not in aliases:
-        raise ValueError(
-            f"Unknown SMT sibling mode {mode!r}. Use ask | isolate | share."
-        )
+        raise ValueError(f"Unknown SMT sibling mode {mode!r}. Use ask | isolate | share.")
     return aliases[key]
 
 
@@ -290,9 +283,7 @@ def prompt_smt_sibling_mode(plan: IsolationPlan, siblings: Sequence[int]) -> str
     reserved_set = set(plan.reserved)
     for cpu in plan.reserved:
         peers = [
-            peer
-            for peer in expand_physical_cpu_cores([cpu])
-            if peer != cpu and peer not in reserved_set
+            peer for peer in expand_physical_cpu_cores([cpu]) if peer != cpu and peer not in reserved_set
         ]
         if peers:
             print(f"  CPU {cpu} -> sibling {format_cpu_list(peers)}")
@@ -305,8 +296,7 @@ def prompt_smt_sibling_mode(plan: IsolationPlan, siblings: Sequence[int]) -> str
             answer = input("是否隔离对应的 SMT 同胞？[1/2]: ").strip()
         except EOFError as exc:
             raise RuntimeError(
-                "No SMT sibling policy selected. Re-run with "
-                "--smt-siblings isolate|share."
+                "No SMT sibling policy selected. Re-run with --smt-siblings isolate|share."
             ) from exc
         try:
             mode = normalize_smt_sibling_mode(answer)
@@ -475,9 +465,7 @@ def extract_critical_assignments(
     except Exception:
         main_core_i = -1
     if main_core_i >= 0:
-        assignments.append(
-            CoreAssignment(core=main_core_i, role=f"{side}.main", source=source)
-        )
+        assignments.append(CoreAssignment(core=main_core_i, role=f"{side}.main", source=source))
 
     # Monostatic sensing USRP RX loops (sample ingest), BS-side primarily.
     if side == "bs":
@@ -575,9 +563,7 @@ def normalize_machine_role(role: str) -> str:
         "duo": "both",
     }
     if key not in aliases:
-        raise ValueError(
-            f"Unknown machine role {role!r}. Use bs | ue | both (or 1/2/3)."
-        )
+        raise ValueError(f"Unknown machine role {role!r}. Use bs | ue | both (or 1/2/3).")
     return aliases[key]
 
 
@@ -621,9 +607,7 @@ def prompt_machine_role() -> str:
         try:
             answer = input("选择 [1/2/3] (bs/ue/both): ").strip()
         except EOFError as exc:
-            raise RuntimeError(
-                "No role selected. Re-run with --role bs|ue|both."
-            ) from exc
+            raise RuntimeError("No role selected. Re-run with --role bs|ue|both.") from exc
         if not answer:
             print("请输入 1 / 2 / 3，或 bs / ue / both。")
             continue
@@ -649,9 +633,7 @@ def normalize_nic_irq_mode(mode: str) -> str:
         "ask": "ask",
     }
     if key not in aliases:
-        raise ValueError(
-            f"Unknown NIC IRQ mode {mode!r}. Use ask | off | isolate."
-        )
+        raise ValueError(f"Unknown NIC IRQ mode {mode!r}. Use ask | off | isolate.")
     return aliases[key]
 
 
@@ -661,14 +643,8 @@ def prompt_nic_irq_mode(
 ) -> str:
     print()
     print("网卡 IRQ 隔离 / NIC IRQ isolation:")
-    print(
-        f"  Kernel-isolated logical CPUs ({len(isolated_cpus)}): "
-        f"{format_cpu_list(isolated_cpus)}"
-    )
-    print(
-        f"  Available IRQ logical CPUs ({len(available_cpus)}):   "
-        f"{format_cpu_list(available_cpus)}"
-    )
+    print(f"  Kernel-isolated logical CPUs ({len(isolated_cpus)}): {format_cpu_list(isolated_cpus)}")
+    print(f"  Available IRQ logical CPUs ({len(available_cpus)}):   {format_cpu_list(available_cpus)}")
     print("  1) Disable / skip     — 不启用网卡 IRQ 隔离")
     print("  2) IRQ isolation      — 保留 combined 队列，IRQ 均匀分配到隔离逻辑 CPU")
     print()
@@ -677,10 +653,7 @@ def prompt_nic_irq_mode(
         try:
             answer = input("选择 [1/2]: ").strip()
         except EOFError as exc:
-            raise RuntimeError(
-                "No NIC IRQ choice selected. Re-run with "
-                "--nic-irq off|isolate."
-            ) from exc
+            raise RuntimeError("No NIC IRQ choice selected. Re-run with --nic-irq off|isolate.") from exc
         if not answer:
             print("请输入 1 / 2。")
             continue
@@ -707,16 +680,14 @@ def prompt_nic_irq_cpu_count(available_cpus: Sequence[int]) -> int:
         raise RuntimeError("No isolated logical CPUs are available for NIC IRQs.")
     print()
     print(
-        f"可用隔离逻辑 CPU / Available isolated logical CPUs: "
-        f"{format_cpu_list(available_cpus)} ({maximum})"
+        f"可用隔离逻辑 CPU / Available isolated logical CPUs: {format_cpu_list(available_cpus)} ({maximum})"
     )
     while True:
         try:
             answer = input(f"请输入用于网卡 IRQ 的逻辑 CPU 数量 [1-{maximum}]: ").strip()
         except EOFError as exc:
             raise RuntimeError(
-                "No NIC IRQ logical CPU count selected. Re-run interactively or "
-                "pass --nic-irq-cpu-count N."
+                "No NIC IRQ logical CPU count selected. Re-run interactively or pass --nic-irq-cpu-count N."
             ) from exc
         if not re.fullmatch(r"\d+", answer):
             print(f"请输入 1 到 {maximum} 之间的整数。")
@@ -744,15 +715,11 @@ def prepare_nic_irq_plan(
         raise RuntimeError("--nic-irq-cpu-count must be a positive integer.")
     isolated = kernel_isolated_cpus()
     application_topology = {cpu_topology_key(cpu) for cpu in plan.reserved}
-    available = [
-        cpu for cpu in isolated if cpu_topology_key(cpu) not in application_topology
-    ]
+    available = [cpu for cpu in isolated if cpu_topology_key(cpu) not in application_topology]
 
     if requested_mode == "off":
         if requested_combined is not None or requested_irq_cpu_count is not None:
-            raise RuntimeError(
-                "--nic-combined and --nic-irq-cpu-count require NIC IRQ isolation."
-            )
+            raise RuntimeError("--nic-combined and --nic-irq-cpu-count require NIC IRQ isolation.")
         return plan
 
     if not isolated:
@@ -761,10 +728,7 @@ def prepare_nic_irq_plan(
             or requested_combined is not None
             or requested_irq_cpu_count is not None
         ):
-            raise RuntimeError(
-                "NIC IRQ isolation requires at least one kernel-isolated CPU; "
-                "detected: none."
-            )
+            raise RuntimeError("NIC IRQ isolation requires at least one kernel-isolated CPU; detected: none.")
         return plan
 
     interfaces = high_speed_interfaces(allowlist=iface_allowlist)
@@ -774,9 +738,7 @@ def prepare_nic_irq_plan(
             or requested_combined is not None
             or requested_irq_cpu_count is not None
         ):
-            raise RuntimeError(
-                "No active >=10 Gbps NIC found for NIC IRQ isolation."
-            )
+            raise RuntimeError("No active >=10 Gbps NIC found for NIC IRQ isolation.")
         return plan
 
     if requested_mode == "ask":
@@ -791,9 +753,7 @@ def prepare_nic_irq_plan(
                         "interactively or pass --nic-irq off to replace the "
                         "saved NIC policy."
                     )
-                saved_excluded_set = set(
-                    saved.nic_irq.excluded_cpus or saved.nic_irq.irq_cpus
-                )
+                saved_excluded_set = set(saved.nic_irq.excluded_cpus or saved.nic_irq.irq_cpus)
                 overlap = saved_excluded_set.intersection(plan.reserved)
                 if overlap:
                     raise RuntimeError(
@@ -805,9 +765,7 @@ def prepare_nic_irq_plan(
                     mode=saved.nic_irq.mode,
                     isolated_cpus=list(saved.nic_irq.isolated_cpus),
                     irq_cpus=list(saved.nic_irq.irq_cpus),
-                    excluded_cpus=list(
-                        saved.nic_irq.excluded_cpus or saved.nic_irq.irq_cpus
-                    ),
+                    excluded_cpus=list(saved.nic_irq.excluded_cpus or saved.nic_irq.irq_cpus),
                     interfaces=list(saved.nic_irq.interfaces),
                     original_combined=dict(saved.nic_irq.original_combined),
                     combined_queues=requested_combined,
@@ -815,8 +773,7 @@ def prepare_nic_irq_plan(
                 )
                 if requested_irq_cpu_count is not None:
                     raise RuntimeError(
-                        "--nic-irq-cpu-count requires --nic-irq isolate when "
-                        "running non-interactively."
+                        "--nic-irq-cpu-count requires --nic-irq isolate when running non-interactively."
                     )
                 excluded_set = set(plan.nic_irq.excluded_cpus)
                 plan.system = [cpu for cpu in plan.system if cpu not in excluded_set]
@@ -827,17 +784,10 @@ def prepare_nic_irq_plan(
                         "system slices or the application process. Reset isolation "
                         "and select a smaller CPU set."
                     )
-            if (
-                plan.nic_irq.mode == "off"
-                and (
-                    requested_combined is not None
-                    or requested_irq_cpu_count is not None
-                )
+            if plan.nic_irq.mode == "off" and (
+                requested_combined is not None or requested_irq_cpu_count is not None
             ):
-                raise RuntimeError(
-                    "--nic-combined and --nic-irq-cpu-count require "
-                    "--nic-irq isolate."
-                )
+                raise RuntimeError("--nic-combined and --nic-irq-cpu-count require --nic-irq isolate.")
             return plan
         mode = prompt_nic_irq_mode(isolated, available)
     else:
@@ -845,9 +795,7 @@ def prepare_nic_irq_plan(
 
     if mode == "off":
         if requested_combined is not None or requested_irq_cpu_count is not None:
-            raise RuntimeError(
-                "--nic-combined and --nic-irq-cpu-count require NIC IRQ isolation."
-            )
+            raise RuntimeError("--nic-combined and --nic-irq-cpu-count require NIC IRQ isolation.")
         return plan
     if not available:
         raise RuntimeError(
@@ -954,9 +902,7 @@ def plan_from_yaml_files(
             side = side_override
         else:
             side = detect_side(path, data)
-        file_assignments = extract_critical_assignments(
-            data, side=side, source=str(path)
-        )
+        file_assignments = extract_critical_assignments(data, side=side, source=str(path))
         if not file_assignments:
             print(
                 f"Warning: no critical CPU cores found in {path} (side={side}).",
@@ -1016,12 +962,8 @@ def plan_from_manual_spec(spec: str, *, total: int | None = None) -> IsolationPl
             reserved = reserved[:-1]
             system = complement_cpus(reserved, n)
         else:
-            raise RuntimeError(
-                "Manual spec leaves no system CPUs. Keep at least one core for the OS."
-            )
-    assignments = [
-        CoreAssignment(core=c, role="manual", source=f"spec:{spec}") for c in reserved
-    ]
+            raise RuntimeError("Manual spec leaves no system CPUs. Keep at least one core for the OS.")
+    assignments = [CoreAssignment(core=c, role="manual", source=f"spec:{spec}") for c in reserved]
     return IsolationPlan(
         reserved=reserved,
         system=system,
@@ -1124,9 +1066,7 @@ def configure_iface_nic_irq(
     target_combined = nic.combined_queues
     if target_combined is not None:
         if current_combined is None:
-            raise RuntimeError(
-                f"{iface} does not expose configurable combined channels via ethtool."
-            )
+            raise RuntimeError(f"{iface} does not expose configurable combined channels via ethtool.")
         if current_combined != target_combined:
             nic.original_combined.setdefault(iface, current_combined)
             print(f"  {iface}: setting combined queues to {target_combined}")
@@ -1233,9 +1173,7 @@ def reset_nic_irq_isolation(plan: IsolationPlan) -> None:
         all_spec = format_cpu_list(all_cpu_ids())
         for irq, _label in get_iface_irqs(iface):
             try:
-                Path(f"/proc/irq/{irq}/smp_affinity_list").write_text(
-                    all_spec + "\n", encoding="ascii"
-                )
+                Path(f"/proc/irq/{irq}/smp_affinity_list").write_text(all_spec + "\n", encoding="ascii")
             except OSError as exc:
                 print(f"Warning: failed to reset IRQ {irq}: {exc}", file=sys.stderr)
 
@@ -1282,9 +1220,7 @@ def apply_isolation(plan: IsolationPlan) -> None:
 
     previous = load_saved_plan()
     if previous is not None and previous.nic_irq.mode != "off":
-        removed_ifaces = set(previous.nic_irq.interfaces) - set(
-            plan.nic_irq.interfaces
-        )
+        removed_ifaces = set(previous.nic_irq.interfaces) - set(plan.nic_irq.interfaces)
         if plan.nic_irq.mode == "off" or removed_ifaces:
             reset_nic_irq_isolation(previous)
 
@@ -1359,12 +1295,8 @@ def load_saved_plan() -> IsolationPlan | None:
                 reserved=[int(x) for x in raw.get("reserved_cpus", [])],
                 system=[int(x) for x in raw.get("system_cpus", [])],
                 process=[int(x) for x in raw.get("process_cpus", [])] or all_cpu_ids(),
-                smt_siblings_isolated=bool(
-                    raw.get("smt_siblings_isolated", False)
-                ),
-                smt_sibling_cpus=[
-                    int(x) for x in raw.get("smt_sibling_cpus", [])
-                ],
+                smt_siblings_isolated=bool(raw.get("smt_siblings_isolated", False)),
+                smt_sibling_cpus=[int(x) for x in raw.get("smt_sibling_cpus", [])],
                 assignments=[
                     CoreAssignment(
                         core=int(a["core"]),
@@ -1384,19 +1316,13 @@ def load_saved_plan() -> IsolationPlan | None:
                     ),
                     isolated_cpus=[int(x) for x in nic_raw.get("isolated_cpus", [])],
                     irq_cpus=[int(x) for x in nic_raw.get("irq_cpus", [])],
-                    excluded_cpus=[
-                        int(x) for x in nic_raw.get("excluded_cpus", [])
-                    ],
+                    excluded_cpus=[int(x) for x in nic_raw.get("excluded_cpus", [])],
                     interfaces=[str(x) for x in nic_raw.get("interfaces", [])],
                     original_combined={
                         str(key): int(value)
-                        for key, value in dict(
-                            nic_raw.get("original_combined", {})
-                        ).items()
+                        for key, value in dict(nic_raw.get("original_combined", {})).items()
                     },
-                    irqbalance_stopped=bool(
-                        nic_raw.get("irqbalance_stopped", False)
-                    ),
+                    irqbalance_stopped=bool(nic_raw.get("irqbalance_stopped", False)),
                 ),
             )
         except Exception as exc:
@@ -1444,14 +1370,9 @@ def run_application(
         scope_note = "all application CPUs"
         exclusions: list[str] = []
         if plan is not None and plan.smt_siblings_isolated:
-            exclusions.append(
-                f"shielded SMT siblings {format_cpu_list(plan.smt_sibling_cpus)}"
-            )
+            exclusions.append(f"shielded SMT siblings {format_cpu_list(plan.smt_sibling_cpus)}")
         if plan is not None and plan.nic_irq.mode != "off":
-            exclusions.append(
-                "NIC IRQ physical-core CPUs "
-                f"{format_cpu_list(plan.nic_irq.excluded_cpus)}"
-            )
+            exclusions.append(f"NIC IRQ physical-core CPUs {format_cpu_list(plan.nic_irq.excluded_cpus)}")
         if exclusions:
             scope_note += "; " + ", ".join(exclusions) + " excluded"
         print(
@@ -1499,11 +1420,7 @@ def show_status() -> None:
     print(f"Reserved:      {format_cpu_list(plan.reserved)}")
     print(
         "SMT siblings:  "
-        + (
-            f"isolated ({format_cpu_list(plan.smt_sibling_cpus)})"
-            if plan.smt_siblings_isolated
-            else "shared"
-        )
+        + (f"isolated ({format_cpu_list(plan.smt_sibling_cpus)})" if plan.smt_siblings_isolated else "shared")
     )
     print(f"System:        {format_cpu_list(plan.system)}")
     print(f"Process(run):  {format_cpu_list(plan.process)}")
@@ -1532,11 +1449,7 @@ def show_plan_dry_run(plan: IsolationPlan) -> None:
     print(f"Reserved:     {format_cpu_list(plan.reserved)}")
     print(
         "SMT siblings: "
-        + (
-            f"isolated ({format_cpu_list(plan.smt_sibling_cpus)})"
-            if plan.smt_siblings_isolated
-            else "shared"
-        )
+        + (f"isolated ({format_cpu_list(plan.smt_sibling_cpus)})" if plan.smt_siblings_isolated else "shared")
     )
     print(f"System:       {format_cpu_list(plan.system)}")
     print(f"Process(run): {format_cpu_list(plan.process)}")
@@ -1684,10 +1597,7 @@ Examples:
 
 
 def _looks_like_cpu_spec(token: str) -> bool:
-    return bool(
-        re.fullmatch(r"\d+", token)
-        or re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", token)
-    )
+    return bool(re.fullmatch(r"\d+", token) or re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", token))
 
 
 def resolve_plan_from_args(
@@ -1696,9 +1606,7 @@ def resolve_plan_from_args(
     interactive: bool = True,
 ) -> IsolationPlan:
     side_override = None if args.side == "auto" else args.side
-    iface_allowlist = [
-        item.strip() for item in str(args.nic_ifaces or "").split(",") if item.strip()
-    ]
+    iface_allowlist = [item.strip() for item in str(args.nic_ifaces or "").split(",") if item.strip()]
 
     def finalize(plan: IsolationPlan) -> IsolationPlan:
         plan = prepare_smt_sibling_plan(
@@ -1737,15 +1645,11 @@ def resolve_plan_from_args(
     elif interactive:
         role = prompt_machine_role()
     else:
-        raise RuntimeError(
-            "Machine role required. Pass --role bs|ue|both, or run interactively."
-        )
+        raise RuntimeError("Machine role required. Pass --role bs|ue|both, or run interactively.")
 
     paths = resolve_role_yaml_paths(role)
     print(f"Using YAML for role={role}: {', '.join(str(p) for p in paths)}")
-    return finalize(
-        plan_from_yaml_files(paths, side_override=side_override, role=role)
-    )
+    return finalize(plan_from_yaml_files(paths, side_override=side_override, role=role))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1788,11 +1692,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 requested_mode=args.smt_siblings,
                 interactive=True,
             )
-            iface_allowlist = [
-                item.strip()
-                for item in str(args.nic_ifaces or "").split(",")
-                if item.strip()
-            ]
+            iface_allowlist = [item.strip() for item in str(args.nic_ifaces or "").split(",") if item.strip()]
             plan = prepare_nic_irq_plan(
                 plan,
                 requested_mode=args.nic_irq,

@@ -95,9 +95,7 @@ def set_ocxo_control_word(device_path: str, control_word: int, response_timeout_
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Set the OCXO DAC control word over the serial interface."
-    )
+    parser = argparse.ArgumentParser(description="Set the OCXO DAC control word over the serial interface.")
     parser.add_argument("--tty", default="/dev/ttyUSB0", help="OCXO serial device.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--word", type=int, help="Raw 20-bit OCXO DAC control word.")
@@ -119,7 +117,9 @@ def parse_args() -> argparse.Namespace:
         help="DAC word corresponding to 0 ppm.",
     )
     parser.add_argument("--timeout", type=float, default=0.5, help="Serial response timeout in seconds.")
-    parser.add_argument("--dry-run", action="store_true", help="Print the command without writing serial data.")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print the command without writing serial data."
+    )
     return parser.parse_args()
 
 
@@ -133,9 +133,7 @@ def main() -> int:
         )
     control_word = max(0, min(MAX_DAC_VALUE, int(control_word)))
     command = build_ocxo_set_frequency_command(control_word)
-    ppm = ocxo_control_word_to_ppm(
-        control_word, ppm_per_lsb=args.ppm_per_lsb, zero_word=args.zero_word
-    )
+    ppm = ocxo_control_word_to_ppm(control_word, ppm_per_lsb=args.ppm_per_lsb, zero_word=args.zero_word)
 
     if args.dry_run:
         print(f"tty={args.tty}")

@@ -11,6 +11,7 @@ into the BS, and parses the UE latency reports emitted by
 `process_proc`. Results are written to
 measurement/debs_latency_bench/latency_summary.csv.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -72,12 +73,14 @@ def parse_latency_from_log(log_bytes: bytes) -> list[dict[str, float]]:
     text = log_bytes.decode(errors="ignore")
     results: list[dict[str, float]] = []
     for match in _LATENCY_BLOCK_RE.finditer(text):
-        results.append({
-            "rx_queue_ms": float(match.group(1)),
-            "demod_ms": float(match.group(2)),
-            "bit_ms": float(match.group(3)),
-            "e2e_ms": float(match.group(4)),
-        })
+        results.append(
+            {
+                "rx_queue_ms": float(match.group(1)),
+                "demod_ms": float(match.group(2)),
+                "bit_ms": float(match.group(3)),
+                "e2e_ms": float(match.group(4)),
+            }
+        )
     return results
 
 
@@ -179,10 +182,7 @@ def main() -> None:
     for sample_rate in sample_rates:
         for fft_size in fft_sizes:
             for num_symbols in num_symbols_list:
-                run_id = (
-                    f"lat_sr{safe_stem(str(int(sample_rate)))}"
-                    f"_fft{fft_size}_sym{num_symbols}"
-                )
+                run_id = f"lat_sr{safe_stem(str(int(sample_rate)))}_fft{fft_size}_sym{num_symbols}"
                 run_dir = args.output_dir / run_id
                 run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -310,9 +310,13 @@ def main() -> None:
                         break
 
                     if attempt_idx < max_attempts:
-                        print(f"{run_id}: no valid latency reports on attempt {attempt_idx}/{max_attempts}; retrying")
+                        print(
+                            f"{run_id}: no valid latency reports on attempt {attempt_idx}/{max_attempts}; retrying"
+                        )
                     else:
-                        print(f"{run_id}: no valid latency reports on final attempt {attempt_idx}/{max_attempts}")
+                        print(
+                            f"{run_id}: no valid latency reports on final attempt {attempt_idx}/{max_attempts}"
+                        )
                     if attempt_idx < max_attempts:
                         continue
                     raise RuntimeError(
@@ -328,23 +332,25 @@ def main() -> None:
                     f"  e2e={_avg('e2e_ms', reports):.3f}±{_std('e2e_ms', reports):.3f} ms"
                 )
 
-                summary_rows.append({
-                    "run_id": run_id,
-                    "sample_rate": sample_rate,
-                    "fft_size": fft_size,
-                    "num_symbols": num_symbols,
-                    "payload_bytes": args.payload_bytes,
-                    "lat_reports": len(reports),
-                    "avg_rx_queue_ms": _avg("rx_queue_ms", reports),
-                    "std_rx_queue_ms": _std("rx_queue_ms", reports),
-                    "avg_demod_ms": _avg("demod_ms", reports),
-                    "std_demod_ms": _std("demod_ms", reports),
-                    "avg_bit_ms": _avg("bit_ms", reports),
-                    "std_bit_ms": _std("bit_ms", reports),
-                    "avg_e2e_ms": _avg("e2e_ms", reports),
-                    "std_e2e_ms": _std("e2e_ms", reports),
-                    "run_dir": str(run_dir),
-                })
+                summary_rows.append(
+                    {
+                        "run_id": run_id,
+                        "sample_rate": sample_rate,
+                        "fft_size": fft_size,
+                        "num_symbols": num_symbols,
+                        "payload_bytes": args.payload_bytes,
+                        "lat_reports": len(reports),
+                        "avg_rx_queue_ms": _avg("rx_queue_ms", reports),
+                        "std_rx_queue_ms": _std("rx_queue_ms", reports),
+                        "avg_demod_ms": _avg("demod_ms", reports),
+                        "std_demod_ms": _std("demod_ms", reports),
+                        "avg_bit_ms": _avg("bit_ms", reports),
+                        "std_bit_ms": _std("bit_ms", reports),
+                        "avg_e2e_ms": _avg("e2e_ms", reports),
+                        "std_e2e_ms": _std("e2e_ms", reports),
+                        "run_dir": str(run_dir),
+                    }
+                )
 
     write_csv(
         args.output_dir / "latency_summary.csv",

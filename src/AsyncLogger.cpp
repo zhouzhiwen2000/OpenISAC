@@ -35,14 +35,8 @@ enum class QueueId : size_t {
 };
 
 constexpr std::array<QueueId, 8> kSchedule = {
-    QueueId::GError,
-    QueueId::RTError,
-    QueueId::GWarn,
-    QueueId::RTWarn,
-    QueueId::GInfo,
-    QueueId::RTInfo,
-    QueueId::GDebug,
-    QueueId::RTDebug,
+    QueueId::GError, QueueId::RTError, QueueId::GWarn,  QueueId::RTWarn,
+    QueueId::GInfo,  QueueId::RTInfo,  QueueId::GDebug, QueueId::RTDebug,
 };
 
 struct LogMessage {
@@ -101,7 +95,8 @@ constexpr LogModuleInfo kModuleTable[] = {
     {LogModule::Ertm, LogModule::Root, "ertm", "eRTM (debug)"},
     {LogModule::Sensing, LogModule::Root, "sensing", "Sensing (debug)"},
     {LogModule::SensingAggregate, LogModule::Sensing, "sensing.aggregate", "Sensing aggregate (debug)"},
-    {LogModule::SensingProfiling, LogModule::Sensing, "sensing_profiling", "Sensing processing timers (perf)"},
+    {LogModule::SensingProfiling, LogModule::Sensing, "sensing_profiling",
+     "Sensing processing timers (perf)"},
     {LogModule::Recovery, LogModule::Root, "recovery", "Recovery / restart (debug)"},
     {LogModule::Agc, LogModule::Root, "agc", "AGC (debug)"},
     {LogModule::Ocxo, LogModule::Root, "ocxo", "OCXO / clock (debug)"},
@@ -111,28 +106,31 @@ constexpr LogModuleInfo kModuleTable[] = {
     {LogModule::CudaDemod, LogModule::Cuda, "cuda.demod", "CUDA demod (debug)"},
     {LogModule::CudaDemodLdpc, LogModule::CudaDemod, "cuda.demod.ldpc", "CUDA LDPC decode (debug)"},
     {LogModule::CudaDemodProfiling, LogModule::CudaDemod, "cuda.demod_profiling", "CUDA demod load (perf)"},
-    {LogModule::CudaDemodEqProfiling, LogModule::CudaDemod, "cuda.demod_eq_profiling", "CUDA EQ breakdown (perf)"},
+    {LogModule::CudaDemodEqProfiling, LogModule::CudaDemod, "cuda.demod_eq_profiling",
+     "CUDA EQ breakdown (perf)"},
     {LogModule::CudaMod, LogModule::Cuda, "cuda.mod", "CUDA mod (debug)"},
     {LogModule::CudaModLdpc, LogModule::CudaMod, "cuda.mod.ldpc", "CUDA LDPC encode (debug)"},
     {LogModule::CudaModProfiling, LogModule::CudaMod, "cuda.mod_profiling", "CUDA mod load (perf)"},
-    {LogModule::CudaModLdpcProfiling, LogModule::CudaModLdpc, "cuda.mod_ldpc_profiling", "CUDA LDPC encode timing (perf)"},
+    {LogModule::CudaModLdpcProfiling, LogModule::CudaModLdpc, "cuda.mod_ldpc_profiling",
+     "CUDA LDPC encode timing (perf)"},
     {LogModule::CudaSensing, LogModule::Cuda, "cuda.sensing", "CUDA sensing (debug)"},
-    {LogModule::CudaSensingProfiling, LogModule::CudaSensing, "cuda.sensing_profiling", "CUDA sensing timers (perf)"},
+    {LogModule::CudaSensingProfiling, LogModule::CudaSensing, "cuda.sensing_profiling",
+     "CUDA sensing timers (perf)"},
     {LogModule::CudaLdpc, LogModule::Cuda, "cuda.ldpc", "CUDA LDPC shared (debug)"},
     {LogModule::CudaCfo, LogModule::Cuda, "cuda.cfo", "CUDA CFO (debug)"},
     {LogModule::CudaRecovery, LogModule::Cuda, "cuda.recovery", "CUDA recovery (debug)"},
 };
 
 bool path_is_profiling_module(const char* path) {
-    if (!path || !*path) return false;
+    if (!path || !*path)
+        return false;
     const char* suf = "_profiling";
     const size_t n = std::char_traits<char>::length(path);
     const size_t sn = std::char_traits<char>::length(suf);
     return n >= sn && std::strcmp(path + (n - sn), suf) == 0;
 }
 
-static_assert(sizeof(kModuleTable) / sizeof(kModuleTable[0]) ==
-                  static_cast<size_t>(LogModule::Count),
+static_assert(sizeof(kModuleTable) / sizeof(kModuleTable[0]) == static_cast<size_t>(LogModule::Count),
               "kModuleTable must list every LogModule");
 
 std::string to_lower_ascii(std::string s) {
@@ -144,11 +142,16 @@ std::string to_lower_ascii(std::string s) {
 
 const char* level_tag(LogLevel level) {
     switch (level) {
-        case LogLevel::Off: return "OFF  ";
-        case LogLevel::Error: return "ERROR";
-        case LogLevel::Warn: return "WARN ";
-        case LogLevel::Info: return "INFO ";
-        case LogLevel::Debug: return "DEBUG";
+    case LogLevel::Off:
+        return "OFF  ";
+    case LogLevel::Error:
+        return "ERROR";
+    case LogLevel::Warn:
+        return "WARN ";
+    case LogLevel::Info:
+        return "INFO ";
+    case LogLevel::Debug:
+        return "DEBUG";
     }
     return "INFO ";
 }
@@ -174,11 +177,16 @@ const char* log_module_path(LogModule mod) {
 
 const char* log_level_name(LogLevel level) {
     switch (level) {
-        case LogLevel::Off: return "off";
-        case LogLevel::Error: return "error";
-        case LogLevel::Warn: return "warn";
-        case LogLevel::Info: return "info";
-        case LogLevel::Debug: return "debug";
+    case LogLevel::Off:
+        return "off";
+    case LogLevel::Error:
+        return "error";
+    case LogLevel::Warn:
+        return "warn";
+    case LogLevel::Info:
+        return "info";
+    case LogLevel::Debug:
+        return "debug";
     }
     return "info";
 }
@@ -308,8 +316,8 @@ struct AsyncLogger::Impl {
             if (mod == LogModule::Count) {
                 continue;
             }
-            configured_level[static_cast<size_t>(mod)].store(
-                static_cast<uint8_t>(kv.second), std::memory_order_relaxed);
+            configured_level[static_cast<size_t>(mod)].store(static_cast<uint8_t>(kv.second),
+                                                             std::memory_order_relaxed);
         }
         recompute_effective_levels_unlocked();
     }
@@ -325,8 +333,8 @@ struct AsyncLogger::Impl {
         }
         const size_t idx = static_cast<size_t>(mod);
         const uint8_t eff = (idx < static_cast<size_t>(LogModule::Count))
-            ? effective_level[idx].load(std::memory_order_relaxed)
-            : default_level.load(std::memory_order_relaxed);
+                                ? effective_level[idx].load(std::memory_order_relaxed)
+                                : default_level.load(std::memory_order_relaxed);
         if (eff == static_cast<uint8_t>(LogLevel::Off)) {
             return false;
         }
@@ -335,29 +343,36 @@ struct AsyncLogger::Impl {
 
     QueueState& queue_for_realtime(LogLevel level) {
         switch (level) {
-            case LogLevel::Error: return queues[static_cast<size_t>(QueueId::RTError)];
-            case LogLevel::Warn:  return queues[static_cast<size_t>(QueueId::RTWarn)];
-            case LogLevel::Info:  return queues[static_cast<size_t>(QueueId::RTInfo)];
-            case LogLevel::Debug:
-            case LogLevel::Off:   return queues[static_cast<size_t>(QueueId::RTDebug)];
+        case LogLevel::Error:
+            return queues[static_cast<size_t>(QueueId::RTError)];
+        case LogLevel::Warn:
+            return queues[static_cast<size_t>(QueueId::RTWarn)];
+        case LogLevel::Info:
+            return queues[static_cast<size_t>(QueueId::RTInfo)];
+        case LogLevel::Debug:
+        case LogLevel::Off:
+            return queues[static_cast<size_t>(QueueId::RTDebug)];
         }
         return queues[static_cast<size_t>(QueueId::RTInfo)];
     }
 
     QueueState& queue_for_guaranteed(LogLevel level) {
         switch (level) {
-            case LogLevel::Error: return queues[static_cast<size_t>(QueueId::GError)];
-            case LogLevel::Warn:  return queues[static_cast<size_t>(QueueId::GWarn)];
-            case LogLevel::Info:  return queues[static_cast<size_t>(QueueId::GInfo)];
-            case LogLevel::Debug:
-            case LogLevel::Off:   return queues[static_cast<size_t>(QueueId::GDebug)];
+        case LogLevel::Error:
+            return queues[static_cast<size_t>(QueueId::GError)];
+        case LogLevel::Warn:
+            return queues[static_cast<size_t>(QueueId::GWarn)];
+        case LogLevel::Info:
+            return queues[static_cast<size_t>(QueueId::GInfo)];
+        case LogLevel::Debug:
+        case LogLevel::Off:
+            return queues[static_cast<size_t>(QueueId::GDebug)];
         }
         return queues[static_cast<size_t>(QueueId::GInfo)];
     }
 
     static bool is_guaranteed_queue(QueueId id) {
-        return id == QueueId::GError || id == QueueId::GWarn || id == QueueId::GInfo ||
-               id == QueueId::GDebug;
+        return id == QueueId::GError || id == QueueId::GWarn || id == QueueId::GInfo || id == QueueId::GDebug;
     }
 
     static double rate_for_level(LogLevel level, int hz_override) {
@@ -365,11 +380,16 @@ struct AsyncLogger::Impl {
             return static_cast<double>(hz_override);
         }
         switch (level) {
-            case LogLevel::Debug: return kDefaultDebugHz;
-            case LogLevel::Info: return kDefaultInfoHz;
-            case LogLevel::Warn: return kDefaultWarnHz;
-            case LogLevel::Error: return kDefaultErrorHz;
-            case LogLevel::Off: return kDefaultDebugHz;
+        case LogLevel::Debug:
+            return kDefaultDebugHz;
+        case LogLevel::Info:
+            return kDefaultInfoHz;
+        case LogLevel::Warn:
+            return kDefaultWarnHz;
+        case LogLevel::Error:
+            return kDefaultErrorHz;
+        case LogLevel::Off:
+            return kDefaultDebugHz;
         }
         return kDefaultInfoHz;
     }
@@ -408,18 +428,17 @@ struct AsyncLogger::Impl {
             using clock = std::chrono::system_clock;
             const auto now = clock::now();
             const auto tt = clock::to_time_t(now);
-            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
-                                now.time_since_epoch())
-                                .count() %
-                            1000000;
+            const auto us =
+                std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count() %
+                1000000;
             std::tm tm_buf{};
 #if defined(_WIN32)
             localtime_s(&tm_buf, &tt);
 #else
             localtime_r(&tt, &tm_buf);
 #endif
-            os << std::put_time(&tm_buf, "%H:%M:%S") << '.'
-               << std::setw(6) << std::setfill('0') << us << std::setfill(' ') << ' ';
+            os << std::put_time(&tm_buf, "%H:%M:%S") << '.' << std::setw(6) << std::setfill('0') << us
+               << std::setfill(' ') << ' ';
         }
         os << '[' << level_tag(level) << ']';
         const char* path = log_module_path(mod);
@@ -430,9 +449,8 @@ struct AsyncLogger::Impl {
     }
 
     void emit_line(const LogMessage& msg) {
-        std::ostream& os = (msg.level == LogLevel::Info || msg.level == LogLevel::Debug)
-            ? std::cout
-            : std::cerr;
+        std::ostream& os =
+            (msg.level == LogLevel::Info || msg.level == LogLevel::Debug) ? std::cout : std::cerr;
         format_prefix(os, msg.level, msg.mod);
         os << msg.text << '\n';
         os.flush();
@@ -467,7 +485,8 @@ struct AsyncLogger::Impl {
         }
     }
 
-    bool should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override, uint64_t& suppressed_count) {
+    bool should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override,
+                              uint64_t& suppressed_count) {
         using Clock = std::chrono::steady_clock;
 
         struct ThreadRateState {
@@ -627,7 +646,8 @@ bool AsyncLogger::should_log(LogModule mod, LogLevel level) const {
     return _impl->should_log(mod, level);
 }
 
-bool AsyncLogger::should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override, uint64_t& suppressed_count) {
+bool AsyncLogger::should_emit_realtime(LogLevel level, uint32_t callsite_id, int hz_override,
+                                       uint64_t& suppressed_count) {
     return _impl->should_emit_realtime(level, callsite_id, hz_override, suppressed_count);
 }
 

@@ -28,13 +28,12 @@ IDevicePtr make_sim_device(const DeviceConfig& cfg);
 // later samples in the same burst remain continuous, like a USRP TX streamer.
 class SimTxStream : public ITxStream {
 public:
-    SimTxStream(std::shared_ptr<sim_shm::ShmRing> ring,
-                std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps);
+    SimTxStream(std::shared_ptr<sim_shm::ShmRing> ring, std::shared_ptr<sim_shm::ShmControl> ctrl,
+                size_t max_samps);
 
     size_t num_channels() const override { return 1; }
     size_t max_num_samps() const override { return _max_samps; }
-    size_t send(const sample_t* buff, size_t nsamps,
-                const TxMetadata& metadata, double timeout) override;
+    size_t send(const sample_t* buff, size_t nsamps, const TxMetadata& metadata, double timeout) override;
     bool recv_async_msg(AsyncMetadata& metadata, double timeout) override;
 
 private:
@@ -52,18 +51,17 @@ private:
 // shared-clock position rather than an independent per-ring zero point.
 class SimRxStream : public IRxStream {
 public:
-    SimRxStream(std::shared_ptr<sim_shm::ShmRing> ring,
-                std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps);
+    SimRxStream(std::shared_ptr<sim_shm::ShmRing> ring, std::shared_ptr<sim_shm::ShmControl> ctrl,
+                size_t max_samps);
 
     size_t num_channels() const override { return 1; }
     size_t max_num_samps() const override { return _max_samps; }
-    size_t recv(sample_t* buff, size_t nsamps, RxMetadata& metadata,
-                double timeout, bool one_packet) override;
+    size_t recv(sample_t* buff, size_t nsamps, RxMetadata& metadata, double timeout,
+                bool one_packet) override;
     void issue_stream_cmd(const StreamCmd& cmd) override;
 
 private:
-    bool _apply_pending_start(std::atomic<int>* running, double timeout,
-                              RxError& start_error);
+    bool _apply_pending_start(std::atomic<int>* running, double timeout, RxError& start_error);
 
     std::shared_ptr<sim_shm::ShmRing> _ring;
     std::shared_ptr<sim_shm::ShmControl> _ctrl;
@@ -106,6 +104,6 @@ private:
     std::shared_ptr<sim_shm::ShmControl> _ctrl;
 };
 
-}  // namespace radio
+} // namespace radio
 
-#endif  // SIM_BACKEND_HPP
+#endif // SIM_BACKEND_HPP

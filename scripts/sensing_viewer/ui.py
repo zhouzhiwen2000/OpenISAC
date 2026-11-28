@@ -9,6 +9,7 @@ def _load_viewer_module(mode: str):
         raise ValueError(f"Unsupported fast sensing viewer mode: {mode!r}")
     os.environ["OPENISAC_FAST_VIEWER_MODE"] = normalized
     from . import fast_viewer as viewer
+
     return viewer
 
 

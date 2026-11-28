@@ -53,20 +53,13 @@ public:
     using CoreResolver = std::function<std::optional<size_t>(size_t)>;
     using BatchResetRequester = std::function<void()>;
 
-    SensingChannel(
-        const Config& cfg,
-        const SensingRxChannelConfig& channel_cfg,
-        SensingRole role,
-        const std::string& output_ip,
-        int output_port,
-        uint32_t logical_id,
-        std::atomic<bool>& running_ref,
-        std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
-        std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
-        BatchResetRequester batch_reset_requester,
-        HeartbeatCallback heartbeat_sender,
-        CoreResolver core_resolver
-    );
+    SensingChannel(const Config& cfg, const SensingRxChannelConfig& channel_cfg, SensingRole role,
+                   const std::string& output_ip, int output_port, uint32_t logical_id,
+                   std::atomic<bool>& running_ref,
+                   std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
+                   std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
+                   BatchResetRequester batch_reset_requester, HeartbeatCallback heartbeat_sender,
+                   CoreResolver core_resolver);
 
     ~SensingChannel();
 
@@ -78,11 +71,8 @@ public:
     uint64_t request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq);
     TimedStreamRestartStatus reacquire_status(uint64_t request_id) const noexcept;
 
-    bool enqueue_tx_symbols(
-        const std::shared_ptr<const SymbolVector>& symbols,
-        uint64_t frame_start_symbol_index,
-        uint64_t frame_seq
-    );
+    bool enqueue_tx_symbols(const std::shared_ptr<const SymbolVector>& symbols,
+                            uint64_t frame_start_symbol_index, uint64_t frame_seq);
     void process_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index);
 
     void set_target_alignment(int32_t samples);
@@ -101,14 +91,11 @@ public:
     // the simulator it attaches each channel to the hub's "rx.sens<logical_id>"
     // shared-memory ring. `tx_device` is the BS TX device (shared candidate);
     // `tx_device_args` is its registry key.
-    static void initialize_rx_and_sync(
-        const Config& cfg,
-        const radio::TuneRequest& tune_req,
-        radio::IDevicePtr tx_device,
-        const std::string& tx_device_args,
-        std::vector<std::unique_ptr<SensingChannel>>& channels,
-        const std::vector<radio::PpsTimeAlignmentTarget>& additional_sync_devices = {}
-    );
+    static void
+    initialize_rx_and_sync(const Config& cfg, const radio::TuneRequest& tune_req, radio::IDevicePtr tx_device,
+                           const std::string& tx_device_args,
+                           std::vector<std::unique_ptr<SensingChannel>>& channels,
+                           const std::vector<radio::PpsTimeAlignmentTarget>& additional_sync_devices = {});
 
     SensingChannel(const SensingChannel&) = delete;
     SensingChannel& operator=(const SensingChannel&) = delete;
@@ -158,9 +145,8 @@ public:
 
         bool has_range_plan() const { return range_enabled && static_cast<bool>(range_plan); }
         bool has_doppler_plan() const {
-            return doppler_enabled &&
-                   ((doppler_head_bins == 0 || static_cast<bool>(doppler_head_plan)) &&
-                    (doppler_tail_bins == 0 || static_cast<bool>(doppler_tail_plan)));
+            return doppler_enabled && ((doppler_head_bins == 0 || static_cast<bool>(doppler_head_plan)) &&
+                                       (doppler_tail_bins == 0 || static_cast<bool>(doppler_tail_plan)));
         }
     };
 
@@ -268,13 +254,9 @@ private:
         uint64_t prof_batch_count = 0;
         std::thread sensing_thread;
 
-        SensingComputeContext(
-            const Config& cfg,
-            const SensingRxChannelConfig& c,
-            uint32_t logical_id,
-            std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
-            const std::string& output_ip,
-            int output_port);
+        SensingComputeContext(const Config& cfg, const SensingRxChannelConfig& c, uint32_t logical_id,
+                              std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
+                              const std::string& output_ip, int output_port);
         ~SensingComputeContext();
 
         SensingComputeContext(const SensingComputeContext&) = delete;
@@ -291,32 +273,23 @@ private:
     void _reset_monostatic_accumulators();
     void _send_heartbeat_if_due(const std::chrono::steady_clock::time_point& now);
     void _estimate_system_delay(const AlignedVector& rx_frame_data, uint64_t frame_seq);
-    void _process_compact_monostatic_frame(const AlignedVector& rx_frame_data, const TxSymbolsFrame& tx_frame);
+    void _process_compact_monostatic_frame(const AlignedVector& rx_frame_data,
+                                           const TxSymbolsFrame& tx_frame);
     void _process_compact_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index);
-    void _process_regular_compact_monostatic_frame(const AlignedVector& rx_frame_data, const TxSymbolsFrame& tx_frame);
-    void _process_regular_compact_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index);
-    void _process_regular_compact_buffer(
-        const std::vector<AlignedVector>& tx_symbols,
-        uint64_t frame_start_symbol_index
-    );
+    void _process_regular_compact_monostatic_frame(const AlignedVector& rx_frame_data,
+                                                   const TxSymbolsFrame& tx_frame);
+    void _process_regular_compact_bistatic_frame(const SensingFrame& frame,
+                                                 uint64_t frame_start_symbol_index);
+    void _process_regular_compact_buffer(const std::vector<AlignedVector>& tx_symbols,
+                                         uint64_t frame_start_symbol_index);
     void _sensing_process(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us);
     void _sensing_process_freq(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us);
     void _reset_dense_bistatic_history();
-    void _sensing_process_finalize(
-        const std::vector<AlignedVector>& tx_symbols,
-        uint64_t first_symbol_index,
-        double gather_us,
-        double prep_us,
-        size_t symbol_count
-    );
-    void _prepare_backend_processing_state(
-        SharedSensingRuntime& snapshot,
-        bool& clear_micro_doppler);
-    std::vector<uint8_t> _build_backend_metadata(
-        const std::complex<float>* rd_data,
-        size_t rows,
-        size_t cols,
-        uint64_t frame_start_symbol_index);
+    void _sensing_process_finalize(const std::vector<AlignedVector>& tx_symbols, uint64_t first_symbol_index,
+                                   double gather_us, double prep_us, size_t symbol_count);
+    void _prepare_backend_processing_state(SharedSensingRuntime& snapshot, bool& clear_micro_doppler);
+    std::vector<uint8_t> _build_backend_metadata(const std::complex<float>* rd_data, size_t rows, size_t cols,
+                                                 uint64_t frame_start_symbol_index);
     void _apply_shared_sensing_if_due(uint64_t symbol_index);
     void _request_shared_batch_reset();
     void _apply_batch_reset_if_due(uint64_t frame_start_symbol_index);
@@ -324,28 +297,15 @@ private:
     std::string _system_response_calibration_file_path() const;
     bool _can_capture_full_band_system_response() const;
     void _load_system_response_calibration();
-    void _accumulate_system_response_calibration(
-        const AlignedVector& channel_buf,
-        size_t range_stride,
-        size_t symbol_count,
-        size_t fft_size
-    );
-    void _apply_system_response_calibration(
-        AlignedVector& channel_buf,
-        size_t range_stride,
-        size_t symbol_count,
-        size_t fft_size
-    );
-    void _apply_regular_compact_system_response_calibration(
-        AlignedVector& channel_buf,
-        size_t range_stride,
-        size_t symbol_count,
-        const std::vector<int>& raw_subcarrier_indices
-    );
-    void _apply_sparse_compact_system_response_calibration(
-        AlignedVector& compact_output,
-        const std::vector<int>& raw_subcarrier_indices
-    );
+    void _accumulate_system_response_calibration(const AlignedVector& channel_buf, size_t range_stride,
+                                                 size_t symbol_count, size_t fft_size);
+    void _apply_system_response_calibration(AlignedVector& channel_buf, size_t range_stride,
+                                            size_t symbol_count, size_t fft_size);
+    void _apply_regular_compact_system_response_calibration(AlignedVector& channel_buf, size_t range_stride,
+                                                            size_t symbol_count,
+                                                            const std::vector<int>& raw_subcarrier_indices);
+    void _apply_sparse_compact_system_response_calibration(AlignedVector& compact_output,
+                                                           const std::vector<int>& raw_subcarrier_indices);
 
     const Config& _cfg;
     SensingRole _role = SensingRole::Monostatic;

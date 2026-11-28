@@ -144,9 +144,7 @@ class SelfScanWindow(DebugPlotWindow):
             pen=pg.mkPen("#2563eb", width=1.0),
         )
         self.overview.addItem(self.slice_region)
-        self.overview_peak_line = pg.InfiniteLine(
-            pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.0)
-        )
+        self.overview_peak_line = pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.0))
         self.overview.addItem(self.overview_peak_line)
         self.overview_expected_line = pg.InfiniteLine(
             pos=0,
@@ -164,9 +162,7 @@ class SelfScanWindow(DebugPlotWindow):
             "ZC symbol start (samples into RX frame)",
         )
         self.curve = self.plot.plot([0], [0], pen=pg.mkPen("#2563eb", width=1.2))
-        self.peak_line = pg.InfiniteLine(
-            pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.2)
-        )
+        self.peak_line = pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.2))
         self.plot.addItem(self.peak_line)
         self.expected_line = pg.InfiniteLine(
             pos=0,

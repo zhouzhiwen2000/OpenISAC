@@ -1,5 +1,5 @@
 % MATLAB Script: Convert SOS matrix to C++ code format for MTIFilter
-% This script converts a Second-Order Sections (SOS) matrix into a C++ 
+% This script converts a Second-Order Sections (SOS) matrix into a C++
 % static float array suitable for the MTIFilter class.
 
 % Check if SOS exists in workspace
@@ -44,10 +44,10 @@ cpp_code = sprintf('static const float SOS[%d][6] = {\n', num_sections);
 % Add all rows
 for i = 1:num_sections
     cpp_row = sprintf('    {%.6ff, %.6ff, %.6ff, %.6ff, %.6ff, %.6ff}', ...
-                        SOS(i,1), SOS(i,2), SOS(i,3), SOS(i,4), SOS(i,5), SOS(i,6));
-    
+                      SOS(i, 1), SOS(i, 2), SOS(i, 3), SOS(i, 4), SOS(i, 5), SOS(i, 6));
+
     cpp_code = [cpp_code, cpp_row]; %#ok<AGROW>
-    
+
     % If not the last row, add a comma
     if i < num_sections
         cpp_code = [cpp_code, sprintf(',\n')]; %#ok<AGROW>

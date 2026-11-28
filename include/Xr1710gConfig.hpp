@@ -14,7 +14,7 @@ struct Xr1710gConfig {
     double sample_rate = 0.0;
     double center_freq = 0.0;
     double attach_timeout_s = 5.0;
-    std::string pll_command = {};  ///< Empty: software NCO; otherwise trusted persistent PLL helper command.
+    std::string pll_command = {}; ///< Empty: software NCO; otherwise trusted persistent PLL helper command.
 };
 
 } // namespace radio

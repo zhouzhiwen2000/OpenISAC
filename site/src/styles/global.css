@@ -134,7 +134,10 @@ nav {
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
-  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
 }
 
 .nav-links a:hover,
@@ -274,7 +277,10 @@ nav {
   border-radius: 999px;
   text-decoration: none;
   font-weight: 700;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .button {
@@ -416,8 +422,7 @@ section h2 {
 .callout-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(246, 249, 251, 1));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(246, 249, 251, 1));
   padding: 1.25rem;
   box-shadow: var(--shadow-soft);
 }

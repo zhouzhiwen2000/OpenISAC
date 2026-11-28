@@ -27,15 +27,16 @@ class LdpcWebConfigTest(unittest.TestCase):
             fields = {f["key"]: f for section in form["sections"] for f in section["fields"]}
             self.assertEqual(fields["decoder_iterations"]["default_text"], "12")
             self.assertEqual(float(fields["nms_normalization_factor"]["default_text"]), 0.75)
-            self.assertEqual(fields["fixed_point_scale"]["enabled_if"],
-                             {"key": "fixed_point", "value": True})
-            self.app.save_config(role, {"scalars": {
-                "decoder_iterations": "6", "nms_normalization_factor": "1.0"}})
+            self.assertEqual(fields["fixed_point_scale"]["enabled_if"], {"key": "fixed_point", "value": True})
+            self.app.save_config(
+                role, {"scalars": {"decoder_iterations": "6", "nms_normalization_factor": "1.0"}}
+            )
             loaded = yaml.safe_load((self.build_dir / f"{role.upper()}.yaml").read_text())
             self.assertEqual(loaded["ldpc"]["decoder_iterations"], 6)
             self.assertEqual(loaded["ldpc"]["nms_normalization_factor"], 1.0)
-            self.app.save_config(role, {"scalars": {"decoder_iterations": "",
-                                                    "nms_normalization_factor": ""}})
+            self.app.save_config(
+                role, {"scalars": {"decoder_iterations": "", "nms_normalization_factor": ""}}
+            )
             loaded = yaml.safe_load((self.build_dir / f"{role.upper()}.yaml").read_text())
             self.assertNotIn("decoder_iterations", loaded["ldpc"])
             self.assertNotIn("nms_normalization_factor", loaded["ldpc"])
@@ -63,8 +64,9 @@ class LdpcWebConfigTest(unittest.TestCase):
 
     def test_code_rates(self) -> None:
         for role in ("bs", "ue"):
-            fields = {f["key"]: f for section in self.app.load_config(role)["sections"]
-                      for f in section["fields"]}
+            fields = {
+                f["key"]: f for section in self.app.load_config(role)["sections"] for f in section["fields"]
+            }
             self.assertEqual(fields["code_rate"]["default_text"], "1/2")
             self.assertEqual(fields["code_rate"]["options"], ["1/2", "2/3", "3/4"])
             for rate in ("1/2", "2/3", "3/4"):
@@ -79,8 +81,9 @@ class LdpcWebConfigTest(unittest.TestCase):
         for role in ("bs", "ue"):
             self.app.save_config(role, {"scalars": {"nms_normalization_factor": "0.8"}})
             for factor in ("0.125", "0.25", "0.375", "0.5", "0.625", "0.75", "0.875", "1"):
-                self.app.save_config(role, {"scalars": {"fixed_point": True,
-                                                        "nms_normalization_factor": factor}})
+                self.app.save_config(
+                    role, {"scalars": {"fixed_point": True, "nms_normalization_factor": factor}}
+                )
                 saved = yaml.safe_load((self.build_dir / f"{role.upper()}.yaml").read_text())
                 self.assertEqual(saved["ldpc"]["nms_normalization_factor"], float(factor))
 

@@ -41,7 +41,9 @@ class PdfWindow(DebugPlotWindow):
         self.plot = pg.PlotWidget()
         configure_plot(self.plot, "Channel Delay Profile with Peak Marker", "Power (dB)", "Delay Tap")
         self.curve = self.plot.plot(self.x, np.zeros(FFT_SIZE), pen=pg.mkPen("#2563eb", width=1.4))
-        self.peak_line = pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.2, style=QtCore.Qt.PenStyle.DashLine))
+        self.peak_line = pg.InfiniteLine(
+            pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.2, style=QtCore.Qt.PenStyle.DashLine)
+        )
         self.plot.addItem(self.peak_line)
         self.peak_label = pg.TextItem(
             "",

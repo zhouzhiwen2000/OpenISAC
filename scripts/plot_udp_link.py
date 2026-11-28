@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Live UDP link dashboard for the C++ UdpLinkTest sender and receiver."""
+
 from __future__ import annotations
 
 import argparse
@@ -46,9 +47,7 @@ class MetricCard(QtWidgets.QFrame):
         heading = QtWidgets.QLabel(title)
         heading.setStyleSheet(f"color: {MUTED}; font-size: 16px;")
         self.value = QtWidgets.QLabel("—")
-        self.value.setStyleSheet(
-            f"color: {color}; font: 600 {48 if large else 31}px 'DejaVu Sans Mono';"
-        )
+        self.value.setStyleSheet(f"color: {color}; font: 600 {48 if large else 31}px 'DejaVu Sans Mono';")
         self.detail = QtWidgets.QLabel(" ")
         self.detail.setStyleSheet(f"color: {MUTED}; font-size: {17 if large else 13}px;")
         layout.addWidget(heading)
@@ -66,9 +65,15 @@ class MetricCard(QtWidgets.QFrame):
 
 
 class LinkDashboard(QtWidgets.QMainWindow):
-    def __init__(self, tx_endpoint: str, rx_endpoint: str, control_endpoint: str,
-                 code_rate: str = "1/2", target_mbps: float = 50,
-                 rx_control_endpoint: str = "tcp://127.0.0.1:18103"):
+    def __init__(
+        self,
+        tx_endpoint: str,
+        rx_endpoint: str,
+        control_endpoint: str,
+        code_rate: str = "1/2",
+        target_mbps: float = 50,
+        rx_control_endpoint: str = "tcp://127.0.0.1:18103",
+    ):
         super().__init__()
         self.setWindowTitle("OpenISAC · 链路性能")
         self.resize(1440, 940)
@@ -168,7 +173,7 @@ class LinkDashboard(QtWidgets.QMainWindow):
         self.plot.setMenuEnabled(False)
         self.plot.hideButtons()
         self.plot.setMouseEnabled(x=False, y=False)
-        self.plot.showGrid(x=True, y=True, alpha=.12)
+        self.plot.showGrid(x=True, y=True, alpha=0.12)
         self.plot.setLabel("left", "Mbps", color=MUTED)
         self.plot.setLabel("bottom", "时间 / s", color=MUTED)
         for name in ("left", "bottom"):
@@ -180,8 +185,9 @@ class LinkDashboard(QtWidgets.QMainWindow):
         legend.setBrush(pg.mkBrush(PANEL))
         legend.setPen(pg.mkPen(None))
         self.tx_curve = self.plot.plot(pen=pg.mkPen(CYAN, width=2.5), name="BS 发送")
-        self.rx_curve = self.plot.plot(pen=pg.mkPen(GREEN, width=2.5), name="UE 接收",
-                                       fillLevel=0, brush=pg.mkBrush(86, 225, 176, 18))
+        self.rx_curve = self.plot.plot(
+            pen=pg.mkPen(GREEN, width=2.5), name="UE 接收", fillLevel=0, brush=pg.mkBrush(86, 225, 176, 18)
+        )
         self.plot.setMinimumHeight(230)
         chart_layout.addWidget(self.plot)
         outer.addWidget(chart_frame, 1)
@@ -222,16 +228,15 @@ class LinkDashboard(QtWidgets.QMainWindow):
             self.notice.setText("请输入有效的 LDPC 码率")
 
     def change_rate(self):
-        self.send_control(self.control_endpoint, f"RATE {self.target.value():.6f}",
-                          "目标速率已更新", "未能更新目标速率")
+        self.send_control(
+            self.control_endpoint, f"RATE {self.target.value():.6f}", "目标速率已更新", "未能更新目标速率"
+        )
 
     def clear_loss(self):
-        self.send_control(self.rx_control_endpoint, "RESET_LOSS",
-                          "丢包统计已清除", "未能清除丢包统计")
+        self.send_control(self.rx_control_endpoint, "RESET_LOSS", "丢包统计已清除", "未能清除丢包统计")
 
     def clear_errors(self):
-        self.send_control(self.rx_control_endpoint, "RESET_ERRORS",
-                          "误码统计已清除", "未能清除误码统计")
+        self.send_control(self.rx_control_endpoint, "RESET_ERRORS", "误码统计已清除", "未能清除误码统计")
 
     def send_control(self, endpoint: str, command: str, success: str, failure: str):
         if self.request is not None:
@@ -280,7 +285,9 @@ class LinkDashboard(QtWidgets.QMainWindow):
         for role, label in (("tx", "BS"), ("rx", "UE")):
             fresh[role] = now - self.seen[role] < 2 and self.data[role].get("running", False)
             self.badges[role].setText(f"●  {label} {'在线' if fresh[role] else '等待连接'}")
-            self.badges[role].setStyleSheet(f"color: {GREEN if fresh[role] else MUTED}; font-size: 14px; padding: 8px;")
+            self.badges[role].setStyleSheet(
+                f"color: {GREEN if fresh[role] else MUTED}; font-size: 14px; padding: 8px;"
+            )
         tx, rx = self.data["tx"], self.data["rx"]
         session_match = not tx or not rx or tx.get("session") == rx.get("session")
         if not session_match:
@@ -290,14 +297,20 @@ class LinkDashboard(QtWidgets.QMainWindow):
         rx_rate = number(rx, "rx_mbps") if fresh["rx"] else float("nan")
         for card, rate in ((self.tx_card, tx_rate), (self.rx_card, rx_rate)):
             card.value.setText(f"{rate:,.2f} Mbps" if math.isfinite(rate) else "— Mbps")
-            card.detail.setText(f"LDPC 编码后速率  {rate / self.code_rate:,.2f} Mbps" if math.isfinite(rate) else "LDPC 编码后速率  — Mbps")
+            card.detail.setText(
+                f"LDPC 编码后速率  {rate / self.code_rate:,.2f} Mbps"
+                if math.isfinite(rate)
+                else "LDPC 编码后速率  — Mbps"
+            )
         self.history.append((now - self.started, tx_rate, rx_rate))
         values = np.asarray(self.history)
         self.tx_curve.setData(values[:, 0], values[:, 1], connect="finite")
         self.rx_curve.setData(values[:, 0], values[:, 2], connect="finite")
         self.plot.setXRange(max(0, values[-1, 0] - 120), max(10, values[-1, 0]), padding=0)
         finite_rates = values[:, 1:][np.isfinite(values[:, 1:])]
-        self.plot.setYRange(0, max(10, float(finite_rates.max()) * 1.18 if finite_rates.size else 10), padding=0)
+        self.plot.setYRange(
+            0, max(10, float(finite_rates.max()) * 1.18 if finite_rates.size else 10), padding=0
+        )
         elapsed = int(number(tx, "elapsed_s"))
         self.elapsed.setText(f"{elapsed // 3600:02d}:{elapsed // 60 % 60:02d}:{elapsed % 60:02d}")
         valid_stats = bool(rx) and session_match
@@ -308,11 +321,17 @@ class LinkDashboard(QtWidgets.QMainWindow):
         self.loss_card.value.setText(f"{number(rx, 'loss_percent'):.3f}%" if valid_stats else "—")
         self.loss_card.detail.setText(
             (f"丢失 {int(number(rx, 'lost_packets')):,} 包" if loss_started else "等待首个 RX 包")
-            if valid_stats else " ")
+            if valid_stats
+            else " "
+        )
         self.ber_card.value.setText(f"{number(rx, 'ber'):.2e}" if valid_stats else "—")
         self.ber_card.detail.setText("")
-        self.packet_card.value.setText(f"{int(number(rx, 'unique_packets') + number(rx, 'invalid_packets')):,}" if valid_stats else "—")
-        self.packet_card.detail.setText(f"{number(rx, 'received_bytes') / 1e9:,.3f} GB" if valid_stats else " ")
+        self.packet_card.value.setText(
+            f"{int(number(rx, 'unique_packets') + number(rx, 'invalid_packets')):,}" if valid_stats else "—"
+        )
+        self.packet_card.detail.setText(
+            f"{number(rx, 'received_bytes') / 1e9:,.3f} GB" if valid_stats else " "
+        )
         self.error_card.value.setText(f"{int(number(rx, 'bit_errors')):,}" if valid_stats else "—")
         self.error_card.detail.setText("")
 
@@ -338,8 +357,7 @@ def main():
     app = QtWidgets.QApplication(sys.argv[:1])
     app.setFont(QtGui.QFont("Noto Sans CJK SC", 11))
     pg.setConfigOptions(antialias=True)
-    window = LinkDashboard(args.tx, args.rx, args.control, args.code_rate, args.rate_mbps,
-                           args.rx_control)
+    window = LinkDashboard(args.tx, args.rx, args.control, args.code_rate, args.rate_mbps, args.rx_control)
     window.show()
     return app.exec()
 

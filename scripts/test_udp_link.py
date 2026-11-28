@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real UDP tester through deterministic loss/corruption/reordering."""
+
 from __future__ import annotations
 
 import argparse
@@ -31,22 +32,25 @@ def snapshots(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / "build/UdpLinkTest")
+    parser.add_argument(
+        "--binary", type=Path, default=Path(__file__).resolve().parents[1] / "build/UdpLinkTest"
+    )
     args = parser.parse_args()
     binary = str(args.binary.resolve())
     with tempfile.TemporaryDirectory(prefix="openisac-udp-test-") as directory:
         root = Path(directory)
         ingress = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         ingress.bind(("127.0.0.1", 0))
-        ingress.settimeout(.1)
+        ingress.settimeout(0.1)
         tx_port = ingress.getsockname()[1]
         rx_port = port()
         tx_pub, rx_pub, control = endpoint(), endpoint(), endpoint()
         done = threading.Event()
         captured = {}
         drop = {i for i in range(200) if i % 10 == 0} | {199}
-        expected_errors = sum((2 if i % 7 == 0 else 0) + (1 if i % 11 == 0 else 0)
-                              for i in range(200) if i not in drop)
+        expected_errors = sum(
+            (2 if i % 7 == 0 else 0) + (1 if i % 11 == 0 else 0) for i in range(200) if i not in drop
+        )
 
         def proxy():
             held = None
@@ -82,15 +86,52 @@ def main():
         processes = []
         try:
             with (root / "rx.jsonl").open("w") as rx_log, (root / "tx.jsonl").open("w") as tx_log:
-                rx = subprocess.Popen([binary, "rx", "--port", str(rx_port), "--telemetry", rx_pub,
-                    "--sender-telemetry", tx_pub, "--control", endpoint(),
-                    "--session", "1234", "--loss-grace", ".2", "--duration", "4"],
-                    stdout=rx_log, stderr=subprocess.PIPE, text=True)
+                rx = subprocess.Popen(
+                    [
+                        binary,
+                        "rx",
+                        "--port",
+                        str(rx_port),
+                        "--telemetry",
+                        rx_pub,
+                        "--sender-telemetry",
+                        tx_pub,
+                        "--control",
+                        endpoint(),
+                        "--session",
+                        "1234",
+                        "--loss-grace",
+                        ".2",
+                        "--duration",
+                        "4",
+                    ],
+                    stdout=rx_log,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
                 processes.append(rx)
-                time.sleep(.3)
-                tx = subprocess.Popen([binary, "tx", "--port", str(tx_port), "--telemetry", tx_pub,
-                    "--control", control, "--session", "1234", "--rate-mbps", "2", "--count", "200"],
-                    stdout=tx_log, stderr=subprocess.PIPE, text=True)
+                time.sleep(0.3)
+                tx = subprocess.Popen(
+                    [
+                        binary,
+                        "tx",
+                        "--port",
+                        str(tx_port),
+                        "--telemetry",
+                        tx_pub,
+                        "--control",
+                        control,
+                        "--session",
+                        "1234",
+                        "--rate-mbps",
+                        "2",
+                        "--count",
+                        "200",
+                    ],
+                    stdout=tx_log,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
                 processes.append(tx)
                 _, error = tx.communicate(timeout=8)
                 assert tx.returncode == 0, error
@@ -120,10 +161,27 @@ def main():
             path = root / "reset.jsonl"
             try:
                 with path.open("w") as log:
-                    rx = subprocess.Popen([binary, "rx", "--port", str(rx_port),
-                        "--telemetry", endpoint(), "--control", rx_control,
-                        "--sender-telemetry", endpoint_address, "--session", "1234",
-                        "--loss-grace", ".1"], stdout=log, stderr=subprocess.PIPE, text=True)
+                    rx = subprocess.Popen(
+                        [
+                            binary,
+                            "rx",
+                            "--port",
+                            str(rx_port),
+                            "--telemetry",
+                            endpoint(),
+                            "--control",
+                            rx_control,
+                            "--sender-telemetry",
+                            endpoint_address,
+                            "--session",
+                            "1234",
+                            "--loss-grace",
+                            ".1",
+                        ],
+                        stdout=log,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
                     processes.append(rx)
 
                     def wait_for(predicate):
@@ -132,16 +190,17 @@ def main():
                             data = snapshots(path)
                             if data and predicate(data[-1]):
                                 return data[-1]
-                            time.sleep(.02)
+                            time.sleep(0.02)
                         raise AssertionError(data[-1] if data else "No RX telemetry")
 
                     def count(sent):
                         for _ in range(5):
                             fake_tx.send_json(dict(role="tx", session="1234", sent_packets=sent))
-                            time.sleep(.05)
+                            time.sleep(0.05)
 
                     def packet(seq, flip=0):
-                        data = bytearray(captured[seq]); data[-1] ^= flip
+                        data = bytearray(captured[seq])
+                        data[-1] ^= flip
                         output.sendto(data, ("127.0.0.1", rx_port))
 
                     def reset(command):
@@ -149,7 +208,7 @@ def main():
                         assert request.poll(1500), "RX reset response timeout"
                         return request.recv_json()["ok"]
 
-                    time.sleep(.3)
+                    time.sleep(0.3)
                     count(100)
                     foreign = bytearray(captured[0])
                     foreign[8:16] = (0x9999).to_bytes(8, "little")
@@ -164,14 +223,19 @@ def main():
                     packet(99)
                     state = wait_for(lambda d: d["loss_expected_packets"] == 1)
                     assert state["lost_packets"] == 0
-                    packet(100); packet(102, 3); count(104)
+                    packet(100)
+                    packet(102, 3)
+                    count(104)
                     state = wait_for(lambda d: d["loss_expected_packets"] == 5)
                     assert state["lost_packets"] == 2 and state["bit_errors"] == 2
                     assert reset("RESET_LOSS")
                     state = wait_for(lambda d: d["loss_resets"] == 1)
                     assert state["lost_packets"] == state["loss_expected_packets"] == 0
                     assert state["unique_packets"] == 3 and state["bit_errors"] == 2
-                    packet(101); packet(104); packet(106, 7); count(108)
+                    packet(101)
+                    packet(104)
+                    packet(106, 7)
+                    count(108)
                     state = wait_for(lambda d: d["loss_expected_packets"] == 4)
                     assert state["lost_packets"] == 2 and state["bit_errors"] == 5
                     assert state["loss_percent"] == 50
@@ -179,18 +243,25 @@ def main():
                     cleared = wait_for(lambda d: d["error_resets"] == 1)
                     assert cleared["bit_errors"] == cleared["compared_bits"] == 0
                     assert cleared["lost_packets"] == 2 and cleared["unique_packets"] == 6
-                    packet(106, 7); packet(107, 1); packet(103); count(109)
+                    packet(106, 7)
+                    packet(107, 1)
+                    packet(103)
+                    count(109)
                     state = wait_for(lambda d: d["loss_expected_packets"] == 5)
                     assert state["lost_packets"] == 2 and state["loss_percent"] == 40
                     assert state["bit_errors"] == 1 and state["compared_bits"] == 2 * 1316 * 8
                     assert state["unique_packets"] == 8
                     assert state["received_bytes"] == cleared["received_bytes"] + 2 * 1316
                     assert not reset("UNKNOWN")
-                    rx.terminate(); _, error = rx.communicate(timeout=3)
+                    rx.terminate()
+                    _, error = rx.communicate(timeout=3)
                     assert rx.returncode == 0, error
                     print("First-RX start, independent resets and late recovery passed")
             finally:
-                output.close(); fake_tx.close(0); request.close(0); context.term()
+                output.close()
+                fake_tx.close(0)
+                request.close(0)
+                context.term()
 
             # Live rate control and pause are exercised independently of the GUI.
             tx_pub, control = endpoint(), endpoint()
@@ -201,20 +272,37 @@ def main():
             request = context.socket(zmq.REQ)
             request.connect(control)
             with (root / "control.jsonl").open("w") as log:
-                tx = subprocess.Popen([binary, "tx", "--port", str(tx_port), "--telemetry", tx_pub,
-                    "--control", control, "--rate-mbps", "2", "--duration", "4"], stdout=log)
+                tx = subprocess.Popen(
+                    [
+                        binary,
+                        "tx",
+                        "--port",
+                        str(tx_port),
+                        "--telemetry",
+                        tx_pub,
+                        "--control",
+                        control,
+                        "--rate-mbps",
+                        "2",
+                        "--duration",
+                        "4",
+                    ],
+                    stdout=log,
+                )
                 processes.append(tx)
-                time.sleep(.4)
+                time.sleep(0.4)
                 for command in ("RATE 8", "RATE 0"):
                     request.send_string(command)
                     assert request.poll(1500), "control response timeout"
                     assert request.recv_json()["ok"]
-                    time.sleep(.6)
+                    time.sleep(0.6)
                 tx.wait(timeout=6)
             data = snapshots(root / "control.jsonl")
             assert any(x["target_mbps"] == 8 and x["tx_mbps"] > 4 for x in data), data
             assert any(x["target_mbps"] == 0 and x["tx_mbps"] == 0 for x in data), data
-            sub.close(0); request.close(0); context.term()
+            sub.close(0)
+            request.close(0)
+            context.term()
             print("Live rate change and pause passed")
         finally:
             done.set()

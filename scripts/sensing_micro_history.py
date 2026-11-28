@@ -1,4 +1,5 @@
 """Bounded slow-time history that preserves elapsed time across missing CPIs."""
+
 from __future__ import annotations
 
 from collections import deque

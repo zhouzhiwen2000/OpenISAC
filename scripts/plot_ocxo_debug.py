@@ -21,7 +21,12 @@ try:
     from viewer_endpoint_store import default_settings_key, load_endpoint, load_settings, save_settings
 except ImportError:
     from scripts.qt_debug_plot_common import DebugPlotWindow, configure_plot
-    from scripts.viewer_endpoint_store import default_settings_key, load_endpoint, load_settings, save_settings
+    from scripts.viewer_endpoint_store import (
+        default_settings_key,
+        load_endpoint,
+        load_settings,
+        save_settings,
+    )
 
 
 DEFAULT_PORT = 12347
@@ -109,9 +114,7 @@ class ViewerArgs:
 
 def parse_packet(data: bytes) -> OcxoDebugFrame:
     if len(data) < HEADER_STRUCT.size:
-        raise ValueError(
-            f"bad OCXO debug packet size: {len(data)} < {HEADER_STRUCT.size}"
-        )
+        raise ValueError(f"bad OCXO debug packet size: {len(data)} < {HEADER_STRUCT.size}")
     magic, version, channel_count, sequence, timestamp_ns = HEADER_STRUCT.unpack_from(data)
     if magic not in (MAGIC, LEGACY_MAGIC):
         raise ValueError(f"bad OCXO debug magic: {magic!r}")
@@ -124,16 +127,13 @@ def parse_packet(data: bytes) -> OcxoDebugFrame:
         raise ValueError(f"bad OCXO debug channel count: {channel_count}")
     packet_struct = PACKET_STRUCT if version == VERSION else PACKET_V2_STRUCT
     if len(data) != packet_struct.size:
-        raise ValueError(
-            f"bad OCXO debug packet size: {len(data)} != {packet_struct.size}"
-        )
+        raise ValueError(f"bad OCXO debug packet size: {len(data)} != {packet_struct.size}")
     unpacked = packet_struct.unpack(data)
-    values = np.asarray(unpacked[5:5 + CHANNEL_COUNT], dtype=np.float32)
+    values = np.asarray(unpacked[5 : 5 + CHANNEL_COUNT], dtype=np.float32)
     if version == VERSION:
-        diagnostics = unpacked[5 + CHANNEL_COUNT:]
+        diagnostics = unpacked[5 + CHANNEL_COUNT :]
     else:
-        diagnostics = (float("nan"), float("nan"), -1, -1, -1,
-                       float("nan"), float("nan"))
+        diagnostics = (float("nan"), float("nan"), -1, -1, -1, float("nan"), float("nan"))
     return OcxoDebugFrame(
         sequence=sequence,
         timestamp_ns=timestamp_ns,
@@ -188,9 +188,7 @@ def parse_args() -> ViewerArgs:
     if not 1 <= port <= 65535:
         parser.error("port must be in 1..65535")
     history = float(
-        parsed.history_seconds
-        if parsed.history_seconds is not None
-        else saved.get("history_seconds", 120.0)
+        parsed.history_seconds if parsed.history_seconds is not None else saved.get("history_seconds", 120.0)
     )
     try:
         selected = _parse_channel_selection(parsed.channels)
@@ -226,9 +224,7 @@ def _unique_path(path: Path) -> Path:
         start_index = 1
         width = 3
     for index in range(start_index, 10_000):
-        numbered = candidate.with_name(
-            f"{prefix}{index:0{width}d}{candidate.suffix}"
-        )
+        numbered = candidate.with_name(f"{prefix}{index:0{width}d}{candidate.suffix}")
         if not numbered.exists():
             return numbered
     raise OSError(f"could not allocate a unique recording path near {candidate}")
@@ -343,14 +339,8 @@ class OcxoDebugWindow(DebugPlotWindow):
         record_row = QtWidgets.QHBoxLayout()
         record_row.addWidget(QtWidgets.QLabel("CSV"))
         saved_record_path = settings.get("record_path")
-        record_dir = (
-            Path(str(saved_record_path)).expanduser().parent
-            if saved_record_path
-            else Path.cwd()
-        )
-        self.record_path_edit = QtWidgets.QLineEdit(
-            str(_daily_record_path(record_dir))
-        )
+        record_dir = Path(str(saved_record_path)).expanduser().parent if saved_record_path else Path.cwd()
+        self.record_path_edit = QtWidgets.QLineEdit(str(_daily_record_path(record_dir)))
         browse_button = QtWidgets.QPushButton("Browse")
         browse_button.clicked.connect(self.choose_record_path)
         self.record_button = QtWidgets.QPushButton("Start recording")
@@ -381,9 +371,7 @@ class OcxoDebugWindow(DebugPlotWindow):
         self.plots["Stage"].setYRange(-0.25, 4.25, padding=0)
 
         for spec in CHANNELS:
-            curve = self.plots[spec.group].plot(
-                [], [], pen=pg.mkPen(spec.color, width=1.5)
-            )
+            curve = self.plots[spec.group].plot([], [], pen=pg.mkPen(spec.color, width=1.5))
             self.curves[spec.index] = curve
 
     def _load_channel_selection(self, override: tuple[int, ...] | None) -> None:

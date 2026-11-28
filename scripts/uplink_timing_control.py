@@ -232,11 +232,7 @@ class TimingControlRow(QtWidgets.QGroupBox):
                 break
             received = True
             self._handle_reply(payload)
-        if (
-            self._pending_request
-            and not received
-            and time.monotonic() - self._last_request_s > 0.8
-        ):
+        if self._pending_request and not received and time.monotonic() - self._last_request_s > 0.8:
             self._pending_request = False
             self._set_status(f"No status reply from {self._connected_endpoint}")
 

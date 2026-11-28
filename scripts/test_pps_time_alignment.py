@@ -25,16 +25,12 @@ def main() -> int:
             "-lpthread",
         ]
         print(f"Building: {' '.join(build_cmd)}")
-        result = subprocess.run(
-            build_cmd, capture_output=True, text=True, timeout=60
-        )
+        result = subprocess.run(build_cmd, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             print(f"BUILD FAILED:\n{result.stderr}")
             return 1
 
-        result = subprocess.run(
-            [str(binary)], capture_output=True, text=True, timeout=30
-        )
+        result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
         print(result.stdout)
         if result.stderr:
             print(f"STDERR:\n{result.stderr}")

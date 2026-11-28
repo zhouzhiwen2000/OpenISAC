@@ -49,7 +49,9 @@ def _hamming_window_col(length: int) -> np.ndarray:
     return np.hamming(max(1, int(length))).reshape(max(1, int(length)), 1).astype(np.float32)
 
 
-def _amplitude_norm(raw_rows: int, raw_cols: int, range_window_active: bool, doppler_window_active: bool) -> float:
+def _amplitude_norm(
+    raw_rows: int, raw_cols: int, range_window_active: bool, doppler_window_active: bool
+) -> float:
     norm = float(np.sqrt(max(1, raw_rows) * max(1, raw_cols)))
     if range_window_active:
         norm *= float(np.mean(np.hamming(max(1, raw_cols))))
@@ -71,7 +73,7 @@ def process_range_doppler(
 
     if viewer_params.is_dense_range_doppler():
         rd_complex = np.asarray(
-            frame_data[:viewer_params.wire_rows, :viewer_params.wire_cols],
+            frame_data[: viewer_params.wire_rows, : viewer_params.wire_cols],
             dtype=np.complex64,
         )
         rd_shifted = np.fft.fftshift(rd_complex, axes=0).astype(np.complex64, copy=False)
@@ -90,14 +92,20 @@ def process_range_doppler(
 
     range_window_active = bool(opts.enable_range_window and not local_clean_disables_windows)
     doppler_window_active = bool(opts.enable_doppler_window and not local_clean_disables_windows)
-    range_win = _hamming_window_row(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    doppler_win = _hamming_window_col(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    range_win = (
+        _hamming_window_row(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
+    )
+    doppler_win = (
+        _hamming_window_col(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    )
 
     windowed_data = raw_frame * range_win
     padded_data = np.zeros((raw_rows, range_fft_size), dtype=np.complex64)
     padded_data[:, :raw_cols] = windowed_data
     range_time = np.fft.ifft(padded_data, axis=1) * range_fft_size
-    range_time_view = range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+    range_time_view = (
+        range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+    )
 
     doppler_windowed = range_time_view * doppler_win
     padded_doppler = np.zeros((doppler_fft_size, range_time_view.shape[1]), dtype=np.complex64)
@@ -119,8 +127,7 @@ def process_range_doppler_batch(
     options: ProcessingOptions | None = None,
 ) -> dict[int, RangeDopplerResult]:
     return {
-        int(ch_idx): process_range_doppler(frame, viewer_params, options)
-        for ch_idx, frame in channel_frames
+        int(ch_idx): process_range_doppler(frame, viewer_params, options) for ch_idx, frame in channel_frames
     }
 
 

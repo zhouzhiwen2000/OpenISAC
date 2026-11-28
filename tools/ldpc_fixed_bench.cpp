@@ -44,7 +44,8 @@ bool finite_value(double value) {
 int parse_int(const char* value) {
     size_t end = 0;
     const int parsed = std::stoi(value, &end);
-    if (value[end] != '\0') throw std::invalid_argument("invalid integer argument");
+    if (value[end] != '\0')
+        throw std::invalid_argument("invalid integer argument");
     return parsed;
 }
 
@@ -59,8 +60,7 @@ double parse_double(const char* value) {
 double median_seconds(std::vector<double> elapsed) {
     std::sort(elapsed.begin(), elapsed.end());
     const size_t middle = elapsed.size() / 2;
-    return elapsed.size() % 2 ? elapsed[middle] :
-        (elapsed[middle - 1] + elapsed[middle]) / 2.0;
+    return elapsed.size() % 2 ? elapsed[middle] : (elapsed[middle - 1] + elapsed[middle]) / 2.0;
 }
 
 void print_usage(const char* program) {
@@ -73,25 +73,36 @@ void print_usage(const char* program) {
                 program);
 }
 
-template <typename B, typename Q>
-struct Codec {
+template <typename B, typename Q> struct Codec {
     std::unique_ptr<factory::Codec_LDPC> fac;
     std::unique_ptr<tools::Codec_LDPC<B, Q>> codec;
 };
 
 template <typename B, typename Q>
-Codec<B, Q> make_codec(int n_frames, int iterations, double nms,
-                       const std::string& implem = "NMS") {
-    std::vector<std::string> args = {
-        "prog", "--enc-type", "LDPC_H", "--enc-g-method", "IDENTITY",
-        "--dec-type", "BP_HORIZONTAL_LAYERED", "--dec-implem", implem,
-        "--dec-ite", std::to_string(iterations), "--dec-synd-depth", "1",
-        "--dec-simd", "INTER", "--dec-h-path", HPATH};
+Codec<B, Q> make_codec(int n_frames, int iterations, double nms, const std::string& implem = "NMS") {
+    std::vector<std::string> args = {"prog",
+                                     "--enc-type",
+                                     "LDPC_H",
+                                     "--enc-g-method",
+                                     "IDENTITY",
+                                     "--dec-type",
+                                     "BP_HORIZONTAL_LAYERED",
+                                     "--dec-implem",
+                                     implem,
+                                     "--dec-ite",
+                                     std::to_string(iterations),
+                                     "--dec-synd-depth",
+                                     "1",
+                                     "--dec-simd",
+                                     "INTER",
+                                     "--dec-h-path",
+                                     HPATH};
     if (implem == "NMS") {
         args.insert(args.end(), {"--dec-norm", std::to_string(nms)});
     }
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(a.data());
+    for (auto& a : args)
+        argv.push_back(a.data());
 
     Codec<B, Q> c;
     c.fac = std::make_unique<factory::Codec_LDPC>();
@@ -110,13 +121,17 @@ double snr_to_sigma(double snr_db) {
 
 // Decode `total` independent frames already laid out [total][N], in groups of
 // n_frames. Correctness is checked separately from repeated timing passes.
-template <typename B, typename Q>
-struct Result { double ber; double fer; double mbps; double best_mbps; long frame_errors; };
+template <typename B, typename Q> struct Result {
+    double ber;
+    double fer;
+    double mbps;
+    double best_mbps;
+    long frame_errors;
+};
 
 template <typename B, typename Q>
-Result<B, Q> decode_all(Codec<B, Q>& cf, const std::vector<Q>& llr,
-                        const std::vector<int>& info, int total, int n_frames,
-                        int reps, bool time_it) {
+Result<B, Q> decode_all(Codec<B, Q>& cf, const std::vector<Q>& llr, const std::vector<int>& info, int total,
+                        int n_frames, int reps, bool time_it) {
     auto& dec = cf.codec->get_decoder_siho();
     const int groups = total / n_frames;
     std::vector<B> out(static_cast<size_t>(total) * K);
@@ -131,9 +146,13 @@ Result<B, Q> decode_all(Codec<B, Q>& cf, const std::vector<Q>& llr,
         bool ferr = false;
         for (int k = 0; k < K; ++k) {
             const int got = static_cast<int>(out[static_cast<size_t>(f) * K + k]) & 1;
-            if (got != info[static_cast<size_t>(f) * K + k]) { ++bit_err; ferr = true; }
+            if (got != info[static_cast<size_t>(f) * K + k]) {
+                ++bit_err;
+                ferr = true;
+            }
         }
-        if (ferr) ++frame_err;
+        if (ferr)
+            ++frame_err;
     }
     double mbps = -1.0, best_mbps = -1.0;
     if (time_it) {
@@ -149,8 +168,7 @@ Result<B, Q> decode_all(Codec<B, Q>& cf, const std::vector<Q>& llr,
             elapsed.push_back(std::chrono::duration<double>(t1 - t0).count());
         }
         mbps = static_cast<double>(total) * K / median_seconds(elapsed) / 1e6;
-        best_mbps = static_cast<double>(total) * K /
-            *std::min_element(elapsed.begin(), elapsed.end()) / 1e6;
+        best_mbps = static_cast<double>(total) * K / *std::min_element(elapsed.begin(), elapsed.end()) / 1e6;
     }
     return {static_cast<double>(bit_err) / (static_cast<double>(total) * K),
             static_cast<double>(frame_err) / total, mbps, best_mbps, frame_err};
@@ -158,8 +176,7 @@ Result<B, Q> decode_all(Codec<B, Q>& cf, const std::vector<Q>& llr,
 
 // Branchless pow2 quantizer; `f` is float-clamp friendly so the compiler can
 // vectorize the whole loop under AVX-512.
-template <typename Q>
-inline void quantize_into(const float* in, Q* out, size_t n, float scale, float sat) {
+template <typename Q> inline void quantize_into(const float* in, Q* out, size_t n, float scale, float sat) {
     for (size_t i = 0; i < n; ++i) {
         float v = std::nearbyintf(in[i] * scale);
         v = v > sat ? sat : (v < -sat ? -sat : v);
@@ -167,30 +184,28 @@ inline void quantize_into(const float* in, Q* out, size_t n, float scale, float 
     }
 }
 
-template <typename Q>
-std::vector<Q> quantize(const std::vector<float>& llr, double scale, int sat) {
+template <typename Q> std::vector<Q> quantize(const std::vector<float>& llr, double scale, int sat) {
     std::vector<Q> q(llr.size());
-    quantize_into<Q>(llr.data(), q.data(), llr.size(),
-                     static_cast<float>(scale), static_cast<float>(sat));
+    quantize_into<Q>(llr.data(), q.data(), llr.size(), static_cast<float>(scale), static_cast<float>(sat));
     return q;
 }
 
 // info-bit-rate-equivalent throughput of the quantization step alone.
 template <typename Q>
-double time_quant_mbps(const std::vector<float>& llr, double scale, int sat,
-                       int reps, int total) {
+double time_quant_mbps(const std::vector<float>& llr, double scale, int sat, int reps, int total) {
     std::vector<Q> out(llr.size());
     std::vector<double> elapsed;
     elapsed.reserve(reps);
     for (int r = 0; r < reps; ++r) {
         const auto t0 = std::chrono::steady_clock::now();
-        quantize_into<Q>(llr.data(), out.data(), llr.size(),
-                         static_cast<float>(scale), static_cast<float>(sat));
+        quantize_into<Q>(llr.data(), out.data(), llr.size(), static_cast<float>(scale),
+                         static_cast<float>(sat));
         const auto t1 = std::chrono::steady_clock::now();
         elapsed.push_back(std::chrono::duration<double>(t1 - t0).count());
         // Consume all output outside the timed region to prevent dead stores.
         uint64_t checksum = 0;
-        for (Q value : out) checksum += static_cast<uint64_t>(value);
+        for (Q value : out)
+            checksum += static_cast<uint64_t>(value);
         quantized_checksum ^= checksum;
     }
     return static_cast<double>(total) * K / median_seconds(elapsed) / 1e6;
@@ -202,7 +217,8 @@ int main(int argc, char** argv) try {
         print_usage(argv[0]);
         return 0;
     }
-    if (argc > 8) throw std::invalid_argument("too many arguments");
+    if (argc > 8)
+        throw std::invalid_argument("too many arguments");
     const int TOTAL = (argc > 1) ? parse_int(argv[1]) : 8192;
     const double q16_scale = (argc > 2) ? parse_double(argv[2]) : 64.0;
     const double q8_scale = (argc > 3) ? parse_double(argv[3]) : 4.0;
@@ -214,8 +230,7 @@ int main(int argc, char** argv) try {
         throw std::invalid_argument("frames must be a positive multiple of 64");
     if (iterations <= 0 || reps <= 0)
         throw std::invalid_argument("iterations and repetitions must be positive");
-    if (q16_scale <= 0 || q8_scale <= 0 ||
-        q16_scale > std::numeric_limits<float>::max() ||
+    if (q16_scale <= 0 || q8_scale <= 0 || q16_scale > std::numeric_limits<float>::max() ||
         q8_scale > std::numeric_limits<float>::max())
         throw std::invalid_argument("quantization scales must be positive finite floats");
     if (nms <= 0 || nms > 1 || nms * 8 != std::round(nms * 8))
@@ -236,20 +251,23 @@ int main(int argc, char** argv) try {
     std::vector<int> info(static_cast<size_t>(TOTAL) * K);
     std::vector<int> cw(static_cast<size_t>(TOTAL) * N);
     for (int g = 0; g + 16 <= TOTAL; g += 16) {
-        for (int j = 0; j < 16 * K; ++j) info[static_cast<size_t>(g) * K + j] = bit(rng);
-        enc.encode(info.data() + static_cast<size_t>(g) * K,
-                   cw.data() + static_cast<size_t>(g) * N, -1, false);
+        for (int j = 0; j < 16 * K; ++j)
+            info[static_cast<size_t>(g) * K + j] = bit(rng);
+        enc.encode(info.data() + static_cast<size_t>(g) * K, cw.data() + static_cast<size_t>(g) * N, -1,
+                   false);
     }
 
-    std::printf("CPU LDPC(1008,504) precision comparison  TOTAL=%d  q16_scale=%.1f q8_scale=%.1f\n",
-                TOTAL, q16_scale, q8_scale);
+    std::printf("CPU LDPC(1008,504) precision comparison  TOTAL=%d  q16_scale=%.1f q8_scale=%.1f\n", TOTAL,
+                q16_scale, q8_scale);
     std::printf("iterations=%d nms=%.3f syndrome_early_stop=on reps=%d "
                 "statistic=median seed=12345 (Q8 uses MS without normalization)\n",
                 iterations, nms, reps);
     std::printf("\n== BER / FER vs Es/N0 (coded BPSK-bit energy) ==\n");
     std::printf("%6s | %-22s | %-22s | %-22s\n", "Es/N0", "float32/NMS", "Q16/NMS", "Q8/MS");
 
-    Result<int, float> r32_thr{}; Result<short, short> r16_thr{}; Result<signed char, signed char> r8_thr{};
+    Result<int, float> r32_thr{};
+    Result<short, short> r16_thr{};
+    Result<signed char, signed char> r8_thr{};
     double q16_quant_mbps = -1.0, q8_quant_mbps = -1.0;
 
     std::vector<double> snrs{1.0, 1.5, 2.0, 2.5, 3.0, 4.0, thr_snr};
@@ -266,14 +284,16 @@ int main(int argc, char** argv) try {
             llr[i] = static_cast<float>(2.0 * y * inv_s2);
         }
         auto llr16 = quantize<short>(llr, q16_scale, 32767);
-        auto llr8  = quantize<signed char>(llr, q8_scale, 127);
+        auto llr8 = quantize<signed char>(llr, q8_scale, 127);
 
         const bool timed = std::abs(snr - thr_snr) < 1e-9;
         auto r32 = decode_all<int, float>(cf32, llr, info, TOTAL, 16, reps, timed);
         auto r16 = decode_all<short, short>(cf16, llr16, info, TOTAL, 32, reps, timed);
-        auto r8  = decode_all<signed char, signed char>(cf8, llr8, info, TOTAL, 64, reps, timed);
+        auto r8 = decode_all<signed char, signed char>(cf8, llr8, info, TOTAL, 64, reps, timed);
         if (timed) {
-            r32_thr = r32; r16_thr = r16; r8_thr = r8;
+            r32_thr = r32;
+            r16_thr = r16;
+            r8_thr = r8;
             q16_quant_mbps = time_quant_mbps<short>(llr, q16_scale, 32767, reps, TOTAL);
             q8_quant_mbps = time_quant_mbps<signed char>(llr, q8_scale, 127, reps, TOTAL);
         }
@@ -281,7 +301,7 @@ int main(int argc, char** argv) try {
         char b32[64], b16[64], b8[64];
         std::snprintf(b32, sizeof b32, "BER=%.2e FER=%.2e", r32.ber, r32.fer);
         std::snprintf(b16, sizeof b16, "BER=%.2e FER=%.2e", r16.ber, r16.fer);
-        std::snprintf(b8,  sizeof b8,  "BER=%.2e FER=%.2e", r8.ber, r8.fer);
+        std::snprintf(b8, sizeof b8, "BER=%.2e FER=%.2e", r8.ber, r8.fer);
         std::printf("%6.2f | %-22s | %-22s | %-22s\n", snr, b32, b16, b8);
     }
 
@@ -292,16 +312,14 @@ int main(int argc, char** argv) try {
     const double q8_eff = combined(r8_thr.mbps, q8_quant_mbps);
 
     std::printf("\n== single-thread median information-bit throughput @ Es/N0=%.2f dB ==\n", thr_snr);
-    std::printf("%-14s %-12s %-12s %-14s %-9s %-9s\n",
-                "precision", "decode_Mbps", "quant_Mbps", "dec+quant_Mbps", "vs_flt", "qnt_ovh");
-    std::printf("%-14s %-12.1f %-12s %-14.1f %-9.2f %-9s\n",
-                "float32/NMS", r32_thr.mbps, "-", r32_thr.mbps, 1.0, "-");
-    std::printf("%-14s %-12.1f %-12.1f %-14.1f %-9.2f %-8.1f%%\n",
-                "Q16/NMS", r16_thr.mbps, q16_quant_mbps, q16_eff,
-                q16_eff / r32_thr.mbps, 100.0 * (r16_thr.mbps - q16_eff) / r16_thr.mbps);
-    std::printf("%-14s %-12.1f %-12.1f %-14.1f %-9.2f %-8.1f%%\n",
-                "Q8/MS", r8_thr.mbps, q8_quant_mbps, q8_eff,
-                q8_eff / r32_thr.mbps, 100.0 * (r8_thr.mbps - q8_eff) / r8_thr.mbps);
+    std::printf("%-14s %-12s %-12s %-14s %-9s %-9s\n", "precision", "decode_Mbps", "quant_Mbps",
+                "dec+quant_Mbps", "vs_flt", "qnt_ovh");
+    std::printf("%-14s %-12.1f %-12s %-14.1f %-9.2f %-9s\n", "float32/NMS", r32_thr.mbps, "-", r32_thr.mbps,
+                1.0, "-");
+    std::printf("%-14s %-12.1f %-12.1f %-14.1f %-9.2f %-8.1f%%\n", "Q16/NMS", r16_thr.mbps, q16_quant_mbps,
+                q16_eff, q16_eff / r32_thr.mbps, 100.0 * (r16_thr.mbps - q16_eff) / r16_thr.mbps);
+    std::printf("%-14s %-12.1f %-12.1f %-14.1f %-9.2f %-8.1f%%\n", "Q8/MS", r8_thr.mbps, q8_quant_mbps,
+                q8_eff, q8_eff / r32_thr.mbps, 100.0 * (r8_thr.mbps - q8_eff) / r8_thr.mbps);
     std::printf("\n(quant_Mbps = info-bit-rate-equivalent of the float->int LLR quantization alone;\n"
                 " dec+quant is a serial estimate: 1/(1/dec + 1/quant). Codeword-bit rates\n"
                 " are twice these rates. This does not measure SDR/OFDM or UDP goodput.)\n");
@@ -310,8 +328,8 @@ int main(int argc, char** argv) try {
                     "frames=%d reps=%d info_mbps_median=%.6f info_mbps_best=%.6f "
                     "quant_info_mbps_median=%.6f serial_info_mbps_estimate=%.6f "
                     "ber=%.9g fer=%.9g frame_errors=%ld\n",
-                    precision, iterations, nms, thr_snr, TOTAL, reps, result.mbps,
-                    result.best_mbps, quant, serial, result.ber, result.fer, result.frame_errors);
+                    precision, iterations, nms, thr_snr, TOTAL, reps, result.mbps, result.best_mbps, quant,
+                    serial, result.ber, result.fer, result.frame_errors);
     };
     report("float32/NMS", r32_thr, -1.0, r32_thr.mbps);
     report("Q16/NMS", r16_thr, q16_quant_mbps, q16_eff);

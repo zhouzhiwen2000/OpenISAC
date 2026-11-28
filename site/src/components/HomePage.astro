@@ -5,9 +5,7 @@ import DocsLayout from "../layouts/DocsLayout.astro";
 const { locale } = Astro.props;
 const isZh = locale === "zh";
 const lang = isZh ? "zh-CN" : "en";
-const languageSwitch = isZh
-  ? { href: "/", label: "En" }
-  : { href: "/zh-cn/", label: "中文" };
+const languageSwitch = isZh ? { href: "/", label: "En" } : { href: "/zh-cn/", label: "中文" };
 
 const content = isZh
   ? {
@@ -40,8 +38,7 @@ const content = isZh
       overview: {
         kicker: "Why OpenISAC",
         title: "面向高带宽 OTA 实验的 OFDM ISAC 平台",
-        lead:
-          "OpenISAC 适合需要真实空口实验的研究团队，在尽量保持代码可读、易改和贴近 PHY 的前提下，提供高带宽通信与感知能力。",
+        lead: "OpenISAC 适合需要真实空口实验的研究团队，在尽量保持代码可读、易改和贴近 PHY 的前提下，提供高带宽通信与感知能力。",
         cards: [
           {
             title: "为 OTA 实验而不是纯仿真设计",
@@ -60,8 +57,7 @@ const content = isZh
       scope: {
         kicker: "What it is, and what it is not",
         title: "OpenISAC 的定位",
-        lead:
-          "适合面向真实空口实验的通信感知研究，但并不以标准兼容或完整协议栈为目标。",
+        lead: "适合面向真实空口实验的通信感知研究，但并不以标准兼容或完整协议栈为目标。",
         cards: [
           {
             title: "OpenISAC 是什么？",
@@ -180,7 +176,8 @@ const content = isZh
           detail: "Run bistatic experiments without depending on wired synchronization links.",
         },
       ],
-      heroFootnote: "* Validated for communication plus monostatic and bistatic sensing on an i7 10700 + USRP X310 platform.",
+      heroFootnote:
+        "* Validated for communication plus monostatic and bistatic sensing on an i7 10700 + USRP X310 platform.",
       actions: [
         { href: "/docs/", label: "Open Documentation", kind: "primary" },
         { href: "/docs/architecture/system/", label: "See System Architecture", kind: "secondary" },
@@ -188,8 +185,7 @@ const content = isZh
       overview: {
         kicker: "Why OpenISAC",
         title: "Built for high-bandwidth OTA ISAC experiments",
-        lead:
-          "OpenISAC is a high-bandwidth OFDM ISAC platform for teams that need real OTA experiments with a stack that stays readable, modifiable, and close to the physical layer.",
+        lead: "OpenISAC is a high-bandwidth OFDM ISAC platform for teams that need real OTA experiments with a stack that stays readable, modifiable, and close to the physical layer.",
         cards: [
           {
             title: "Built for OTA experiments",
@@ -208,8 +204,7 @@ const content = isZh
       scope: {
         kicker: "What it is, and what it is not",
         title: "Platform positioning",
-        lead:
-          "Built for real OTA ISAC research and rapid PHY iteration, not for standards compliance or full-stack interoperability.",
+        lead: "Built for real OTA ISAC research and rapid PHY iteration, not for standards compliance or full-stack interoperability.",
         cards: [
           {
             title: "What OpenISAC is",
@@ -232,8 +227,7 @@ const content = isZh
       docs: {
         kicker: "Documentation",
         title: "Installation, architecture, signal processing, and reference",
-        lead:
-          "Browse setup guidance, system architecture, signal-processing details, and the full reference manual.",
+        lead: "Browse setup guidance, system architecture, signal-processing details, and the full reference manual.",
         cards: [
           {
             tag: "Getting Started",
@@ -326,23 +320,27 @@ const content = isZh
           <img src="/images/logo_light.svg" alt="OpenISAC" class="hero-logo" />
           <h1 class:list={["hero-title", isZh ? "hero-title-zh" : "hero-title-en"]}>{content.heroTitle}</h1>
           <div class="hero-stats">
-            {content.stats.map((item) => (
-              <div class="stat-card">
-                <span class="stat-value">
-                  {item.value}
-                  {item.marker && <sup class="stat-marker">{item.marker}</sup>}
-                </span>
-                <div class="stat-label">{item.label}</div>
-                <div class="stat-detail">{item.detail}</div>
-              </div>
-            ))}
+            {
+              content.stats.map((item) => (
+                <div class="stat-card">
+                  <span class="stat-value">
+                    {item.value}
+                    {item.marker && <sup class="stat-marker">{item.marker}</sup>}
+                  </span>
+                  <div class="stat-label">{item.label}</div>
+                  <div class="stat-detail">{item.detail}</div>
+                </div>
+              ))
+            }
           </div>
           <div class="hero-actions">
-            {content.actions.map((action) => (
-              <a href={action.href} class={action.kind === "primary" ? "button" : "button-secondary"}>
-                {action.label}
-              </a>
-            ))}
+            {
+              content.actions.map((action) => (
+                <a href={action.href} class={action.kind === "primary" ? "button" : "button-secondary"}>
+                  {action.label}
+                </a>
+              ))
+            }
           </div>
           <p class="hero-footnote">{content.heroFootnote}</p>
         </div>
@@ -356,12 +354,14 @@ const content = isZh
       <h2>{content.overview.title}</h2>
       <p class="section-lead">{content.overview.lead}</p>
       <div class="feature-grid">
-        {content.overview.cards.map((card) => (
-          <div class="feature-card">
-            <h3>{card.title}</h3>
-            <p>{card.body}</p>
-          </div>
-        ))}
+        {
+          content.overview.cards.map((card) => (
+            <div class="feature-card">
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+            </div>
+          ))
+        }
       </div>
     </section>
 
@@ -370,12 +370,14 @@ const content = isZh
       <h2>{content.scope.title}</h2>
       <p class="section-lead">{content.scope.lead}</p>
       <div class="docs-grid">
-        {content.scope.cards.map((card) => (
-          <div class="docs-card">
-            <h3>{card.title}</h3>
-            <p>{card.body}</p>
-          </div>
-        ))}
+        {
+          content.scope.cards.map((card) => (
+            <div class="docs-card">
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+            </div>
+          ))
+        }
       </div>
     </section>
 
@@ -384,21 +386,23 @@ const content = isZh
       <h2>{content.docs.title}</h2>
       <p class="section-lead">{content.docs.lead}</p>
       <div class="docs-grid">
-        {content.docs.cards.map((card) => (
-          <div class="docs-card">
-            <span class="tag">{card.tag}</span>
-            <h3>{card.title}</h3>
-            <p>{card.body}</p>
-            <a
-              href={card.href}
-              class="doc-link"
-              target={card.external ? "_blank" : undefined}
-              rel={card.external ? "noreferrer noopener" : undefined}
-            >
-              {card.cta}
-            </a>
-          </div>
-        ))}
+        {
+          content.docs.cards.map((card) => (
+            <div class="docs-card">
+              <span class="tag">{card.tag}</span>
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+              <a
+                href={card.href}
+                class="doc-link"
+                target={card.external ? "_blank" : undefined}
+                rel={card.external ? "noreferrer noopener" : undefined}
+              >
+                {card.cta}
+              </a>
+            </div>
+          ))
+        }
       </div>
     </section>
 
@@ -406,18 +410,20 @@ const content = isZh
       <p class="section-kicker">Demos</p>
       <h2>{content.demosTitle}</h2>
       <div class="demo-grid">
-        {content.demos.map((item) => (
-          <div class="demo-card">
-            <div class="video-wrapper">
-              <video controls muted loop playsinline preload="metadata">
-                <source src={item.videoUrl} type="video/mp4" />
-                {content.videoFallback}
-              </video>
+        {
+          content.demos.map((item) => (
+            <div class="demo-card">
+              <div class="video-wrapper">
+                <video controls muted loop playsinline preload="metadata">
+                  <source src={item.videoUrl} type="video/mp4" />
+                  {content.videoFallback}
+                </video>
+              </div>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
             </div>
-            <h3>{item.title}</h3>
-            <p>{item.body}</p>
-          </div>
-        ))}
+          ))
+        }
       </div>
     </section>
 
@@ -427,7 +433,7 @@ const content = isZh
       <div class="meta-grid">
         <div class="meta-card">
           <h3>{content.meta.citationTitle}</h3>
-          <p set:html={content.meta.citationBody}></p>
+          <p set:html={content.meta.citationBody} />
           <a href={content.meta.citationHref} target="_blank" rel="noreferrer noopener" class="doc-link">
             {content.meta.citationCta}
           </a>
@@ -443,9 +449,15 @@ const content = isZh
         <div class="meta-card">
           <h3>{content.meta.communityTitle}</h3>
           <ul>
-            {content.meta.communityLinks.map((item) => (
-              <li><a href={item.href} target="_blank" rel="noreferrer noopener">{item.label}</a></li>
-            ))}
+            {
+              content.meta.communityLinks.map((item) => (
+                <li>
+                  <a href={item.href} target="_blank" rel="noreferrer noopener">
+                    {item.label}
+                  </a>
+                </li>
+              ))
+            }
           </ul>
         </div>
         <div class="meta-card">

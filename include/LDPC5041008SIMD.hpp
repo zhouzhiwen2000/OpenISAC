@@ -19,8 +19,7 @@ public:
     static constexpr int M = 504;
     static constexpr int K_BYTES = K / 8;
 
-    LDPC5041008SIMD(const std::string& h_alist_path,
-                    const std::string& g_alist_path);
+    LDPC5041008SIMD(const std::string& h_alist_path, const std::string& g_alist_path);
 
     // info_bits.size() must be a multiple of K, output is resized to frames * N.
     void encode_bits(const IntVec& info_bits, IntVec& codeword_bits) const;

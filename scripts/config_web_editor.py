@@ -27,6 +27,7 @@ CSS_TEMPLATE_PATH = Path(__file__).with_name("config_web_editor.css")
 JS_TEMPLATE_PATH = Path(__file__).with_name("config_web_editor.js")
 SCHEMA_TEMPLATE_PATH = Path(__file__).with_name("config_web_editor_schema.yaml")
 
+
 def field_data_key(field: dict[str, Any]) -> str:
     return str(field.get("data_key") or field.get("key") or "")
 
@@ -73,12 +74,14 @@ def load_layout_schema() -> tuple[
                 data_key = field_data_key(field)
                 scope_fields[data_key] = {"title": title, "field": field}
                 field_list.append(field)
-            scope_sections.append({
-                "title": title,
-                "yaml_key": yaml_key,
-                "order": order,
-                "fields": field_list,
-            })
+            scope_sections.append(
+                {
+                    "title": title,
+                    "yaml_key": yaml_key,
+                    "order": order,
+                    "fields": field_list,
+                }
+            )
         fields_by_scope[scope_name] = scope_fields
         sections_by_scope[scope_name] = scope_sections
     return fields_by_scope, sections_by_scope
@@ -106,16 +109,17 @@ def build_layout_for_tab(tab_name: str) -> list[dict[str, Any]]:
     sections: list[dict[str, Any]] = []
     for scope_name in ("common", tab_name):
         for section in LAYOUT_SECTIONS_BY_SCOPE.get(scope_name, []):
-            sections.append({
-                "title": section["title"],
-                "fields": [copy.deepcopy(field) for field in section["fields"]],
-                "_order": section.get("order", 0),
-            })
+            sections.append(
+                {
+                    "title": section["title"],
+                    "fields": [copy.deepcopy(field) for field in section["fields"]],
+                    "_order": section.get("order", 0),
+                }
+            )
     sections.sort(key=lambda section: (section["_order"], section["title"]))
     for section in sections:
         section.pop("_order", None)
     return sections
-
 
 
 def schema_keys_for_tab(tab_name: str) -> set[str]:
@@ -279,7 +283,6 @@ def non_negative_cpu_values(values: list[Any]) -> list[int]:
     return parsed_values
 
 
-
 def format_mapping_text(value: Any) -> str:
     if not isinstance(value, dict):
         return ""
@@ -309,7 +312,9 @@ def append_mapping_lines(lines: list[str], key: str, value: Any, suffix: str) ->
         lines.append(f"{key}: {{}}{suffix}")
         return
     lines.append(f"{key}:{suffix}")
-    rendered = yaml.safe_dump(value, sort_keys=False, default_flow_style=False, allow_unicode=False).splitlines()
+    rendered = yaml.safe_dump(
+        value, sort_keys=False, default_flow_style=False, allow_unicode=False
+    ).splitlines()
     for line in rendered:
         lines.append(f"  {line}")
 
@@ -351,14 +356,18 @@ def append_structured_mapping_content_lines(lines: list[str], field: dict[str, A
             emitted_keys.add(key)
             continue
         lines.append(f"{key}:{suffix}")
-        rendered = yaml.safe_dump(items, sort_keys=False, default_flow_style=False, allow_unicode=False).splitlines()
+        rendered = yaml.safe_dump(
+            items, sort_keys=False, default_flow_style=False, allow_unicode=False
+        ).splitlines()
         for line in rendered:
             lines.append(f"  {line}")
         emitted_keys.add(key)
     for key, item in value.items():
         if key in emitted_keys:
             continue
-        rendered = yaml.safe_dump({key: item}, sort_keys=False, default_flow_style=False, allow_unicode=False).splitlines()
+        rendered = yaml.safe_dump(
+            {key: item}, sort_keys=False, default_flow_style=False, allow_unicode=False
+        ).splitlines()
         lines.extend(rendered)
 
 
@@ -472,19 +481,21 @@ def build_structured_mapping_payload(
         kind = str(scalar_field.get("kind") or detect_kind(raw_value))
         default_value = scalar_field.get("default")
         form_value, value_text = scalar_form_value(key, kind, raw_value, default_value, field_has_value)
-        scalar_fields_payload.append({
-            "key": key,
-            "comment": scalar_field.get("comment", ""),
-            "display_comment": display_comment_override(key, scalar_field.get("comment", "")),
-            "kind": kind,
-            "optional": bool(scalar_field.get("optional", False)),
-            "default_text": scalar_field_default_text(key, kind, default_value),
-            "value": form_value,
-            "value_text": value_text,
-            "options": copy.deepcopy(scalar_field.get("options", [])),
-            "is_set": field_has_value,
-            "enabled_if": copy.deepcopy(scalar_field.get("enabled_if")),
-        })
+        scalar_fields_payload.append(
+            {
+                "key": key,
+                "comment": scalar_field.get("comment", ""),
+                "display_comment": display_comment_override(key, scalar_field.get("comment", "")),
+                "kind": kind,
+                "optional": bool(scalar_field.get("optional", False)),
+                "default_text": scalar_field_default_text(key, kind, default_value),
+                "value": form_value,
+                "value_text": value_text,
+                "options": copy.deepcopy(scalar_field.get("options", [])),
+                "is_set": field_has_value,
+                "enabled_if": copy.deepcopy(scalar_field.get("enabled_if")),
+            }
+        )
 
     list_fields_payload: list[dict[str, Any]] = []
     for list_field in field.get("list_fields", []):
@@ -502,24 +513,30 @@ def build_structured_mapping_payload(
                 if isinstance(item, dict) and item_field["key"] in item:
                     sample_value = item[item_field["key"]]
                     break
-            item_fields.append({
-                "key": item_field["key"],
-                "comment": item_field.get("comment", ""),
-                "display_comment": display_comment_override(item_field["key"], item_field.get("comment", "")),
-                "kind": item_field.get("kind") or detect_kind(sample_value),
-                "default": copy.deepcopy(item_field.get("default")),
-                "options": copy.deepcopy(item_field.get("options", [])),
-            })
-        list_fields_payload.append({
-            "key": key,
-            "comment": list_field.get("comment", ""),
-            "display_comment": display_comment_override(key, list_field.get("comment", "")),
-            "optional": bool(list_field.get("optional", False)),
-            "is_set": has_value and key in value_map,
-            "item_fields": item_fields,
-            "items": items,
-            "default_item": simulation_default_item(list_field),
-        })
+            item_fields.append(
+                {
+                    "key": item_field["key"],
+                    "comment": item_field.get("comment", ""),
+                    "display_comment": display_comment_override(
+                        item_field["key"], item_field.get("comment", "")
+                    ),
+                    "kind": item_field.get("kind") or detect_kind(sample_value),
+                    "default": copy.deepcopy(item_field.get("default")),
+                    "options": copy.deepcopy(item_field.get("options", [])),
+                }
+            )
+        list_fields_payload.append(
+            {
+                "key": key,
+                "comment": list_field.get("comment", ""),
+                "display_comment": display_comment_override(key, list_field.get("comment", "")),
+                "optional": bool(list_field.get("optional", False)),
+                "is_set": has_value and key in value_map,
+                "item_fields": item_fields,
+                "items": items,
+                "default_item": simulation_default_item(list_field),
+            }
+        )
 
     extra_map = (
         {}
@@ -584,18 +601,20 @@ def build_logging_mapping_payload(
         kind = str(scalar_field.get("kind") or detect_kind(raw_value))
         default_value = scalar_field.get("default")
         form_value, value_text = scalar_form_value(key, kind, raw_value, default_value, field_has_value)
-        scalar_fields_payload.append({
-            "key": key,
-            "comment": scalar_field.get("comment", ""),
-            "display_comment": display_comment_override(key, scalar_field.get("comment", "")),
-            "kind": kind,
-            "optional": bool(scalar_field.get("optional", False)),
-            "default_text": scalar_field_default_text(key, kind, default_value),
-            "value": form_value,
-            "value_text": value_text,
-            "options": copy.deepcopy(scalar_field.get("options", [])),
-            "is_set": field_has_value or default_value is not None,
-        })
+        scalar_fields_payload.append(
+            {
+                "key": key,
+                "comment": scalar_field.get("comment", ""),
+                "display_comment": display_comment_override(key, scalar_field.get("comment", "")),
+                "kind": kind,
+                "optional": bool(scalar_field.get("optional", False)),
+                "default_text": scalar_field_default_text(key, kind, default_value),
+                "value": form_value,
+                "value_text": value_text,
+                "options": copy.deepcopy(scalar_field.get("options", [])),
+                "is_set": field_has_value or default_value is not None,
+            }
+        )
 
     modules_map = value_map.get("modules", {}) if isinstance(value_map.get("modules"), dict) else {}
     level_options = ["inherit", "off", "error", "warn", "info", "debug"]
@@ -617,15 +636,17 @@ def build_logging_mapping_payload(
             sides_payload = ["bs", "ue"]
         else:
             sides_payload = [str(raw_sides)]
-        module_fields_payload.append({
-            "path": path,
-            "title": module_field.get("title", path),
-            "comment": module_field.get("comment", ""),
-            "depth": int(module_field.get("depth", 0) or 0),
-            "level": level,
-            "options": list(level_options),
-            "sides": sides_payload,
-        })
+        module_fields_payload.append(
+            {
+                "path": path,
+                "title": module_field.get("title", path),
+                "comment": module_field.get("comment", ""),
+                "depth": int(module_field.get("depth", 0) or 0),
+                "level": level,
+                "options": list(level_options),
+                "sides": sides_payload,
+            }
+        )
 
     return {
         "type": "logging_mapping",
@@ -690,8 +711,7 @@ def normalize_logging_mapping_payload(
         known_paths = {
             str(mf.get("path", "")).strip()
             for mf in field.get("module_fields", [])
-            if str(mf.get("path", "")).strip()
-            and logging_module_visible_for_side(mf, side)
+            if str(mf.get("path", "")).strip() and logging_module_visible_for_side(mf, side)
         }
         for path, level in modules_raw.items():
             path_s = str(path).strip()
@@ -707,9 +727,7 @@ def normalize_logging_mapping_payload(
     return result
 
 
-def append_logging_mapping_content_lines(
-    lines: list[str], field: dict[str, Any], value: Any
-) -> None:
+def append_logging_mapping_content_lines(lines: list[str], field: dict[str, Any], value: Any) -> None:
     if not isinstance(value, dict):
         return
     for scalar_field in field.get("scalar_fields", []):
@@ -830,15 +848,15 @@ def filter_uplink_mapping_for_duplex_mode(value: dict[str, Any], duplex_mode: st
     return filtered
 
 
-def normalize_uplink_mapping_payload(raw: Any, field: dict[str, Any], duplex_mode: str = "tdd") -> dict[str, Any]:
+def normalize_uplink_mapping_payload(
+    raw: Any, field: dict[str, Any], duplex_mode: str = "tdd"
+) -> dict[str, Any]:
     if isinstance(raw, str):
         source = parse_mapping_text(raw)
         if not isinstance(source, dict):
             return {}
         allowed_keys = {
-            str(item.get("key", ""))
-            for item in field.get("scalar_fields", [])
-            if item.get("key")
+            str(item.get("key", "")) for item in field.get("scalar_fields", []) if item.get("key")
         }
         return filter_uplink_mapping_for_duplex_mode(
             {key: copy.deepcopy(value) for key, value in source.items() if key in allowed_keys},
@@ -888,6 +906,7 @@ def coerce_flow_list(text: str, item_kind: str) -> list[Any]:
     raw = text.strip()
     if not raw:
         return []
+
     def coerce_items(items: list[Any]) -> list[Any]:
         try:
             return [coerce_scalar(str(item), item_kind) for item in items if str(item).strip()]
@@ -910,13 +929,21 @@ def coerce_flow_list(text: str, item_kind: str) -> list[Any]:
 
 def quote_string(value: str) -> str:
     yaml_ambiguous_scalars = {
-        "y", "yes", "n", "no", "true", "false", "on", "off",
-        "null", "~",
+        "y",
+        "yes",
+        "n",
+        "no",
+        "true",
+        "false",
+        "on",
+        "off",
+        "null",
+        "~",
     }
     if (
-        value == "" or
-        value.strip().lower() in yaml_ambiguous_scalars or
-        any(ch in value for ch in [":", "#", ",", "[", "]", "{", "}", " "])
+        value == ""
+        or value.strip().lower() in yaml_ambiguous_scalars
+        or any(ch in value for ch in [":", "#", ",", "[", "]", "{", "}", " "])
     ):
         escaped = value.replace("\\", "\\\\").replace('"', '\\"')
         return f'"{escaped}"'
@@ -1174,7 +1201,10 @@ def flatten_sectioned_yaml_data(raw_data: dict[str, Any], layout: list[dict[str,
             if not data_key or not yaml_key:
                 continue
             if yaml_key == section_key and field.get("type") in {
-                "mapping", "simulation_mapping", "uplink_mapping", "logging_mapping"
+                "mapping",
+                "simulation_mapping",
+                "uplink_mapping",
+                "logging_mapping",
             }:
                 if field.get("type") == "uplink_mapping":
                     child_keys = field_mapping_child_keys(field)
@@ -1195,14 +1225,15 @@ def reject_top_level_config_values(raw_data: dict[str, Any], source: Path) -> No
     for key, value in raw_data.items():
         if not isinstance(value, dict):
             raise RuntimeError(
-                f"{source}: top-level key '{key}' is no longer supported; "
-                "move settings under their section."
+                f"{source}: top-level key '{key}' is no longer supported; move settings under their section."
             )
 
 
 def normalize_loaded_config_values(data: dict[str, Any]) -> None:
     if "channel_tracking_mode" in data:
-        data["channel_tracking_mode"] = normalize_channel_tracking_mode_value(data.get("channel_tracking_mode"))
+        data["channel_tracking_mode"] = normalize_channel_tracking_mode_value(
+            data.get("channel_tracking_mode")
+        )
 
 
 def enabled_if_data_value(data: dict[str, Any], key: str) -> tuple[bool, Any]:
@@ -1260,10 +1291,7 @@ def enabled_if_rule_satisfied_for_data(data: dict[str, Any], rule: Any) -> bool:
 def enrich_mapping_list_layouts(layout: list[dict[str, Any]]) -> list[dict[str, Any]]:
     layout_copy = copy.deepcopy(layout)
     fallback_item_fields_by_key = {
-        field_key: {
-            item_field["key"]: item_field
-            for item_field in fallback["field"].get("item_fields", [])
-        }
+        field_key: {item_field["key"]: item_field for item_field in fallback["field"].get("item_fields", [])}
         for scope in LAYOUT_SCHEMA_FIELDS_BY_SCOPE.values()
         for field_key, fallback in scope.items()
         if fallback["field"].get("type") == "mapping_list"
@@ -1327,10 +1355,12 @@ def default_sensing_channel_item(
         "rx_gain": int_or_default(base.get("rx_gain"), fallback_item["rx_gain"]),
         "alignment": int_or_default(base.get("alignment"), fallback_item["alignment"]),
         "rx_antenna": str(base.get("rx_antenna", fallback_item["rx_antenna"])),
-        "enable_system_delay_estimation": bool(base.get(
-            "enable_system_delay_estimation",
-            fallback_item["enable_system_delay_estimation"],
-        )),
+        "enable_system_delay_estimation": bool(
+            base.get(
+                "enable_system_delay_estimation",
+                fallback_item["enable_system_delay_estimation"],
+            )
+        ),
         "rx_cpu_core": int_or_default(base.get("rx_cpu_core"), fallback_item["rx_cpu_core"]),
         "processing_cpu_core": int_or_default(
             base.get("processing_cpu_core"),
@@ -1348,14 +1378,8 @@ def default_data_resource_block_item(data: dict[str, Any]) -> dict[str, Any]:
         reserved_symbols.add(sync_pos - 1)
     midframe_pilot_symbols = data.get("midframe_pilot_symbols", [])
     if isinstance(midframe_pilot_symbols, list):
-        reserved_symbols.update(
-            int_or_default(sym, -1)
-            for sym in midframe_pilot_symbols
-        )
-    data_symbol_candidates = [
-        idx for idx in range(num_symbols)
-        if idx not in reserved_symbols
-    ]
+        reserved_symbols.update(int_or_default(sym, -1) for sym in midframe_pilot_symbols)
+    data_symbol_candidates = [idx for idx in range(num_symbols) if idx not in reserved_symbols]
     symbol_start = data_symbol_candidates[0] if data_symbol_candidates else 0
     symbol_count = min(4, len(data_symbol_candidates)) if data_symbol_candidates else 1
     subcarrier_count = min(128, fft_size)
@@ -1373,13 +1397,15 @@ def normalized_data_resource_block_items(items: list[Any]) -> list[dict[str, Any
     for item in items:
         if not isinstance(item, dict):
             continue
-        normalized.append({
-            "kind": str(item.get("kind", "payload") or "payload"),
-            "symbol_start": int_or_zero(item.get("symbol_start")),
-            "symbol_count": int_or_zero(item.get("symbol_count")),
-            "subcarrier_start": int_or_zero(item.get("subcarrier_start")),
-            "subcarrier_count": int_or_zero(item.get("subcarrier_count")),
-        })
+        normalized.append(
+            {
+                "kind": str(item.get("kind", "payload") or "payload"),
+                "symbol_start": int_or_zero(item.get("symbol_start")),
+                "symbol_count": int_or_zero(item.get("symbol_count")),
+                "subcarrier_start": int_or_zero(item.get("subcarrier_start")),
+                "subcarrier_count": int_or_zero(item.get("subcarrier_count")),
+            }
+        )
     return normalized
 
 
@@ -1486,12 +1512,14 @@ def clip_mapping_blocks_around_symbols(
             item: dict[str, Any] = {}
             if keep_kind:
                 item["kind"] = str(block.get("kind", "payload") or "payload")
-            item.update({
-                "symbol_start": start,
-                "symbol_count": end - start + 1,
-                "subcarrier_start": subcarrier_start,
-                "subcarrier_count": subcarrier_count,
-            })
+            item.update(
+                {
+                    "symbol_start": start,
+                    "symbol_count": end - start + 1,
+                    "subcarrier_start": subcarrier_start,
+                    "subcarrier_count": subcarrier_count,
+                }
+            )
             clipped.append(item)
 
     return clipped, removed_re, sorted(removed_symbols)
@@ -1505,11 +1533,13 @@ def sanitize_resource_blocks_around_tdd(data: dict[str, Any]) -> list[dict[str, 
     overlaps = reserved_tdd_overlap_symbols(data)
     if overlaps:
         detail = ", ".join(f"{label} {symbol}" for symbol, label in overlaps)
-        warnings.append({
-            "kind": "tdd_reserved_overlap",
-            "symbols": [symbol for symbol, _label in overlaps],
-            "message": f"TDD uplink range overlaps reserved downlink fields: {detail}.",
-        })
+        warnings.append(
+            {
+                "kind": "tdd_reserved_overlap",
+                "symbols": [symbol for symbol, _label in overlaps],
+                "message": f"TDD uplink range overlaps reserved downlink fields: {detail}.",
+            }
+        )
 
     if not tdd_symbols:
         return warnings
@@ -1519,20 +1549,24 @@ def sanitize_resource_blocks_around_tdd(data: dict[str, Any]) -> list[dict[str, 
         ("sensing.mask_blocks", False, "Sensing Resource Map"),
     ):
         blocks = data.get(key)
-        clipped, removed_re, removed_symbols = clip_mapping_blocks_around_symbols(blocks, tdd_symbols, keep_kind)
+        clipped, removed_re, removed_symbols = clip_mapping_blocks_around_symbols(
+            blocks, tdd_symbols, keep_kind
+        )
         if removed_re <= 0:
             continue
         data[key] = clipped
-        warnings.append({
-            "kind": "tdd_resource_clip",
-            "field": key,
-            "symbols": removed_symbols,
-            "removed_re": removed_re,
-            "message": (
-                f"TDD uplink/guard overlap removed from {label} "
-                f"symbol {', '.join(str(sym) for sym in removed_symbols)} ({removed_re} RE)."
-            ),
-        })
+        warnings.append(
+            {
+                "kind": "tdd_resource_clip",
+                "field": key,
+                "symbols": removed_symbols,
+                "removed_re": removed_re,
+                "message": (
+                    f"TDD uplink/guard overlap removed from {label} "
+                    f"symbol {', '.join(str(sym) for sym in removed_symbols)} ({removed_re} RE)."
+                ),
+            }
+        )
     return warnings
 
 
@@ -1567,12 +1601,14 @@ def normalized_sensing_channel_items(data: dict[str, Any], items: list[Any]) -> 
     normalized: list[dict[str, Any]] = []
     for index in range(count):
         if index < len(dict_items):
-            normalized.append(default_sensing_channel_item(
-                data,
-                index,
-                dict_items[index],
-                preserve_usrp_channel=True,
-            ))
+            normalized.append(
+                default_sensing_channel_item(
+                    data,
+                    index,
+                    dict_items[index],
+                    preserve_usrp_channel=True,
+                )
+            )
             continue
         normalized.append(default_sensing_channel_item(data, index, base_item))
     return normalized
@@ -1600,12 +1636,12 @@ def validate_ldpc_config_values(data: dict[str, Any]) -> None:
     if isinstance(raw_factor, bool) or not math.isfinite(factor) or not 0.0 < factor <= 1.0:
         raise RuntimeError("ldpc.nms_normalization_factor must be finite and in (0, 1].")
     if data.get("fixed_point", False) and factor * 8.0 != round(factor * 8.0):
-        raise RuntimeError(
-            "Q16 ldpc.nms_normalization_factor must be a multiple of 0.125 in [0.125, 1]."
-        )
+        raise RuntimeError("Q16 ldpc.nms_normalization_factor must be a multiple of 0.125 in [0.125, 1].")
 
 
-def load_yaml_with_layout(tab_name: str, path: Path, fallback_paths: tuple[Path, ...]) -> tuple[dict[str, Any], list[dict[str, Any]], bool, Path]:
+def load_yaml_with_layout(
+    tab_name: str, path: Path, fallback_paths: tuple[Path, ...]
+) -> tuple[dict[str, Any], list[dict[str, Any]], bool, Path]:
     exists = path.exists()
     source = path if exists else next((candidate for candidate in fallback_paths if candidate.exists()), path)
     text = source.read_text(encoding="utf-8") if source.exists() else ""
@@ -1624,23 +1660,31 @@ def load_yaml_with_layout(tab_name: str, path: Path, fallback_paths: tuple[Path,
         if not isinstance(data["data_resource_blocks"], list):
             data["data_resource_blocks"] = []
         else:
-            data["data_resource_blocks"] = normalized_data_resource_block_items(data.get("data_resource_blocks", []))
+            data["data_resource_blocks"] = normalized_data_resource_block_items(
+                data.get("data_resource_blocks", [])
+            )
     if "sensing.mask_blocks" in data and not isinstance(data["sensing.mask_blocks"], list):
         data["sensing.mask_blocks"] = []
     known_keys = {field_data_key(field) for section in layout for field in section["fields"]}
     extra_keys = [key for key in data.keys() if key not in known_keys]
     if extra_keys:
-        layout.append({
-            "title": "Other",
-            "fields": [
-                {
-                    "type": "mapping" if isinstance(data.get(key), dict) else "flow_list" if isinstance(data.get(key), list) else "scalar",
-                    "key": key,
-                    "comment": "",
-                }
-                for key in extra_keys
-            ],
-        })
+        layout.append(
+            {
+                "title": "Other",
+                "fields": [
+                    {
+                        "type": "mapping"
+                        if isinstance(data.get(key), dict)
+                        else "flow_list"
+                        if isinstance(data.get(key), list)
+                        else "scalar",
+                        "key": key,
+                        "comment": "",
+                    }
+                    for key in extra_keys
+                ],
+            }
+        )
     return data, layout, exists, source
 
 
@@ -1666,13 +1710,17 @@ def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[st
                         if isinstance(item, dict) and item_field["key"] in item:
                             sample_value = item[item_field["key"]]
                             break
-                    item_fields.append({
-                        "key": item_field["key"],
-                        "comment": item_field.get("comment", ""),
-                        "display_comment": display_comment_override(item_field["key"], item_field.get("comment", "")),
-                        "kind": item_field.get("kind") or detect_kind(sample_value),
-                        "options": copy.deepcopy(item_field.get("options", [])),
-                    })
+                    item_fields.append(
+                        {
+                            "key": item_field["key"],
+                            "comment": item_field.get("comment", ""),
+                            "display_comment": display_comment_override(
+                                item_field["key"], item_field.get("comment", "")
+                            ),
+                            "kind": item_field.get("kind") or detect_kind(sample_value),
+                            "options": copy.deepcopy(item_field.get("options", [])),
+                        }
+                    )
                 field_payload = {
                     "type": "mapping_list",
                     "key": key,
@@ -1703,7 +1751,11 @@ def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[st
                         field_payload["mode"] = "disabled"
                 if yaml_key == "mask_blocks":
                     field_payload["default_item"] = default_data_resource_block_item(data)
-                    sensing_mode = str(data.get("sensing.output_mode", data.get("output_mode", "dense")) or "dense").strip().lower()
+                    sensing_mode = (
+                        str(data.get("sensing.output_mode", data.get("output_mode", "dense")) or "dense")
+                        .strip()
+                        .lower()
+                    )
                     field_payload["mode"] = "custom" if sensing_mode == "compact_mask" else "strd"
                 section_payload["fields"].append(field_payload)
                 continue
@@ -1726,17 +1778,19 @@ def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[st
                 value_map = copy.deepcopy(value) if isinstance(value, dict) else {}
                 default_value = field.get("default", {})
                 default_text = format_mapping_text(default_value) if isinstance(default_value, dict) else ""
-                section_payload["fields"].append({
-                    "type": "mapping",
-                    "key": key,
-                    "yaml_key": yaml_key,
-                    "comment": field.get("comment", ""),
-                    "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                    "optional": bool(field.get("optional", False)),
-                    "default_text": default_text,
-                    "value_text": format_mapping_text(value_map) if has_value else "",
-                    "is_set": has_value,
-                })
+                section_payload["fields"].append(
+                    {
+                        "type": "mapping",
+                        "key": key,
+                        "yaml_key": yaml_key,
+                        "comment": field.get("comment", ""),
+                        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+                        "optional": bool(field.get("optional", False)),
+                        "default_text": default_text,
+                        "value_text": format_mapping_text(value_map) if has_value else "",
+                        "is_set": has_value,
+                    }
+                )
                 continue
 
             if field["type"] == "flow_list":
@@ -1747,19 +1801,21 @@ def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[st
                 default_text = ""
                 if isinstance(default_value, list) and default_value:
                     default_text = ", ".join(str(v) for v in default_value)
-                section_payload["fields"].append({
-                    "type": "flow_list",
-                    "key": key,
-                    "yaml_key": yaml_key,
-                    "comment": field.get("comment", ""),
-                    "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                    "kind": item_kind,
-                    "optional": bool(field.get("optional", False)),
-                    "default_text": default_text,
-                    "value_text": ", ".join(str(v) for v in (value or [])) if has_value else "",
-                    "options": copy.deepcopy(field.get("options", [])),
-                    "enabled_if": copy.deepcopy(field.get("enabled_if")),
-                })
+                section_payload["fields"].append(
+                    {
+                        "type": "flow_list",
+                        "key": key,
+                        "yaml_key": yaml_key,
+                        "comment": field.get("comment", ""),
+                        "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+                        "kind": item_kind,
+                        "optional": bool(field.get("optional", False)),
+                        "default_text": default_text,
+                        "value_text": ", ".join(str(v) for v in (value or [])) if has_value else "",
+                        "options": copy.deepcopy(field.get("options", [])),
+                        "enabled_if": copy.deepcopy(field.get("enabled_if")),
+                    }
+                )
                 continue
 
             kind = str(field.get("kind") or detect_kind(value))
@@ -1779,22 +1835,24 @@ def build_form_payload(tab_name: str, data: dict[str, Any], layout: list[dict[st
             value_text = format_display_value(yaml_key, value) if has_value else ""
             if kind == "bool":
                 value_text = "true" if bool(effective_value) else "false"
-            section_payload["fields"].append({
-                "type": "scalar",
-                "key": key,
-                "yaml_key": yaml_key,
-                "comment": field.get("comment", ""),
-                "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
-                "kind": kind,
-                "optional": bool(field.get("optional", False)),
-                "default_text": default_text,
-                "value": effective_value,
-                "value_text": value_text,
-                "display_unit": unit_meta[1] if unit_meta is not None else "",
-                "options": copy.deepcopy(field.get("options", [])),
-                "is_set": effective_has_value,
-                "enabled_if": copy.deepcopy(field.get("enabled_if")),
-            })
+            section_payload["fields"].append(
+                {
+                    "type": "scalar",
+                    "key": key,
+                    "yaml_key": yaml_key,
+                    "comment": field.get("comment", ""),
+                    "display_comment": display_comment_override(yaml_key, field.get("comment", "")),
+                    "kind": kind,
+                    "optional": bool(field.get("optional", False)),
+                    "default_text": default_text,
+                    "value": effective_value,
+                    "value_text": value_text,
+                    "display_unit": unit_meta[1] if unit_meta is not None else "",
+                    "options": copy.deepcopy(field.get("options", [])),
+                    "is_set": effective_has_value,
+                    "enabled_if": copy.deepcopy(field.get("enabled_if")),
+                }
+            )
         sections.append(section_payload)
 
     return {"sections": sections}
@@ -1818,7 +1876,11 @@ def render_yaml(tab_name: str, layout: list[dict[str, Any]], data: dict[str, Any
             if field["type"] == "mapping_list":
                 if field.get("allow_omit") and key not in data:
                     continue
-                if yaml_key == "rx_channels" and int_or_zero(data.get("sensing.rx_channel_count", data.get("rx_channel_count", 0))) <= 0:
+                if (
+                    yaml_key == "rx_channels"
+                    and int_or_zero(data.get("sensing.rx_channel_count", data.get("rx_channel_count", 0)))
+                    <= 0
+                ):
                     continue
                 items = data.get(key, []) or []
                 if not items:
@@ -1844,7 +1906,9 @@ def render_yaml(tab_name: str, layout: list[dict[str, Any]], data: dict[str, Any
                 value = data.get(key, {})
                 if field["type"] == "uplink_mapping":
                     value = schema_mapping_value(field, value, include_extra=False, enabled_data=data)
-                    value = filter_uplink_mapping_for_duplex_mode(value, data.get("uplink.duplex_mode", data.get("duplex_mode", "tdd")))
+                    value = filter_uplink_mapping_for_duplex_mode(
+                        value, data.get("uplink.duplex_mode", data.get("duplex_mode", "tdd"))
+                    )
                     if field.get("optional") and not value:
                         continue
                 elif field["type"] == "simulation_mapping":
@@ -1885,7 +1949,9 @@ def render_yaml(tab_name: str, layout: list[dict[str, Any]], data: dict[str, Any
     return "\n".join(lines) + "\n"
 
 
-def normalize_payload_data(tab_name: str, layout: list[dict[str, Any]], payload: dict[str, Any], current_data: dict[str, Any]) -> dict[str, Any]:
+def normalize_payload_data(
+    tab_name: str, layout: list[dict[str, Any]], payload: dict[str, Any], current_data: dict[str, Any]
+) -> dict[str, Any]:
     result = copy.deepcopy(current_data)
     scalars = payload.get("scalars", {})
     mappings = payload.get("mappings", {})
@@ -1909,7 +1975,9 @@ def normalize_payload_data(tab_name: str, layout: list[dict[str, Any]], payload:
                 mapping_optionals[data_key] = bool(field.get("optional", False))
             elif field["type"] == "flow_list":
                 existing = current_data.get(data_key, [])
-                item_kind = detect_kind(existing[0], "int") if isinstance(existing, list) and existing else "int"
+                item_kind = (
+                    detect_kind(existing[0], "int") if isinstance(existing, list) and existing else "int"
+                )
                 if field.get("item_kind"):
                     item_kind = str(field.get("item_kind"))
                 kind_map[data_key] = ("flow_list", item_kind, bool(field.get("optional", False)))
@@ -1945,9 +2013,9 @@ def normalize_payload_data(tab_name: str, layout: list[dict[str, Any]], payload:
                 field
                 for section in layout
                 for field in section["fields"]
-                if field_data_key(field) == key and field.get("type") in {
-                    "mapping", "simulation_mapping", "uplink_mapping", "logging_mapping"
-                }
+                if field_data_key(field) == key
+                and field.get("type")
+                in {"mapping", "simulation_mapping", "uplink_mapping", "logging_mapping"}
             ),
             {},
         )
@@ -1956,25 +2024,33 @@ def normalize_payload_data(tab_name: str, layout: list[dict[str, Any]], payload:
         else:
             raw_text = str(raw_mapping_text or "")
         if optional and (
-            (isinstance(raw_mapping_text, str) and not raw_text.strip()) or
-            (isinstance(raw_mapping_text, dict) and not raw_mapping_text.get("scalars")
-             and not raw_mapping_text.get("lists") and not raw_mapping_text.get("extra_text")
-             and not raw_mapping_text.get("modules")
-             and mapping_field.get("type") != "logging_mapping")
+            (isinstance(raw_mapping_text, str) and not raw_text.strip())
+            or (
+                isinstance(raw_mapping_text, dict)
+                and not raw_mapping_text.get("scalars")
+                and not raw_mapping_text.get("lists")
+                and not raw_mapping_text.get("extra_text")
+                and not raw_mapping_text.get("modules")
+                and mapping_field.get("type") != "logging_mapping"
+            )
         ):
             result.pop(key, None)
         elif mapping_field.get("type") == "simulation_mapping":
             result[key] = normalize_simulation_mapping_payload(raw_mapping_text, mapping_field)
         elif mapping_field.get("type") == "logging_mapping":
-            result[key] = normalize_logging_mapping_payload(
-                raw_mapping_text, mapping_field, side=tab_name
-            )
+            result[key] = normalize_logging_mapping_payload(raw_mapping_text, mapping_field, side=tab_name)
         elif mapping_field.get("type") == "uplink_mapping":
             normalized = normalize_uplink_mapping_payload(
                 raw_mapping_text,
                 mapping_field,
                 normalized_duplex_mode_value(
-                    result.get("uplink.duplex_mode", result.get("duplex_mode", current_data.get("uplink.duplex_mode", current_data.get("duplex_mode", "tdd"))))
+                    result.get(
+                        "uplink.duplex_mode",
+                        result.get(
+                            "duplex_mode",
+                            current_data.get("uplink.duplex_mode", current_data.get("duplex_mode", "tdd")),
+                        ),
+                    )
                 ),
             )
             if optional and not normalized:
@@ -2206,7 +2282,9 @@ class ProcessController:
                 f"bound={plan.get('bound_cpu_spec', '') or '-'}"
             )
             self._process = self._popen_checked(run_cmd, sudo_password)
-            self._reader_thread = threading.Thread(target=self._read_output, args=(self._process,), daemon=True)
+            self._reader_thread = threading.Thread(
+                target=self._read_output, args=(self._process,), daemon=True
+            )
             self._reader_thread.start()
         return self.snapshot()
 
@@ -2382,7 +2460,12 @@ class ConfigEditorApp:
         new_data = normalize_payload_data(name, layout, payload, current_data)
         validate_ldpc_config_values(new_data)
         if str(new_data.get("scheme", "QPSK")).upper() not in {
-            "BPSK", "QPSK", "8PSK", "16QAM", "32QAM", "64QAM"
+            "BPSK",
+            "QPSK",
+            "8PSK",
+            "16QAM",
+            "32QAM",
+            "64QAM",
         }:
             raise RuntimeError("modulation.scheme must be BPSK, QPSK, 8PSK, 16QAM, 32QAM or 64QAM.")
         warnings = sanitize_resource_blocks_around_tdd(new_data)
@@ -2443,8 +2526,7 @@ class ConfigEditorApp:
                 plan["isolate_both_warning"] = f"Could not load {other} YAML for joint isolation: {exc}"
             else:
                 isolated = sorted(
-                    set(plan.get("isolated_cpus", []) or [])
-                    | set(other_plan.get("isolated_cpus", []) or [])
+                    set(plan.get("isolated_cpus", []) or []) | set(other_plan.get("isolated_cpus", []) or [])
                 )
                 assignments = list(plan.get("assignments", []) or []) + list(
                     other_plan.get("assignments", []) or []
@@ -2582,7 +2664,10 @@ class ConfigEditorHandler(BaseHTTPRequestHandler):
                 name = self._require_name(parsed)
                 qs = parse_qs(parsed.query or "")
                 isolate_both = str((qs.get("isolate_both") or ["0"])[0]).lower() in {
-                    "1", "true", "yes", "on",
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
                 }
                 self._send_json(self.server.app.process_snapshot(name, isolate_both=isolate_both))
                 return
@@ -2590,11 +2675,12 @@ class ConfigEditorHandler(BaseHTTPRequestHandler):
                 name = self._require_name(parsed)
                 qs = parse_qs(parsed.query or "")
                 isolate_both = str((qs.get("isolate_both") or ["0"])[0]).lower() in {
-                    "1", "true", "yes", "on",
+                    "1",
+                    "true",
+                    "yes",
+                    "on",
                 }
-                self._send_json(
-                    self.server.app.cpu_plan_for_tab(name, isolate_both=isolate_both)
-                )
+                self._send_json(self.server.app.cpu_plan_for_tab(name, isolate_both=isolate_both))
                 return
             self.send_error(HTTPStatus.NOT_FOUND, "Unknown endpoint")
         except RuntimeError as exc:
@@ -2657,9 +2743,7 @@ class ConfigEditorHandler(BaseHTTPRequestHandler):
                 sudo_password = self._read_sudo_password(payload)
                 effective_spec = isolate_cpu_spec if override_isolate else None
                 self._send_json(
-                    self.server.app.process_apply_isolation(
-                        name, effective_spec, sudo_password, isolate_both
-                    )
+                    self.server.app.process_apply_isolation(name, effective_spec, sudo_password, isolate_both)
                 )
                 return
             self.send_error(HTTPStatus.NOT_FOUND, "Unknown endpoint")

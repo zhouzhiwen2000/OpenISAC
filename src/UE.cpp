@@ -1,4 +1,4 @@
-#include <uhd/utils/safe_main.hpp>  // UHD_SAFE_MAIN entry macro only
+#include <uhd/utils/safe_main.hpp> // UHD_SAFE_MAIN entry macro only
 #include <algorithm>
 #include <array>
 #include <complex>
@@ -36,11 +36,11 @@
 namespace {
 inline int64_t host_now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+               std::chrono::high_resolution_clock::now().time_since_epoch())
+        .count();
 }
 
-const char* tx_async_event_code_to_string(radio::AsyncEvent event_code)
-{
+const char* tx_async_event_code_to_string(radio::AsyncEvent event_code) {
     switch (event_code) {
     case radio::AsyncEvent::BurstAck:
         return "BURST_ACK";
@@ -61,8 +61,7 @@ const char* tx_async_event_code_to_string(radio::AsyncEvent event_code)
     }
 }
 
-const char* rx_error_code_to_string(radio::RxError error_code)
-{
+const char* rx_error_code_to_string(radio::RxError error_code) {
     switch (error_code) {
     case radio::RxError::None:
         return "NONE";
@@ -100,11 +99,8 @@ std::string csv_escape(const std::string& value) {
     return escaped;
 }
 
-bool append_csv_row(
-    const std::string& path,
-    const std::vector<std::string>& header,
-    const std::vector<std::string>& row)
-{
+bool append_csv_row(const std::string& path, const std::vector<std::string>& header,
+                    const std::vector<std::string>& row) {
     if (path.empty() || header.size() != row.size()) {
         return false;
     }
@@ -146,20 +142,17 @@ double peak_ratio_db(double peak, double avg) {
 }
 
 int sync_cfo_alias_span_from_range(double range_hz, double alias_period_hz) {
-    if (!(range_hz > 0.0) || !(alias_period_hz > 0.0) ||
-        !std::isfinite(range_hz) || !std::isfinite(alias_period_hz)) {
+    if (!(range_hz > 0.0) || !(alias_period_hz > 0.0) || !std::isfinite(range_hz) ||
+        !std::isfinite(alias_period_hz)) {
         return 0;
     }
     return static_cast<int>(std::ceil(range_hz / alias_period_hz));
 }
 
-std::string format_sync_alias_candidates(
-    const char* label,
-    const SyncProcessor::SecSyncRefineResult& result)
-{
+std::string format_sync_alias_candidates(const char* label,
+                                         const SyncProcessor::SecSyncRefineResult& result) {
     std::ostringstream oss;
-    oss << std::fixed << std::setprecision(2)
-        << label << " alias candidates:";
+    oss << std::fixed << std::setprecision(2) << label << " alias candidates:";
 
     if (result.alias_candidates.empty()) {
         oss << "\n  []";
@@ -167,10 +160,8 @@ std::string format_sync_alias_candidates(
     }
 
     for (const auto& candidate : result.alias_candidates) {
-        oss << "\n  "
-            << (result.valid && candidate.alias_index == result.alias_index ? "*" : " ")
-            << "k=" << candidate.alias_index
-            << " peak=" << power_to_db(candidate.max_corr) << "dB";
+        oss << "\n  " << (result.valid && candidate.alias_index == result.alias_index ? "*" : " ")
+            << "k=" << candidate.alias_index << " peak=" << power_to_db(candidate.max_corr) << "dB";
         if (!candidate.valid) {
             oss << " invalid";
         }
@@ -178,32 +169,24 @@ std::string format_sync_alias_candidates(
     return oss.str();
 }
 
-std::vector<AlignedVector> make_midframe_pilot_sequences(
-    const Config& cfg,
-    const DataResourceGridLayout& layout)
-{
+std::vector<AlignedVector> make_midframe_pilot_sequences(const Config& cfg,
+                                                         const DataResourceGridLayout& layout) {
     std::vector<AlignedVector> sequences;
     sequences.reserve(layout.midframe_pilot_symbols.size());
     const AlignedVector comb_pilot_seq = generate_zc_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root);
     for (const int sym : layout.midframe_pilot_symbols) {
-        sequences.push_back(generate_midframe_bpsk_pilot_freq(
-            cfg.ofdm.fft_size,
-            cfg.ofdm.midframe_pilot_seed,
-            static_cast<size_t>(sym),
-            cfg.ofdm.pilot_positions,
-            comb_pilot_seq));
+        sequences.push_back(generate_midframe_bpsk_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.midframe_pilot_seed,
+                                                              static_cast<size_t>(sym),
+                                                              cfg.ofdm.pilot_positions, comb_pilot_seq));
     }
     return sequences;
 }
 
-AlignedVector make_cfo_training_sequence(const Config& cfg)
-{
+AlignedVector make_cfo_training_sequence(const Config& cfg) {
     if (!cfo_training_sequence_enabled(cfg)) {
         return {};
     }
-    return generate_cfo_training_freq(
-        cfg.ofdm.fft_size,
-        cfg.ofdm.cfo_training_period_samples);
+    return generate_cfo_training_freq(cfg.ofdm.fft_size, cfg.ofdm.cfo_training_period_samples);
 }
 } // namespace
 
@@ -221,8 +204,7 @@ AlignedVector make_cfo_training_sequence(const Config& cfg)
 class UEEngine {
 public:
     explicit UEEngine(const Config& cfg)
-        : cfg_(cfg),
-          _measurement_enabled(measurement_mode_enabled(cfg)),
+        : cfg_(cfg), _measurement_enabled(measurement_mode_enabled(cfg)),
           _duplex_layout(build_duplex_frame_layout(cfg)),
           _data_resource_layout(build_data_resource_grid_layout(cfg)),
           zc_freq_(generate_zc_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
@@ -230,112 +212,124 @@ public:
           _midframe_pilot_seqs(make_midframe_pilot_sequences(cfg, _data_resource_layout)),
           _sensing_pilot_zc_root(select_known_sensing_pilot_zc_root(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
           sensing_pilot_freq_(generate_sensing_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
-          _sync_scratch_buffer(cfg.sync_samples()),
-          frame_queue_(cfg.ofdm.frame_queue_size),
-          sync_queue_(cfg.sync_tracking.sync_queue_size, [&cfg]() {
-              SyncBatch batch;
-              batch.data.resize(cfg.sync_samples());
-              batch.usrp_time_ns = -1;
-              batch.generation = 0;
-              return batch;
-          }),
-          _channel_estimator(cfg.ofdm.fft_size),
-          _delay_processor(cfg.ofdm.fft_size),
+          _sync_scratch_buffer(cfg.sync_samples()), frame_queue_(cfg.ofdm.frame_queue_size),
+          sync_queue_(cfg.sync_tracking.sync_queue_size,
+                      [&cfg]() {
+                          SyncBatch batch;
+                          batch.data.resize(cfg.sync_samples());
+                          batch.usrp_time_ns = -1;
+                          batch.generation = 0;
+                          return batch;
+                      }),
+          _channel_estimator(cfg.ofdm.fft_size), _delay_processor(cfg.ofdm.fft_size),
           _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length, zc_freq_),
           _uplink_self_zc_freq(generate_zc_freq(cfg.ofdm.fft_size, make_uplink_config(cfg).ofdm.zc_root)),
           _uplink_self_debug_estimator(cfg.ofdm.fft_size, cfg.ofdm.cp_length),
           _control_handler(cfg.network_output.bi_sensing_ip, cfg.network_output.control_port),
-          channel_sender_(2, [this](const auto& data) {
-              channel_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
-             "UE channel debug sender"),
-          pdf_sender_(2, [this](const auto& data) {
-              pdf_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
-             "UE delay-spectrum debug sender"),
-          constellation_sender_(10, [this](const auto& data) {
-              constellation_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
-             "UE constellation debug sender"),
-          uplink_self_channel_sender_(2, [this](const auto& data) {
-              uplink_self_channel_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
-             "UE uplink self-channel debug sender"),
-          uplink_self_pdf_sender_(2, [this](const auto& data) {
-              uplink_self_pdf_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
-             "UE uplink self-spectrum debug sender"),
-          uplink_self_scan_sender_(2, [this](const auto& data) {
-              if (!uplink_self_scan_pub_ || data.empty()) {
-                  return;
-              }
-              uplink_self_scan_pub_->send(data.data(), data.size());
-          }, std::chrono::milliseconds(50), DataSender<uint8_t>::DeliveryMode::LatestOnly,
-             "UE uplink self-scan debug sender"),
-          ertm_debug_sender_(2, [this](const auto& frames) {
-              if (!ertm_debug_pub_ || frames.empty()) {
-                  return;
-              }
-              const auto parts = make_ertm_debug_msg_parts(frames.back());
-              ertm_debug_pub_->send_frame(parts);
-          }, std::chrono::milliseconds(50),
-             DataSender<ErtmDebugFrameData>::DeliveryMode::LatestOnly,
-             "UE eRTM debug sender"),
+          channel_sender_(
+              2, [this](const auto& data) { channel_pub_->send_container(data); },
+              std::chrono::milliseconds(50),
+              DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+              "UE channel debug sender"),
+          pdf_sender_(
+              2, [this](const auto& data) { pdf_pub_->send_container(data); }, std::chrono::milliseconds(50),
+              DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+              "UE delay-spectrum debug sender"),
+          constellation_sender_(
+              10, [this](const auto& data) { constellation_pub_->send_container(data); },
+              std::chrono::milliseconds(50),
+              DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+              "UE constellation debug sender"),
+          uplink_self_channel_sender_(
+              2, [this](const auto& data) { uplink_self_channel_pub_->send_container(data); },
+              std::chrono::milliseconds(50),
+              DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+              "UE uplink self-channel debug sender"),
+          uplink_self_pdf_sender_(
+              2, [this](const auto& data) { uplink_self_pdf_pub_->send_container(data); },
+              std::chrono::milliseconds(50),
+              DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+              "UE uplink self-spectrum debug sender"),
+          uplink_self_scan_sender_(
+              2,
+              [this](const auto& data) {
+                  if (!uplink_self_scan_pub_ || data.empty()) {
+                      return;
+                  }
+                  uplink_self_scan_pub_->send(data.data(), data.size());
+              },
+              std::chrono::milliseconds(50), DataSender<uint8_t>::DeliveryMode::LatestOnly,
+              "UE uplink self-scan debug sender"),
+          ertm_debug_sender_(
+              2,
+              [this](const auto& frames) {
+                  if (!ertm_debug_pub_ || frames.empty()) {
+                      return;
+                  }
+                  const auto parts = make_ertm_debug_msg_parts(frames.back());
+                  ertm_debug_pub_->send_frame(parts);
+              },
+              std::chrono::milliseconds(50), DataSender<ErtmDebugFrameData>::DeliveryMode::LatestOnly,
+              "UE eRTM debug sender"),
           // Initialize object pools for memory reuse
-          _rx_frame_pool(32, [&cfg]() {
-              RxFrame frame;
-              frame.frame_data.resize(cfg.samples_per_frame());
-              frame.Alignment = 0;
-              return frame;
-          }),
-          _llr_pool(32, [&cfg]() {
-              const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
-              return AlignedFloatVector(layout.payload_re_count * 2);
-          }),
-          _llr_pool_i16(32, [&cfg]() {
-              const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
-              return LDPCCodec::AlignedShortVector(layout.payload_re_count * 2);
-          }),
-          _sensing_frame_pool(32, [&cfg]() {
-              SensingFrame frame;
-              frame.rx_symbols.resize(cfg.ofdm.num_symbols);
-              frame.tx_symbols.resize(cfg.ofdm.num_symbols);
-              for (size_t i = 0; i < cfg.ofdm.num_symbols; ++i) {
-                  frame.rx_symbols[i].resize(cfg.ofdm.fft_size);
-                  frame.tx_symbols[i].resize(cfg.ofdm.fft_size);
-              }
-              frame.CFO = 0.0f;
-              frame.SFO = 0.0f;
-              frame.delay_offset = 0.0f;
-              frame.alignment_samples = 0;
-              frame.ertm_rx_alignment_shift_samples = 0;
-              frame.force_ertm_remeasure = false;
-              if (cfg.uplink.ertm_to_enable) {
-                  frame.ertm_downlink_channel_freq.resize(cfg.ofdm.fft_size);
-              }
-              return frame;
-          }),
-          _rx_agc(cfg),
-          _sync_search_gain_sweep(cfg),
-          _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
+          _rx_frame_pool(32,
+                         [&cfg]() {
+                             RxFrame frame;
+                             frame.frame_data.resize(cfg.samples_per_frame());
+                             frame.Alignment = 0;
+                             return frame;
+                         }),
+          _llr_pool(32,
+                    [&cfg]() {
+                        const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
+                        return AlignedFloatVector(layout.payload_re_count * 2);
+                    }),
+          _llr_pool_i16(32,
+                        [&cfg]() {
+                            const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
+                            return LDPCCodec::AlignedShortVector(layout.payload_re_count * 2);
+                        }),
+          _sensing_frame_pool(32,
+                              [&cfg]() {
+                                  SensingFrame frame;
+                                  frame.rx_symbols.resize(cfg.ofdm.num_symbols);
+                                  frame.tx_symbols.resize(cfg.ofdm.num_symbols);
+                                  for (size_t i = 0; i < cfg.ofdm.num_symbols; ++i) {
+                                      frame.rx_symbols[i].resize(cfg.ofdm.fft_size);
+                                      frame.tx_symbols[i].resize(cfg.ofdm.fft_size);
+                                  }
+                                  frame.CFO = 0.0f;
+                                  frame.SFO = 0.0f;
+                                  frame.delay_offset = 0.0f;
+                                  frame.alignment_samples = 0;
+                                  frame.ertm_rx_alignment_shift_samples = 0;
+                                  frame.force_ertm_remeasure = false;
+                                  if (cfg.uplink.ertm_to_enable) {
+                                      frame.ertm_downlink_channel_freq.resize(cfg.ofdm.fft_size);
+                                  }
+                                  return frame;
+                              }),
+          _rx_agc(cfg), _sync_search_gain_sweep(cfg), _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
           _cfo_ewma(make_cfo_ewma_params(cfg)) {
         _init_cpu_ldpc_workers();
-        _bit_interleaver = std::make_unique<BitBlockInterleaver>(
-            _cpu_ldpc_contexts.front()->decoder.get_N(), 21);
+        _bit_interleaver =
+            std::make_unique<BitBlockInterleaver>(_cpu_ldpc_contexts.front()->decoder.get_N(), 21);
         _measurement_active_epoch_id.store(0, std::memory_order_relaxed);
         if (_measurement_enabled && !cfg_.measurement.measurement_output_dir.empty()) {
-            _measurement_summary_path = cfg_.measurement.measurement_output_dir + "/ue_measurement_summary.csv";
+            _measurement_summary_path =
+                cfg_.measurement.measurement_output_dir + "/ue_measurement_summary.csv";
         }
         _build_cfo_symbol_skip_mask();
         _build_compact_payload_indices();
         LOG_G_INFO_M(Config) << "Payload resource grid: " << _data_resource_layout.payload_re_count
-                     << " payload RE out of " << _data_resource_layout.non_pilot_re_count
-                     << " non-sync/non-pilot RE per frame"
-                     << (cfg_.resource_preview.data_resource_blocks_configured ? " (configured blocks)." : " (legacy full-grid mode).");
+                             << " payload RE out of " << _data_resource_layout.non_pilot_re_count
+                             << " non-sync/non-pilot RE per frame"
+                             << (cfg_.resource_preview.data_resource_blocks_configured
+                                     ? " (configured blocks)."
+                                     : " (legacy full-grid mode).");
         if (_data_resource_layout.sensing_pilot_re_count > 0) {
             LOG_G_INFO_M(Sensing) << "Sensing-pilot sequence uses alternate ZC root "
-                         << _sensing_pilot_zc_root
-                         << " (sync root=" << cfg_.ofdm.zc_root << ").";
+                                  << _sensing_pilot_zc_root << " (sync root=" << cfg_.ofdm.zc_root << ").";
         }
 
         init_radio();
@@ -345,46 +339,38 @@ public:
         _init_cpu_demod_workers();
         init_zmq_publishers();
         if (cfg_.sync_tracking.hardware_sync) {
-            const double loop_max_slew_ppm_per_s = std::max({
-                cfg_.sync_tracking.ocxo_coarse_max_slew_ppm_per_s,
-                cfg_.sync_tracking.ocxo_fll_fast_max_slew_ppm_per_s,
-                cfg_.sync_tracking.ocxo_fll_slow_max_slew_ppm_per_s,
-                cfg_.sync_tracking.ocxo_phase_max_slew_ppm_per_s});
-            if (cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s + 1e-15 <
-                loop_max_slew_ppm_per_s) {
-                LOG_G_WARN_M(Ocxo)
-                    << "OCXO actuator slew is below a loop slew; desired steps will be clipped"
-                    << " actuator=" << cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s
-                    << " loop_max=" << loop_max_slew_ppm_per_s;
+            const double loop_max_slew_ppm_per_s =
+                std::max({cfg_.sync_tracking.ocxo_coarse_max_slew_ppm_per_s,
+                          cfg_.sync_tracking.ocxo_fll_fast_max_slew_ppm_per_s,
+                          cfg_.sync_tracking.ocxo_fll_slow_max_slew_ppm_per_s,
+                          cfg_.sync_tracking.ocxo_phase_max_slew_ppm_per_s});
+            if (cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s + 1e-15 < loop_max_slew_ppm_per_s) {
+                LOG_G_WARN_M(Ocxo) << "OCXO actuator slew is below a loop slew; desired steps will be clipped"
+                                   << " actuator=" << cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s
+                                   << " loop_max=" << loop_max_slew_ppm_per_s;
             }
             _hw_sync = std::make_unique<HardwareSyncController>(cfg_.sync_tracking.hardware_sync_tty);
             _hw_sync->configure_plant(
-                cfg_.sync_tracking.ocxo_dac_ppm_per_lsb,
-                cfg_.sync_tracking.ocxo_dac_zero_word,
-                cfg_.sync_tracking.ocxo_max_abs_ppm,
-                cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s,
+                cfg_.sync_tracking.ocxo_dac_ppm_per_lsb, cfg_.sync_tracking.ocxo_dac_zero_word,
+                cfg_.sync_tracking.ocxo_max_abs_ppm, cfg_.sync_tracking.ocxo_actuator_max_slew_ppm_per_s,
                 cfg_.sync_tracking.ocxo_dac_state_file);
             _hw_sync->configure_pps_phase_adjust_timeout(
                 cfg_.sync_tracking.ocxo_pps_initial_ap_command_timeout_s);
             _ocxo_discipliner = std::make_unique<OCXODiscipliner>(make_ocxo_params(cfg_));
-            _ocxo_discipliner->reset_tracking_at_command(
-                _hw_sync->current_offset_ppm());
-            _ocxo_pps_initial_aligner = std::make_unique<OCXOPpsInitialAligner>(
-                make_ocxo_pps_initial_aligner_params(cfg_));
+            _ocxo_discipliner->reset_tracking_at_command(_hw_sync->current_offset_ppm());
+            _ocxo_pps_initial_aligner =
+                std::make_unique<OCXOPpsInitialAligner>(make_ocxo_pps_initial_aligner_params(cfg_));
             LOG_G_INFO_M(Ocxo) << "OCXO staged discipliner enabled"
-                         << " (mode=" << cfg_.sync_tracking.ocxo_mode
-                         << ", fast_control="
-                         << cfg_.sync_tracking.ocxo_fll_fast_control_mode
-                         << ", fast_period_s="
-                         << cfg_.sync_tracking.ocxo_fll_fast_control_period_s
-                         << ", phase_entry_ap="
-                         << (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase
-                                 ? (cfg_.sync_tracking.ocxo_pps_initial_ap_enable
-                                        ? "enabled" : "disabled")
-                                 : "inactive")
-                         << ", ap_polarity="
-                         << (cfg_.sync_tracking.ocxo_pps_initial_ap_polarity < 0 ? -1 : 1)
-                         << ")";
+                               << " (mode=" << cfg_.sync_tracking.ocxo_mode
+                               << ", fast_control=" << cfg_.sync_tracking.ocxo_fll_fast_control_mode
+                               << ", fast_period_s=" << cfg_.sync_tracking.ocxo_fll_fast_control_period_s
+                               << ", phase_entry_ap="
+                               << (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase
+                                       ? (cfg_.sync_tracking.ocxo_pps_initial_ap_enable ? "enabled"
+                                                                                        : "disabled")
+                                       : "inactive")
+                               << ", ap_polarity="
+                               << (cfg_.sync_tracking.ocxo_pps_initial_ap_polarity < 0 ? -1 : 1) << ")";
         }
         // Initialize sensing processing
         init_sensing();
@@ -396,12 +382,15 @@ public:
 
     ~UEEngine() {
         stop();
-        
-        
-        if (_ertm_os_ifft_plan) fftwf_destroy_plan(_ertm_os_ifft_plan);
-        if (_ertm_corr_fft_a_plan) fftwf_destroy_plan(_ertm_corr_fft_a_plan);
-        if (_ertm_corr_fft_b_plan) fftwf_destroy_plan(_ertm_corr_fft_b_plan);
-        if (_ertm_corr_ifft_plan) fftwf_destroy_plan(_ertm_corr_ifft_plan);
+
+        if (_ertm_os_ifft_plan)
+            fftwf_destroy_plan(_ertm_os_ifft_plan);
+        if (_ertm_corr_fft_a_plan)
+            fftwf_destroy_plan(_ertm_corr_fft_a_plan);
+        if (_ertm_corr_fft_b_plan)
+            fftwf_destroy_plan(_ertm_corr_fft_b_plan);
+        if (_ertm_corr_ifft_plan)
+            fftwf_destroy_plan(_ertm_corr_ifft_plan);
         // Note: _channel_estimator, _delay_processor
         // manage their own FFT plans and clean them up in their destructors
     }
@@ -418,16 +407,12 @@ public:
             }
         }
         _ue_rx_sample_rate = rx_rate;
-        _ue_air_timeline.configure(
-            cfg_.samples_per_frame(),
-            cfg_.ofdm.num_symbols,
-            _ue_rx_sample_rate);
+        _ue_air_timeline.configure(cfg_.samples_per_frame(), cfg_.ofdm.num_symbols, _ue_rx_sample_rate);
         LOG_G_INFO_M(AirFrame) << "[AirFrame] UE timeline configured: samples_per_frame="
-                     << cfg_.samples_per_frame()
-                     << ", sample_rate=" << _ue_rx_sample_rate
-                     << (std::abs(_ue_rx_sample_rate - cfg_.rf_sampling.sample_rate) > 1.0
-                             ? " (coerced from config)"
-                             : "");
+                               << cfg_.samples_per_frame() << ", sample_rate=" << _ue_rx_sample_rate
+                               << (std::abs(_ue_rx_sample_rate - cfg_.rf_sampling.sample_rate) > 1.0
+                                       ? " (coerced from config)"
+                                       : "");
     }
 
     double _rx_rate_hz() const {
@@ -447,8 +432,8 @@ public:
 
         // Always use the same rate as timeline configure (actual UHD rate).
         const double rate = _rx_rate_hz();
-        const int64_t boundary_ns = UeAirFrameTimeline::boundary_time_ns(
-            raw_first_ns, alignment_sample_adjust, rate);
+        const int64_t boundary_ns =
+            UeAirFrameTimeline::boundary_time_ns(raw_first_ns, alignment_sample_adjust, rate);
         // Store the committed boundary as usrp_time_ns so downstream control
         // gates and eRTM share the same frame-start reference.
         if (boundary_ns >= 0) {
@@ -457,32 +442,25 @@ public:
         // Derive absolute seq from (SIB seq, SIB boundary) + time delta — never
         // from an async free-run counter reset by the bit-processing thread.
         frame.identity = _ue_air_timeline.stamp_rx_boundary(boundary_ns);
-        _ue_air_frame_mid_time_ns.store(
-            frame.identity.ue_frame_mid_time_ns, std::memory_order_relaxed);
-        _ue_air_frame_start_time_ns.store(
-            frame.identity.ue_frame_start_time_ns, std::memory_order_relaxed);
+        _ue_air_frame_mid_time_ns.store(frame.identity.ue_frame_mid_time_ns, std::memory_order_relaxed);
+        _ue_air_frame_start_time_ns.store(frame.identity.ue_frame_start_time_ns, std::memory_order_relaxed);
         if (frame.identity.valid) {
             // Single-writer snapshot for diagnostics (RX thread only).
             _air_identity_rx_snapshot = frame.identity;
-            _next_bistatic_frame_start_symbol.store(
-                frame.identity.frame_start_symbol, std::memory_order_relaxed);
-            const uint64_t n =
-                _air_identity_stamp_count.fetch_add(1, std::memory_order_relaxed) + 1;
+            _next_bistatic_frame_start_symbol.store(frame.identity.frame_start_symbol,
+                                                    std::memory_order_relaxed);
+            const uint64_t n = _air_identity_stamp_count.fetch_add(1, std::memory_order_relaxed) + 1;
             // Heartbeat: first 8 stamps, then every 512 frames.
             if (n <= 8 || (n % 512) == 0) {
                 LOG_RT_INFO_M(AirFrame)
                     << "[AirFrame] RX stamp"
-                    << ": n=" << n
-                    << ", epoch=0x" << std::hex << frame.identity.timeline_epoch
-                    << std::dec
+                    << ": n=" << n << ", epoch=0x" << std::hex << frame.identity.timeline_epoch << std::dec
                     << ", seq=" << frame.identity.frame_seq
                     << ", boundary_ns=" << frame.identity.ue_frame_start_time_ns
-                    << ", mid_ns=" << frame.identity.ue_frame_mid_time_ns
-                    << ", raw_first_ns=" << raw_first_ns
+                    << ", mid_ns=" << frame.identity.ue_frame_mid_time_ns << ", raw_first_ns=" << raw_first_ns
                     << ", align_adj=" << alignment_sample_adjust
                     << ", locks=" << _air_identity_lock_count.load(std::memory_order_relaxed)
-                    << ", sfo_resets="
-                    << _air_timeline_reset_count.load(std::memory_order_relaxed);
+                    << ", sfo_resets=" << _air_timeline_reset_count.load(std::memory_order_relaxed);
             }
         }
         if (_uplink_tx) {
@@ -497,70 +475,53 @@ public:
     void _drain_sib_events_on_rx() {
         AirFrameSibEvent ev;
         while (_sib_event_queue.try_pop(ev)) {
-            const uint64_t live_gen =
-                _sync_generation.load(std::memory_order_acquire);
+            const uint64_t live_gen = _sync_generation.load(std::memory_order_acquire);
             if (ev.sync_generation != live_gen) {
-                const uint64_t n =
-                    _air_sib_stale_drop_count.fetch_add(1, std::memory_order_relaxed) + 1;
+                const uint64_t n = _air_sib_stale_drop_count.fetch_add(1, std::memory_order_relaxed) + 1;
                 if (n <= 16 || (n % 64) == 0) {
                     LOG_RT_WARN_M(AirFrame)
                         << "[AirFrame] drop stale SIB event"
-                        << ": event_gen=" << ev.sync_generation
-                        << ", live_gen=" << live_gen
-                        << ", epoch=0x" << std::hex << ev.timeline_epoch << std::dec
-                        << ", seq=" << ev.frame_seq
+                        << ": event_gen=" << ev.sync_generation << ", live_gen=" << live_gen << ", epoch=0x"
+                        << std::hex << ev.timeline_epoch << std::dec << ", seq=" << ev.frame_seq
                         << ", drop_count=" << n;
                 }
                 continue; // stale across hard resync
             }
             const bool apply_epoch_changed = _ue_air_timeline.apply_identity_sib_anchor(
-                ev.timeline_epoch,
-                ev.frame_seq,
-                ev.ue_boundary_time_ns,
-                ev.ue_mid_time_ns);
+                ev.timeline_epoch, ev.frame_seq, ev.ue_boundary_time_ns, ev.ue_mid_time_ns);
             // Sticky bit-thread flag survives lost/stale first SIB events: after
             // last_seen advances, later SIBs have epoch_changed=0, but SFO must
             // still run once on the first successful post-reboot anchor install.
-            const bool sticky_epoch_sfo =
-                _ota_epoch_sfo_needed.load(std::memory_order_acquire);
-            const bool need_sfo_reset =
-                apply_epoch_changed || ev.epoch_changed || sticky_epoch_sfo;
-            const uint64_t locks =
-                _air_identity_lock_count.fetch_add(1, std::memory_order_relaxed) + 1;
+            const bool sticky_epoch_sfo = _ota_epoch_sfo_needed.load(std::memory_order_acquire);
+            const bool need_sfo_reset = apply_epoch_changed || ev.epoch_changed || sticky_epoch_sfo;
+            const uint64_t locks = _air_identity_lock_count.fetch_add(1, std::memory_order_relaxed) + 1;
             // Heartbeat on anchor install (first 16 + every 256).
             if (locks <= 16 || (locks % 256) == 0 || need_sfo_reset) {
                 LOG_RT_INFO_M(AirFrame)
                     << "[AirFrame] SIB anchor installed on RX"
-                    << ": locks=" << locks
-                    << ", epoch=0x" << std::hex << ev.timeline_epoch << std::dec
-                    << ", seq=" << ev.frame_seq
-                    << ", boundary_ns=" << ev.ue_boundary_time_ns
-                    << ", mid_ns=" << ev.ue_mid_time_ns
-                    << ", gen=" << ev.sync_generation
+                    << ": locks=" << locks << ", epoch=0x" << std::hex << ev.timeline_epoch << std::dec
+                    << ", seq=" << ev.frame_seq << ", boundary_ns=" << ev.ue_boundary_time_ns
+                    << ", mid_ns=" << ev.ue_mid_time_ns << ", gen=" << ev.sync_generation
                     << ", apply_epoch_changed=" << apply_epoch_changed
-                    << ", event_epoch_changed=" << ev.epoch_changed
-                    << ", sticky_sfo=" << sticky_epoch_sfo;
+                    << ", event_epoch_changed=" << ev.epoch_changed << ", sticky_sfo=" << sticky_epoch_sfo;
             }
             // Only RX (after successful anchor install) requests SFO/sync reset.
             // Tag with *live* generation so process applies under the current
             // sync epoch even if the SIB event was published slightly earlier.
             if (need_sfo_reset) {
                 _ota_epoch_sfo_needed.store(false, std::memory_order_release);
-                _pending_sfo_reset_generation.store(
-                    live_gen, std::memory_order_release);
+                _pending_sfo_reset_generation.store(live_gen, std::memory_order_release);
                 // Belt-and-suspenders: if bit-thread clear was lost or this is a
                 // sticky install after a missed event, re-request eRTM wipe.
                 if (apply_epoch_changed || ev.epoch_changed) {
                     _request_ertm_report_clear("ota_epoch_change_rx_anchor");
                 }
-                LOG_G_WARN_M(AirFrame) << "[AirFrame] BS timeline epoch change on RX"
-                             << ": epoch=" << ev.timeline_epoch
-                             << ", seq=" << ev.frame_seq
-                             << ", live_gen=" << live_gen
-                             << ", event_gen=" << ev.sync_generation
-                             << ", apply_epoch_changed=" << apply_epoch_changed
-                             << ", event_epoch_changed=" << ev.epoch_changed
-                             << ", sticky_sfo=" << sticky_epoch_sfo;
+                LOG_G_WARN_M(AirFrame)
+                    << "[AirFrame] BS timeline epoch change on RX"
+                    << ": epoch=" << ev.timeline_epoch << ", seq=" << ev.frame_seq
+                    << ", live_gen=" << live_gen << ", event_gen=" << ev.sync_generation
+                    << ", apply_epoch_changed=" << apply_epoch_changed
+                    << ", event_epoch_changed=" << ev.epoch_changed << ", sticky_sfo=" << sticky_epoch_sfo;
             }
         }
     }
@@ -575,20 +536,14 @@ public:
             const double tx_rate = dev_->get_tx_rate(cfg_.uplink.tx_channel);
             const double rx_rate = _rx_rate_hz();
             if (std::abs(tx_rate - rx_rate) > 1.0) {
-                throw std::runtime_error(
-                    "UE timed RX/UL-TX requires identical actual sample rates "
-                    "for exact identity mapping: rx_rate=" +
-                    std::to_string(rx_rate) + ", tx_rate=" +
-                    std::to_string(tx_rate) + ", samples_per_period=" +
-                    std::to_string(cfg_.samples_per_frame()));
+                throw std::runtime_error("UE timed RX/UL-TX requires identical actual sample rates "
+                                         "for exact identity mapping: rx_rate=" +
+                                         std::to_string(rx_rate) + ", tx_rate=" + std::to_string(tx_rate) +
+                                         ", samples_per_period=" + std::to_string(cfg_.samples_per_frame()));
             }
-            _uplink_tx->set_timed_tx(
-                stream_start_time,
-                dev_->master_clock_rate(),
-                tx_rate);
-            LOG_G_INFO_M(Radio) << "[UE] timed RX/UL-TX stream start at "
-                         << stream_start_time.get_real_secs()
-                         << " s on the shared radio clock";
+            _uplink_tx->set_timed_tx(stream_start_time, dev_->master_clock_rate(), tx_rate);
+            LOG_G_INFO_M(Radio) << "[UE] timed RX/UL-TX stream start at " << stream_start_time.get_real_secs()
+                                << " s on the shared radio clock";
         }
 
         _control_handler.start();
@@ -606,7 +561,7 @@ public:
         _bit_processing_thread = std::thread(&UEEngine::bit_processing_proc, this);
 
         process_thread_ = std::thread(&UEEngine::process_proc, this);
-        
+
         // Start all senders
         channel_sender_.start();
         pdf_sender_.start();
@@ -626,25 +581,30 @@ public:
     void stop() {
         running_.store(false);
         _tx_async_exit_requested.store(true, std::memory_order_relaxed);
-        if (_tx_async_thread.joinable()) _tx_async_thread.join();
+        if (_tx_async_thread.joinable())
+            _tx_async_thread.join();
         if (_uplink_tx) {
             _uplink_tx->stop();
         }
-        if (rx_thread_.joinable()) rx_thread_.join();
-        if (process_thread_.joinable()) process_thread_.join();
+        if (rx_thread_.joinable())
+            rx_thread_.join();
+        if (process_thread_.joinable())
+            process_thread_.join();
         sensing_running_.store(false);
-        if (sensing_thread_.joinable()) sensing_thread_.join();
+        if (sensing_thread_.joinable())
+            sensing_thread_.join();
         if (_bistatic_sensing_channel) {
             _bistatic_sensing_channel->stop_bistatic();
         }
-        
+
         // Stop data processing thread
         _bit_processing_running.store(false);
-        if (_bit_processing_thread.joinable()) _bit_processing_thread.join();
+        if (_bit_processing_thread.joinable())
+            _bit_processing_thread.join();
         if (_measurement_enabled) {
             _switch_measurement_epoch(0);
         }
-        
+
         // Stop all senders
         channel_sender_.stop();
         pdf_sender_.stop();
@@ -664,8 +624,10 @@ private:
 
     static inline int16_t sat16_llr(float v) {
         long q = std::lroundf(v);
-        if (q > 32767) q = 32767;
-        else if (q < -32767) q = -32767;
+        if (q > 32767)
+            q = 32767;
+        else if (q < -32767)
+            q = -32767;
         return static_cast<int16_t>(q);
     }
 
@@ -689,9 +651,9 @@ private:
     std::vector<uint8_t> _cfo_symbol_skip_mask;
     std::vector<int> _payload_subcarrier_indices_flat;
     std::vector<size_t> _payload_symbol_rows_flat;
-    radio::IDevicePtr dev_;        // RX (+ uplink TX) radio device, any backend
+    radio::IDevicePtr dev_; // RX (+ uplink TX) radio device, any backend
     radio::IRxStreamPtr rx_stream_;
-    std::unique_ptr<UplinkTxEngine> _uplink_tx;  // non-null when duplex uplink enabled
+    std::unique_ptr<UplinkTxEngine> _uplink_tx; // non-null when duplex uplink enabled
     std::thread _tx_async_thread;
     std::atomic<bool> _tx_async_exit_requested{false};
     std::atomic<bool> _stream_restart_requested{false};
@@ -716,17 +678,14 @@ private:
     std::atomic<bool> _uplink_tx_gain_muted{false};
 
     // Current radio time: real USRP clock, or the simulator's shared sample clock.
-    radio::TimeSpec radio_time_now() const {
-        return dev_->time_now();
-    }
+    radio::TimeSpec radio_time_now() const { return dev_->time_now(); }
 
     radio::TimeSpec _next_timed_stream_start() {
         if (!dev_->supports(radio::Capability::TimedTx)) {
             return radio::TimeSpec(0.0);
         }
         constexpr double kStartLeadTimeSec = 1.0;
-        double scheduled_start_s =
-            std::ceil(dev_->time_now().get_real_secs() + kStartLeadTimeSec);
+        double scheduled_start_s = std::ceil(dev_->time_now().get_real_secs() + kStartLeadTimeSec);
         // Serialize restart start times. The start is quantized to whole
         // seconds, so several restarts landing in the same lead window (e.g.
         // back-to-back underflows) would otherwise all pick the same timestamp;
@@ -734,8 +693,7 @@ private:
         // the USRP rejects it with a TIME_ERROR, which triggers yet another
         // restart -- a self-sustaining storm. Force each start strictly after
         // the previous one so restarts serialize cleanly instead.
-        if (_last_scheduled_stream_start_s > 0.0 &&
-            scheduled_start_s <= _last_scheduled_stream_start_s) {
+        if (_last_scheduled_stream_start_s > 0.0 && scheduled_start_s <= _last_scheduled_stream_start_s) {
             scheduled_start_s = _last_scheduled_stream_start_s + kStartLeadTimeSec;
         }
         _last_scheduled_stream_start_s = scheduled_start_s;
@@ -745,35 +703,30 @@ private:
     void _request_stream_restart(const char* reason) {
         if (!dev_->supports(radio::Capability::StreamRestart) || !_uplink_tx) {
             if (LOG_MOD_ON(Recovery)) {
-                LOG_G_WARN_M(Recovery) << "[UE recovery] restart_request_ignored reason=" << reason
-                             << ", stream_restart_supported="
-                             << dev_->supports(radio::Capability::StreamRestart)
-                             << ", has_uplink_tx=" << static_cast<bool>(_uplink_tx);
+                LOG_G_WARN_M(Recovery)
+                    << "[UE recovery] restart_request_ignored reason=" << reason
+                    << ", stream_restart_supported=" << dev_->supports(radio::Capability::StreamRestart)
+                    << ", has_uplink_tx=" << static_cast<bool>(_uplink_tx);
             }
             return;
         }
-        const uint64_t restart_count =
-            _stream_restart_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t restart_count = _stream_restart_count.fetch_add(1, std::memory_order_relaxed) + 1;
         _stream_restart_pending_epoch.store(restart_count, std::memory_order_release);
         _stream_restart_requested.store(true, std::memory_order_release);
         LOG_G_WARN_M(Recovery) << "[UE] requested shared RX/UL-TX stream restart: " << reason;
         if (LOG_MOD_ON(Recovery)) {
-            LOG_G_WARN_M(Recovery) << "[UE recovery] restart_requested reason=" << reason
-                         << ", restart_epoch=" << restart_count
-                         << ", state=" << static_cast<int>(state_.load(std::memory_order_relaxed))
-                         << ", sync_generation=" << _sync_generation.load(std::memory_order_relaxed)
-                         << ", pending_alignment_id="
-                         << _pending_alignment_id.load(std::memory_order_relaxed)
-                         << ", discard_samples=" << discard_samples_.load(std::memory_order_relaxed)
-                         << ", sync_offset=" << sync_offset_.load(std::memory_order_relaxed)
-                         << ", ul_tx_rx_shift="
-                         << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
-                         << ", ul_tx_errors="
-                         << (_uplink_tx ? _uplink_tx->tx_error_count().load(std::memory_order_relaxed) : 0)
-                         << ", tx_async_errors="
-                         << _tx_async_error_count.load(std::memory_order_relaxed)
-                         << ", rx_overflows="
-                         << _rx_overflow_count.load(std::memory_order_relaxed);
+            LOG_G_WARN_M(Recovery)
+                << "[UE recovery] restart_requested reason=" << reason << ", restart_epoch=" << restart_count
+                << ", state=" << static_cast<int>(state_.load(std::memory_order_relaxed))
+                << ", sync_generation=" << _sync_generation.load(std::memory_order_relaxed)
+                << ", pending_alignment_id=" << _pending_alignment_id.load(std::memory_order_relaxed)
+                << ", discard_samples=" << discard_samples_.load(std::memory_order_relaxed)
+                << ", sync_offset=" << sync_offset_.load(std::memory_order_relaxed)
+                << ", ul_tx_rx_shift=" << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
+                << ", ul_tx_errors="
+                << (_uplink_tx ? _uplink_tx->tx_error_count().load(std::memory_order_relaxed) : 0)
+                << ", tx_async_errors=" << _tx_async_error_count.load(std::memory_order_relaxed)
+                << ", rx_overflows=" << _rx_overflow_count.load(std::memory_order_relaxed);
         }
     }
 
@@ -781,8 +734,7 @@ private:
         // RX-thread safe portion only. process-owned tracking (latch, SFO,
         // OCXO age) is reset via _process_tracking_reset_req on the process
         // thread — writing those fields here is a data race.
-        const uint64_t next_generation =
-            _sync_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+        const uint64_t next_generation = _sync_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
         _recovery_queue_clear_requested.store(true, std::memory_order_release);
         sync_offset_.store(0, std::memory_order_relaxed);
         discard_samples_.store(0, std::memory_order_relaxed);
@@ -797,15 +749,13 @@ private:
         _clear_air_frame_identity("stream_restart");
         state_ = RxState::SYNC_SEARCH;
         if (LOG_MOD_ON(Recovery)) {
-            LOG_G_WARN_M(Recovery) << "[UE recovery] reset_receive_state generation="
-                         << next_generation
-                         << ", restart_epoch=" << restart_epoch
-                         << ", ertm_measurement_available="
-                         << _ertm_state.snapshot().available
-                         << ", ul_tx_rx_shift="
-                         << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
-                         << ", waveform_enabled="
-                         << (_uplink_tx ? _uplink_tx->waveform_enabled() : false);
+            LOG_G_WARN_M(Recovery) << "[UE recovery] reset_receive_state generation=" << next_generation
+                                   << ", restart_epoch=" << restart_epoch
+                                   << ", ertm_measurement_available=" << _ertm_state.snapshot().available
+                                   << ", ul_tx_rx_shift="
+                                   << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
+                                   << ", waveform_enabled="
+                                   << (_uplink_tx ? _uplink_tx->waveform_enabled() : false);
         }
     }
 
@@ -863,13 +813,11 @@ private:
                     // burst-worth of errors triggers one recovery instead of a
                     // self-sustaining storm. Underflow/overflow paths are
                     // unaffected.
-                    constexpr int64_t kAsyncRestartCooldownNs = 200'000'000;  // 200 ms
+                    constexpr int64_t kAsyncRestartCooldownNs = 200'000'000; // 200 ms
                     const int64_t now_ns = host_now_ns();
-                    const int64_t last = _last_async_restart_request_ns.load(
-                        std::memory_order_relaxed);
+                    const int64_t last = _last_async_restart_request_ns.load(std::memory_order_relaxed);
                     if (last < 0 || now_ns - last >= kAsyncRestartCooldownNs) {
-                        _last_async_restart_request_ns.store(
-                            now_ns, std::memory_order_relaxed);
+                        _last_async_restart_request_ns.store(now_ns, std::memory_order_relaxed);
                         _request_stream_restart("UL-TX async timing/sequence error");
                     }
                 }
@@ -881,13 +829,9 @@ private:
         }
     }
 
-    bool _handle_rx_metadata_error(
-        const radio::RxMetadata& md,
-        const char* context,
-        bool* restart_current_read = nullptr)
-    {
-        if (md.error_code == radio::RxError::None ||
-            md.error_code == radio::RxError::Timeout) {
+    bool _handle_rx_metadata_error(const radio::RxMetadata& md, const char* context,
+                                   bool* restart_current_read = nullptr) {
+        if (md.error_code == radio::RxError::None || md.error_code == radio::RxError::Timeout) {
             return false;
         }
 
@@ -896,8 +840,7 @@ private:
         }
 
         LOG_RT_WARN_M(Sync) << "[UE RX] " << context << " metadata error "
-                      << rx_error_code_to_string(md.error_code) << ": "
-                      << md.strerror();
+                            << rx_error_code_to_string(md.error_code) << ": " << md.strerror();
 
         switch (md.error_code) {
         case radio::RxError::Overflow:
@@ -921,7 +864,7 @@ private:
     std::vector<AlignedVector> _midframe_pilot_seqs;
     int _sensing_pilot_zc_root = 0;
     AlignedVector sensing_pilot_freq_;
-    AlignedVector tx_sync_symbol_; 
+    AlignedVector tx_sync_symbol_;
     AlignedVector _sync_scratch_buffer;
     AlignedVector _sync_cfo_compensated_buffer;
     std::atomic<int> sync_offset_{0};
@@ -933,8 +876,7 @@ private:
     std::atomic<int64_t> _rx_stream_start_time_ns{-1};
     std::atomic<uint64_t> _rx_stream_start_restart_epoch{0};
     std::atomic<uint32_t> _rx_boundary_log_remaining{0};
-    std::atomic<int64_t> _last_rx_boundary_offset_samples{
-        std::numeric_limits<int64_t>::min()};
+    std::atomic<int64_t> _last_rx_boundary_offset_samples{std::numeric_limits<int64_t>::min()};
     SPSCRingBuffer<RxFrame> frame_queue_;
 
     SPSCRingBuffer<SyncBatch> sync_queue_;
@@ -984,7 +926,7 @@ private:
     std::unique_ptr<SyncProcessor> _uplink_self_scan_processor;
     uint64_t _uplink_self_scan_frame_counter = 0;
     AlignedVector _uplink_self_scan_slice;
-    
+
     std::unique_ptr<FIRFilter> freq_offset_filter_;
     radio::TuneResult current_rx_tune_;
     radio::TuneResult current_ul_tx_tune_;
@@ -1019,7 +961,7 @@ private:
     // out of the demod path once every N frames (senders pace at 50 ms anyway).
     static constexpr uint32_t kDebugPublishStride = 8;
     uint32_t _constellation_frame_counter = 0;
-    
+
     // Sensing related variables
     // Parallel demod workers can complete a burst while sensing publishes a batch.
     // Pool sizing below includes this bounded queue's actual capacity.
@@ -1036,11 +978,11 @@ private:
     bool _ertm_remeasure_deferred_after_sensing_drop = false;
 
     double _freq_offset_sum = 0.0f; // Average frequency offset
-    size_t _freq_offset_count = 0; // Sensing symbol count
+    size_t _freq_offset_count = 0;  // Sensing symbol count
     double _avg_freq_offset = 0.0;
     std::vector<int> _actual_subcarrier_indices;
     SFOEstimator sfo_estimator{1000};
-    bool _sync_in_progress = false; // Flag to indicate if sync is in progress in process_proc
+    bool _sync_in_progress = false;             // Flag to indicate if sync is in progress in process_proc
     uint32_t _sync_in_progress_hold_frames = 0; // Frames spent waiting for Alignment feedback
     // Alignment id process_proc is waiting on while _sync_in_progress is set.
     // process-thread only; RX stream-restart requests clear via
@@ -1049,8 +991,8 @@ private:
     int _last_delay_index_err = 0; // Last adjusted index
     uint32_t _delay_adjustment_count = 0;
     std::atomic<float> _user_delay_offset = 0.0f;
-    std::atomic<int32_t> _ue_timing_advance{0};  // Timing Advance (samples)
-    std::atomic<int64_t> _last_tadv_ns{0};       // rate-limit guard for TADV
+    std::atomic<int32_t> _ue_timing_advance{0}; // Timing Advance (samples)
+    std::atomic<int64_t> _last_tadv_ns{0};      // rate-limit guard for TADV
     // Target mirrored into UL-TX as soon as Alignment is scheduled.
     std::atomic<int32_t> _uplink_tx_rx_alignment_shift{0};
     // Alignment actually committed to received DL frame coordinates.
@@ -1100,36 +1042,31 @@ private:
         } else if (delta < -half_frame) {
             delta += frame_samples;
         }
-        return static_cast<int32_t>(std::clamp<int64_t>(
-            delta,
-            static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-            static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
+        return static_cast<int32_t>(
+            std::clamp<int64_t>(delta, static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
+                                static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
     }
 
     // Keep the UL-TX frame anchor tied to the currently aligned UE RX/downlink
     // frame anchor modulo one frame. RX may need to consume almost a whole frame
     // during reacquire; UL-TX only needs the equivalent window-phase residual.
-    void _apply_uplink_tx_rx_alignment_delta(
-        int32_t rx_alignment_delta_samples,
-        uint64_t alignment_id,
-        uint64_t restart_epoch)
-    {
+    void _apply_uplink_tx_rx_alignment_delta(int32_t rx_alignment_delta_samples, uint64_t alignment_id,
+                                             uint64_t restart_epoch) {
         const int32_t ul_tx_rx_alignment_delta_samples =
             _canonical_uplink_tx_alignment_delta(rx_alignment_delta_samples);
         if (ul_tx_rx_alignment_delta_samples == 0) {
             if (_uplink_tx) {
                 _uplink_tx->store_rx_alignment_shift(
-                    _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed),
-                    alignment_id,
+                    _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed), alignment_id,
                     restart_epoch);
             }
             return;
         }
 
-        const int64_t tx_delta64 = std::clamp<int64_t>(
-            -static_cast<int64_t>(ul_tx_rx_alignment_delta_samples),
-            static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-            static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
+        const int64_t tx_delta64 =
+            std::clamp<int64_t>(-static_cast<int64_t>(ul_tx_rx_alignment_delta_samples),
+                                static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
+                                static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
         const int32_t tx_alignment_delta_samples = static_cast<int32_t>(tx_delta64);
         int32_t current = _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
         int32_t next = current;
@@ -1140,26 +1077,22 @@ private:
                 static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
             next = static_cast<int32_t>(next64);
         } while (!_uplink_tx_rx_alignment_shift.compare_exchange_weak(
-            current,
-            next,
-            std::memory_order_relaxed,
-            std::memory_order_relaxed));
+            current, next, std::memory_order_relaxed, std::memory_order_relaxed));
 
         if (_uplink_tx) {
             _uplink_tx->store_rx_alignment_shift(next, alignment_id, restart_epoch);
         }
         if (LOG_MOD_ON(Recovery)) {
             LOG_RT_WARN_M(UlTx) << "[UL-TX] RX alignment delta=" << rx_alignment_delta_samples
-                          << " samples, ul_tx_effective_rx_delta="
-                          << ul_tx_rx_alignment_delta_samples
-                          << " samples, alignment_id=" << alignment_id
-                          << ", restart_epoch=" << restart_epoch
-                          << " -> TX timing delta=" << tx_alignment_delta_samples
-                          << " samples, cumulative RX-alignment target=" << next;
+                                << " samples, ul_tx_effective_rx_delta=" << ul_tx_rx_alignment_delta_samples
+                                << " samples, alignment_id=" << alignment_id
+                                << ", restart_epoch=" << restart_epoch
+                                << " -> TX timing delta=" << tx_alignment_delta_samples
+                                << " samples, cumulative RX-alignment target=" << next;
         } else if (LOG_MOD_ON(UlTx)) {
             LOG_RT_WARN_HZ_M(UlTx, 2) << "[UL-TX] RX alignment delta=" << rx_alignment_delta_samples
-                              << " samples -> TX timing delta=" << tx_alignment_delta_samples
-                              << " samples, cumulative RX-alignment target=" << next;
+                                      << " samples -> TX timing delta=" << tx_alignment_delta_samples
+                                      << " samples, cumulative RX-alignment target=" << next;
         }
     }
 
@@ -1175,11 +1108,8 @@ private:
     // downlink RX (which only discards to its own boundary) stays fine.
     // Anchoring the TX shift to -grid_phase keeps the UE's own uplink ZC landing
     // at the uplink window inside its own RX frame across restarts.
-    void _reconstruct_uplink_tx_rx_alignment_absolute(
-        int64_t grid_phase_samples,
-        uint64_t alignment_id,
-        uint64_t restart_epoch)
-    {
+    void _reconstruct_uplink_tx_rx_alignment_absolute(int64_t grid_phase_samples, uint64_t alignment_id,
+                                                      uint64_t restart_epoch) {
         const int64_t frame_samples = static_cast<int64_t>(cfg_.samples_per_frame());
         int64_t phase = grid_phase_samples;
         if (frame_samples > 0) {
@@ -1187,35 +1117,27 @@ private:
         }
         // Fold to the nearest-zero representative so the physical TX shift stays
         // within +/- half a frame (the shorter insert/skip direction).
-        const int32_t canonical_phase =
-            _canonical_uplink_tx_alignment_delta(static_cast<int32_t>(phase));
+        const int32_t canonical_phase = _canonical_uplink_tx_alignment_delta(static_cast<int32_t>(phase));
         const int32_t shift = -canonical_phase;
         _uplink_tx_rx_alignment_shift.store(shift, std::memory_order_relaxed);
         if (_uplink_tx) {
             _uplink_tx->store_rx_alignment_shift(shift, alignment_id, restart_epoch);
         }
         if (LOG_MOD_ON(Recovery)) {
-            LOG_RT_WARN_M(UlTx) << "[UL-TX] absolute reacquire: grid_phase="
-                          << grid_phase_samples
-                          << " samples, canonical_phase=" << canonical_phase
-                          << " -> ul_tx_rx_shift=" << shift
-                          << ", alignment_id=" << alignment_id
-                          << ", restart_epoch=" << restart_epoch;
+            LOG_RT_WARN_M(UlTx) << "[UL-TX] absolute reacquire: grid_phase=" << grid_phase_samples
+                                << " samples, canonical_phase=" << canonical_phase
+                                << " -> ul_tx_rx_shift=" << shift << ", alignment_id=" << alignment_id
+                                << ", restart_epoch=" << restart_epoch;
         }
     }
 
     void _schedule_receive_alignment(int32_t alignment_samples) {
         const RxState state_before = state_.load(std::memory_order_relaxed);
-        const uint64_t alignment_id =
-            _alignment_schedule_count.fetch_add(1, std::memory_order_relaxed) + 1;
-        const uint64_t sync_generation =
-            _sync_generation.load(std::memory_order_relaxed);
-        const uint64_t restart_epoch =
-            _stream_restart_count.load(std::memory_order_relaxed);
-        const bool restart_pending =
-            _stream_restart_requested.load(std::memory_order_acquire);
-        const int32_t before_shift =
-            _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
+        const uint64_t alignment_id = _alignment_schedule_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t sync_generation = _sync_generation.load(std::memory_order_relaxed);
+        const uint64_t restart_epoch = _stream_restart_count.load(std::memory_order_relaxed);
+        const bool restart_pending = _stream_restart_requested.load(std::memory_order_acquire);
+        const int32_t before_shift = _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
         _pending_alignment_id.store(alignment_id, std::memory_order_relaxed);
         _pending_alignment_restart_epoch.store(restart_epoch, std::memory_order_relaxed);
         _pending_alignment_generation.store(sync_generation, std::memory_order_relaxed);
@@ -1229,22 +1151,18 @@ private:
         const bool fresh_acquisition = (state_before == RxState::SYNC_SEARCH);
         _pending_alignment_fresh.store(fresh_acquisition, std::memory_order_relaxed);
         if (!fresh_acquisition) {
-            _apply_uplink_tx_rx_alignment_delta(
-                alignment_samples, alignment_id, restart_epoch);
+            _apply_uplink_tx_rx_alignment_delta(alignment_samples, alignment_id, restart_epoch);
         }
         if (LOG_MOD_ON(Recovery)) {
             LOG_RT_WARN_M(Recovery) << "[UE recovery] schedule_receive_alignment alignment_id="
-                          << alignment_id
-                          << ", alignment="
-                          << alignment_samples
-                          << ", previous_ul_tx_rx_shift=" << before_shift
-                          << ", next_ul_tx_rx_shift="
-                          << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
-                          << ", state_before="
-                          << static_cast<int>(state_before)
-                          << ", sync_generation=" << sync_generation
-                          << ", restart_epoch=" << restart_epoch
-                          << ", restart_pending=" << restart_pending;
+                                    << alignment_id << ", alignment=" << alignment_samples
+                                    << ", previous_ul_tx_rx_shift=" << before_shift
+                                    << ", next_ul_tx_rx_shift="
+                                    << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
+                                    << ", state_before=" << static_cast<int>(state_before)
+                                    << ", sync_generation=" << sync_generation
+                                    << ", restart_epoch=" << restart_epoch
+                                    << ", restart_pending=" << restart_pending;
         }
         _restore_uplink_tx_gain_after_sync();
         state_ = RxState::ALIGNMENT;
@@ -1258,9 +1176,8 @@ private:
             _restore_uplink_tx_gain_after_sync();
         }
         if (_uplink_tx->set_waveform_enabled(enabled) && LOG_MOD_ON(UlTx)) {
-            LOG_RT_INFO_M(UlTx) << "[UL-TX] "
-                          << (enabled ? "enabled" : "muted")
-                          << " uplink waveform transmission";
+            LOG_RT_INFO_M(UlTx) << "[UL-TX] " << (enabled ? "enabled" : "muted")
+                                << " uplink waveform transmission";
         }
     }
 
@@ -1340,12 +1257,8 @@ private:
         double slope_db_per_symbol = std::numeric_limits<double>::quiet_NaN();
 
         bool valid() const {
-            return std::isfinite(rms) && rms >= 0.0 &&
-                   std::isfinite(db) &&
-                   std::isfinite(first_db) &&
-                   std::isfinite(last_db) &&
-                   std::isfinite(max_db) &&
-                   std::isfinite(slope_db_per_symbol);
+            return std::isfinite(rms) && rms >= 0.0 && std::isfinite(db) && std::isfinite(first_db) &&
+                   std::isfinite(last_db) && std::isfinite(max_db) && std::isfinite(slope_db_per_symbol);
         }
     };
 
@@ -1373,9 +1286,7 @@ private:
         double llr_total = 0.0;
         int frame_count = 0;
 
-        void reset() {
-            *this = CpuDemodProfile{};
-        }
+        void reset() { *this = CpuDemodProfile{}; }
     };
 
     struct CpuDemodWorkerContext {
@@ -1408,19 +1319,15 @@ private:
         DelayProcessor delay_processor;
 
         explicit CpuDemodWorkerContext(const Config& cfg)
-            : channel_estimator(cfg.ofdm.fft_size),
-              delay_processor(cfg.ofdm.fft_size)
-        {
+            : channel_estimator(cfg.ofdm.fft_size), delay_processor(cfg.ofdm.fft_size) {
             fft_input.resize(cfg.ofdm.fft_size);
             fft_output.resize(cfg.ofdm.fft_size);
             fft_plan = fftwf_plan_dft_1d(
-                cfg.ofdm.fft_size,
-                reinterpret_cast<fftwf_complex*>(fft_input.data()),
-                reinterpret_cast<fftwf_complex*>(fft_output.data()),
-                FFTW_FORWARD,
-                FFTW_MEASURE);
+                cfg.ofdm.fft_size, reinterpret_cast<fftwf_complex*>(fft_input.data()),
+                reinterpret_cast<fftwf_complex*>(fft_output.data()), FFTW_FORWARD, FFTW_MEASURE);
             const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
-            if (cfg.modulation.scheme != ModulationScheme::Qpsk) modulation_mask.resize(layout.payload_re_count);
+            if (cfg.modulation.scheme != ModulationScheme::Qpsk)
+                modulation_mask.resize(layout.payload_re_count);
             symbols.resize(layout.data_symbol_count);
             for (auto& s : symbols) {
                 s.resize(cfg.ofdm.fft_size);
@@ -1457,7 +1364,7 @@ private:
     struct CpuDemodResult {
         RxFrame frame;
         uint64_t generation = 0;
-        bool dropped = false;   // stale-generation fast-drop token
+        bool dropped = false;     // stale-generation fast-drop token
         bool debug_frame = false; // strided debug-publish frame
         int64_t frame_dequeue_time_ns = 0;
         bool cfo_sfo_estimate_valid = false;
@@ -1505,8 +1412,7 @@ private:
         size_t pending = 0; // control-thread-owned in-flight count (<= kPipelineDepth)
 
         explicit CpuDemodSlot(const Config& cfg)
-            : task_queue(kPipelineDepth),
-              result_queue(kPipelineDepth, [&cfg]() {
+            : task_queue(kPipelineDepth), result_queue(kPipelineDepth, [&cfg]() {
                   CpuDemodResult r;
                   r.h_est.resize(cfg.ofdm.fft_size);
                   r.delay_spectrum.resize(cfg.ofdm.fft_size);
@@ -1539,8 +1445,8 @@ private:
     };
 
     struct CpuLdpcTask {
-        AlignedFloatVector llr;                    // float path (pooled)
-        LDPCCodec::AlignedShortVector llr_i16;     // int16 path (pooled)
+        AlignedFloatVector llr;                // float path (pooled)
+        LDPCCodec::AlignedShortVector llr_i16; // int16 path (pooled)
         bool is_i16 = false;
         uint64_t generation = 0;
         int64_t rx_enqueue_time_ns = 0;
@@ -1558,8 +1464,7 @@ private:
         LDPCCodec::AlignedShortVector payload_llr_i16;
         LDPCCodec::AlignedByteVector decoded_payload;
 
-        explicit CpuLdpcWorkerContext(const LDPCCodec::LDPCConfig& ldpc_cfg)
-            : decoder(ldpc_cfg) {}
+        explicit CpuLdpcWorkerContext(const LDPCCodec::LDPCConfig& ldpc_cfg) : decoder(ldpc_cfg) {}
 
         CpuLdpcWorkerContext(const CpuLdpcWorkerContext&) = delete;
         CpuLdpcWorkerContext& operator=(const CpuLdpcWorkerContext&) = delete;
@@ -1574,8 +1479,7 @@ private:
         size_t pending = 0; // collector-thread-owned in-flight count
 
         CpuLdpcSlot()
-            : task_queue(kPipelineDepth),
-              result_queue(kPipelineDepth, []() {
+            : task_queue(kPipelineDepth), result_queue(kPipelineDepth, []() {
                   CpuLdpcResult r;
                   r.packets.reserve(16);
                   r.payload_bytes.reserve(16384);
@@ -1606,7 +1510,7 @@ private:
     // ARQ: downlink receive window for duplicate suppression + ordered delivery
     ArqRxWindow _dl_arq_rx;
     bool _arq_enabled{false};
-    UeAirFrameTimeline _ue_air_timeline; ///< Absolute seq + UE-USRP times (mutex)
+    UeAirFrameTimeline _ue_air_timeline;        ///< Absolute seq + UE-USRP times (mutex)
     AirFrameIdentity _air_identity_rx_snapshot; ///< RX-thread-only diagnostic snapshot
     SPSCRingBuffer<AirFrameSibEvent> _sib_event_queue{32};
     /// Non-zero = process should reset SFO/sync if still equal to live generation.
@@ -1618,7 +1522,7 @@ private:
     /// Stores canonical OTA epoch32 (same as AirFrameIdentity.timeline_epoch).
     std::atomic<uint32_t> _last_seen_ota_epoch{0};
     std::atomic<bool> _has_seen_ota_epoch{false};
-    double _ue_rx_sample_rate = 0.0; ///< Actual UHD RX rate (may differ from YAML)
+    double _ue_rx_sample_rate = 0.0;                      ///< Actual UHD RX rate (may differ from YAML)
     std::atomic<int64_t> _ue_air_frame_start_time_ns{-1}; ///< Last boundary (alignment geometry)
     std::atomic<int64_t> _ue_air_frame_mid_time_ns{-1};   ///< Last mid-frame (robust stamp)
     std::atomic<uint64_t> _air_identity_lock_count{0};
@@ -1639,11 +1543,8 @@ private:
     std::atomic<uint64_t> _arq_dl_ack_no_uplink_tx{0};
     std::atomic<uint64_t> _arq_dl_ack_inject_failed{0};
 
-    bool _compute_ertm_oversampled_delay_spectrum(
-        const AlignedVector& channel_freq,
-        double shift_samples,
-        AlignedVector& delay_spectrum)
-    {
+    bool _compute_ertm_oversampled_delay_spectrum(const AlignedVector& channel_freq, double shift_samples,
+                                                  AlignedVector& delay_spectrum) {
         const size_t n = cfg_.ofdm.fft_size;
         const size_t os_n = _ertm_oversampled_fft_size;
         if (n == 0 || os_n == 0 || channel_freq.size() != n || !_ertm_os_ifft_plan) {
@@ -1661,16 +1562,14 @@ private:
                     return value;
                 }
                 const double phase = -kTwoPi * static_cast<double>(signed_k) * shift_samples * inv_n;
-                const std::complex<float> rot(
-                    static_cast<float>(std::cos(phase)),
-                    static_cast<float>(std::sin(phase)));
+                const std::complex<float> rot(static_cast<float>(std::cos(phase)),
+                                              static_cast<float>(std::sin(phase)));
                 return value * rot;
             };
             // Convert FFTW-native H_est into natural signed-frequency order
             // [-N/2, ..., N/2-1], then leave all oversampling bins after N as zero.
-            _ertm_os_ifft_in[i] = rotate(
-                channel_freq[i + half],
-                static_cast<int64_t>(i) - static_cast<int64_t>(half));
+            _ertm_os_ifft_in[i] =
+                rotate(channel_freq[i + half], static_cast<int64_t>(i) - static_cast<int64_t>(half));
             _ertm_os_ifft_in[i + half] = rotate(channel_freq[i], static_cast<int64_t>(i));
         }
 
@@ -1721,19 +1620,14 @@ private:
         return std::max(-0.5, std::min(0.5, delta));
     }
 
-    bool _estimate_ertm_delay_shift(
-        const AlignedVector& bs_uplink_delay,
-        const AlignedVector& ue_downlink_delay,
-        const std::string& timing_metric,
-        int64_t& signed_shift_bins,
-        double& metric_out,
-        std::vector<float>* correlation_out = nullptr,
-        size_t* peak_index_out = nullptr,
-        double* fractional_delta_bins_out = nullptr
-    ) {
+    bool _estimate_ertm_delay_shift(const AlignedVector& bs_uplink_delay,
+                                    const AlignedVector& ue_downlink_delay, const std::string& timing_metric,
+                                    int64_t& signed_shift_bins, double& metric_out,
+                                    std::vector<float>* correlation_out = nullptr,
+                                    size_t* peak_index_out = nullptr,
+                                    double* fractional_delta_bins_out = nullptr) {
         const size_t n = bs_uplink_delay.size();
-        if (n == 0 || ue_downlink_delay.size() != n ||
-            n != _ertm_oversampled_fft_size ||
+        if (n == 0 || ue_downlink_delay.size() != n || n != _ertm_oversampled_fft_size ||
             !_ertm_corr_fft_a_plan || !_ertm_corr_fft_b_plan || !_ertm_corr_ifft_plan) {
             return false;
         }
@@ -1744,8 +1638,7 @@ private:
                 std::fill(correlation_out->begin(), correlation_out->end(), 0.0f);
             }
         }
-        const bool maximum_likelihood =
-            timing_metric == kErtmTimingMetricMaximumLikelihood;
+        const bool maximum_likelihood = timing_metric == kErtmTimingMetricMaximumLikelihood;
 
         double bs_energy = 0.0;
         double ue_energy = 0.0;
@@ -1781,9 +1674,8 @@ private:
 
         auto metric_at = [&](size_t shift) {
             const auto corr = _ertm_corr_out[shift];
-            const double raw_metric = maximum_likelihood
-                ? static_cast<double>(std::abs(corr))
-                : static_cast<double>(corr.real());
+            const double raw_metric =
+                maximum_likelihood ? static_cast<double>(std::abs(corr)) : static_cast<double>(corr.real());
             return raw_metric / (static_cast<double>(n) * denom);
         };
 
@@ -1805,9 +1697,8 @@ private:
             const double y_left = metric_at((best_shift + n - 1) % n);
             const double y_center = metric_at(best_shift);
             const double y_right = metric_at((best_shift + 1) % n);
-            fractional_delta_bins = maximum_likelihood
-                ? _ertm_parabolic_delta(y_left, y_center, y_right)
-                : _ertm_centroid3_delta(y_left, y_center, y_right);
+            fractional_delta_bins = maximum_likelihood ? _ertm_parabolic_delta(y_left, y_center, y_right)
+                                                       : _ertm_centroid3_delta(y_left, y_center, y_right);
         }
         if (fractional_delta_bins_out) {
             *fractional_delta_bins_out = fractional_delta_bins;
@@ -1816,8 +1707,8 @@ private:
             *peak_index_out = best_shift;
         }
         signed_shift_bins = (best_shift < (n + 1) / 2)
-            ? static_cast<int64_t>(best_shift)
-            : static_cast<int64_t>(best_shift) - static_cast<int64_t>(n);
+                                ? static_cast<int64_t>(best_shift)
+                                : static_cast<int64_t>(best_shift) - static_cast<int64_t>(n);
         metric_out = best_metric;
         return true;
     }
@@ -1854,9 +1745,7 @@ private:
         if (full_bins == 0) {
             return 0;
         }
-        size_t window = std::max(
-            cfg_.ofdm.fft_size,
-            2 * cfg_.ofdm.cp_length * _ertm_delay_oversample_factor);
+        size_t window = std::max(cfg_.ofdm.fft_size, 2 * cfg_.ofdm.cp_length * _ertm_delay_oversample_factor);
         window = std::min(window, full_bins);
         if ((window & 1u) != 0u && window > 1) {
             --window;
@@ -1864,11 +1753,8 @@ private:
         return std::max<size_t>(window, 1);
     }
 
-    static void _copy_center_delay_window(
-        const AlignedVector& input,
-        size_t window_bins,
-        AlignedVector& output)
-    {
+    static void _copy_center_delay_window(const AlignedVector& input, size_t window_bins,
+                                          AlignedVector& output) {
         const size_t n = input.size();
         if (window_bins == 0 || window_bins >= n) {
             output = input;
@@ -1881,11 +1767,8 @@ private:
         std::copy(input.end() - negative_bins, input.end(), output.begin() + positive_bins);
     }
 
-    static void _copy_center_delay_window(
-        const std::vector<float>& input,
-        size_t window_bins,
-        std::vector<float>& output)
-    {
+    static void _copy_center_delay_window(const std::vector<float>& input, size_t window_bins,
+                                          std::vector<float>& output) {
         const size_t n = input.size();
         if (window_bins == 0 || window_bins >= n) {
             output = input;
@@ -1898,23 +1781,15 @@ private:
         std::copy(input.end() - negative_bins, input.end(), output.begin() + positive_bins);
     }
 
-    void _publish_ertm_debug_frame(
-        const ErtmTimingPayloadView& bs_payload,
-        const AlignedVector& bs_uplink_delay,
-        const AlignedVector& ue_downlink_delay,
-        const std::vector<float>& correlation,
-        const AlignedVector& corrected_uplink_delay,
-        const AlignedVector& corrected_downlink_delay,
-        size_t peak_index,
-        int64_t signed_shift_bins,
-        double metric,
-        int32_t tadv_samples,
-        double rf_delay_samples,
-        double tau_c_samples,
-        double to_bs_ue_samples,
-        double to_ue_samples,
-        double to_bs_samples)
-    {
+    void _publish_ertm_debug_frame(const ErtmTimingPayloadView& bs_payload,
+                                   const AlignedVector& bs_uplink_delay,
+                                   const AlignedVector& ue_downlink_delay,
+                                   const std::vector<float>& correlation,
+                                   const AlignedVector& corrected_uplink_delay,
+                                   const AlignedVector& corrected_downlink_delay, size_t peak_index,
+                                   int64_t signed_shift_bins, double metric, int32_t tadv_samples,
+                                   double rf_delay_samples, double tau_c_samples, double to_bs_ue_samples,
+                                   double to_ue_samples, double to_bs_samples) {
         if (!cfg_.uplink.ertm_debug_output_enabled || !ertm_debug_pub_) {
             return;
         }
@@ -1928,16 +1803,14 @@ private:
         ErtmDebugFrameData frame;
         _copy_center_delay_window(bs_uplink_delay, wire_bins, frame.uplink_delay);
         _copy_center_delay_window(ue_downlink_delay, wire_bins, frame.downlink_delay);
-        _copy_center_delay_window(
-            corrected_uplink_delay, wire_bins, frame.corrected_uplink_delay);
-        _copy_center_delay_window(
-            corrected_downlink_delay, wire_bins, frame.corrected_downlink_delay);
+        _copy_center_delay_window(corrected_uplink_delay, wire_bins, frame.corrected_uplink_delay);
+        _copy_center_delay_window(corrected_downlink_delay, wire_bins, frame.corrected_downlink_delay);
         _copy_center_delay_window(correlation, wire_bins, frame.correlation);
 
         frame.header.reserve(112);
         static constexpr uint8_t kMagic[8] = {'E', 'R', 'T', 'M', 'D', 'B', 'G', '1'};
         frame.header.insert(frame.header.end(), kMagic, kMagic + sizeof(kMagic));
-        _append_u32_le(frame.header, 3);  // format version
+        _append_u32_le(frame.header, 3); // format version
         _append_u32_le(frame.header, static_cast<uint32_t>(wire_bins));
         _append_u32_le(frame.header, static_cast<uint32_t>(cfg_.ofdm.fft_size));
         _append_u32_le(frame.header, static_cast<uint32_t>(_ertm_delay_oversample_factor));
@@ -1976,7 +1849,7 @@ private:
             const uint64_t dropped = drop_count.fetch_add(1, std::memory_order_relaxed) + 1;
             if (dropped <= 20 || (dropped % 100) == 0) {
                 LOG_G_WARN_M(Ertm) << "[eRTM] TO payload queue full; dropping report"
-                             << ": dropped=" << dropped;
+                                   << ": dropped=" << dropped;
             }
         }
         return true;
@@ -1988,32 +1861,28 @@ private:
             return true;
         } catch (const std::exception& e) {
             LOG_G_WARN_M(DemodLdpc) << "[UE] UDP output failed; dropping decoded packet"
-                                 << ": source=" << source
-                                 << ", payload_bytes=" << size
-                                 << ", error=" << e.what();
+                                    << ": source=" << source << ", payload_bytes=" << size
+                                    << ", error=" << e.what();
             return false;
         }
     }
 
     void _apply_uplink_arq_feedback(const ArqFeedback& ack, const char* source) {
         if (ack.direction != 1) {
-            const uint64_t dropped =
-                _arq_dl_feedback_invalid.fetch_add(1, std::memory_order_relaxed) + 1;
+            const uint64_t dropped = _arq_dl_feedback_invalid.fetch_add(1, std::memory_order_relaxed) + 1;
             if (dropped <= 20 || (dropped % 100) == 0) {
                 LOG_G_WARN_M(ArqUl) << "[UE ARQ UL] ACK direction mismatch; dropping feedback"
-                              << ": source=" << source
-                              << ", direction=" << static_cast<int>(ack.direction)
-                              << ", expected=1, dropped=" << dropped;
+                                    << ": source=" << source
+                                    << ", direction=" << static_cast<int>(ack.direction)
+                                    << ", expected=1, dropped=" << dropped;
             }
             return;
         }
         if (!_uplink_tx || !_uplink_tx->arq_enabled()) {
-            const uint64_t dropped =
-                _arq_dl_feedback_unhandled.fetch_add(1, std::memory_order_relaxed) + 1;
+            const uint64_t dropped = _arq_dl_feedback_unhandled.fetch_add(1, std::memory_order_relaxed) + 1;
             if (dropped <= 20 || (dropped % 100) == 0) {
                 LOG_G_WARN_M(ArqUl) << "[UE ARQ UL] no active uplink ARQ TX; dropping ACK feedback"
-                              << ": source=" << source
-                              << ", dropped=" << dropped;
+                                    << ": source=" << source << ", dropped=" << dropped;
             }
             return;
         }
@@ -2037,16 +1906,14 @@ private:
         const uint64_t gen = _ertm_state.request_clear();
         if (LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] clear requested"
-                         << ": reason=" << reason
-                         << ", clear_gen=" << gen
-                         << " (TO invalidated; consumer will filter queue and clear cache)";
+                               << ": reason=" << reason << ", clear_gen=" << gen
+                               << " (TO invalidated; consumer will filter queue and clear cache)";
         }
     }
 
     /** Consumer-only: wipe cache when a clear request is pending. */
     bool _apply_pending_ertm_clear() {
-        const ErtmAbsoluteFrameState::ClearResult clear =
-            _ertm_state.apply_pending_clear();
+        const ErtmAbsoluteFrameState::ClearResult clear = _ertm_state.apply_pending_clear();
         if (!clear.applied) {
             return false;
         }
@@ -2054,9 +1921,9 @@ private:
         _request_ocxo_to_reanchor();
         if (LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] consumer applied clear"
-                         << ": clear_gen=" << clear.generation
-                         << ", invalidated_cache=" << clear.invalidated_reports
-                         << " (queued reports filtered by generation)";
+                               << ": clear_gen=" << clear.generation
+                               << ", invalidated_cache=" << clear.invalidated_reports
+                               << " (queued reports filtered by generation)";
         }
         return true;
     }
@@ -2070,14 +1937,10 @@ private:
      */
     using ErtmToPublishSnapshot = ErtmAbsoluteFrameState::PublishSnapshot;
 
-    ErtmToPublishSnapshot _load_ertm_to_publish_snapshot() const {
-        return _ertm_state.snapshot();
-    }
+    ErtmToPublishSnapshot _load_ertm_to_publish_snapshot() const { return _ertm_state.snapshot(); }
 
     /** Any thread: ask process to reanchor OCXO Mode B TO state. */
-    void _request_ocxo_to_reanchor() {
-        _ocxo_to_reanchor_req.fetch_add(1, std::memory_order_acq_rel);
-    }
+    void _request_ocxo_to_reanchor() { _ocxo_to_reanchor_req.fetch_add(1, std::memory_order_acq_rel); }
 
     /** process-thread only: apply pending OCXO TO reanchor requests. */
     void _apply_pending_ocxo_to_reanchor(bool allow_state_changes) {
@@ -2101,8 +1964,7 @@ private:
      * OCXO age fields. It only bumps @_process_tracking_reset_req.
      */
     void _apply_pending_process_tracking_reset() {
-        const uint64_t req =
-            _process_tracking_reset_req.load(std::memory_order_acquire);
+        const uint64_t req = _process_tracking_reset_req.load(std::memory_order_acquire);
         if (req == _process_tracking_reset_applied) {
             return;
         }
@@ -2121,12 +1983,10 @@ private:
         if (_ocxo_discipliner) {
             _ocxo_discipliner->reanchor_to();
         }
-        _ocxo_to_reanchor_applied =
-            _ocxo_to_reanchor_req.load(std::memory_order_acquire);
+        _ocxo_to_reanchor_applied = _ocxo_to_reanchor_req.load(std::memory_order_acquire);
         _process_tracking_reset_applied = req;
         if (LOG_MOD_ON(Recovery)) {
-            LOG_G_WARN_M(Recovery)
-                << "[UE recovery] process tracking reset applied req=" << req;
+            LOG_G_WARN_M(Recovery) << "[UE recovery] process tracking reset applied req=" << req;
         }
     }
 
@@ -2137,17 +1997,13 @@ private:
      * samples on the first process frame whose usrp_time is at/after the
      * applied RX timestamp so SFO and eRTM still see the window jump.
      */
-    int32_t _effective_alignment_for_frame(
-        int32_t frame_alignment,
-        int64_t frame_usrp_time_ns,
-        bool* from_sidechannel_out = nullptr)
-    {
+    int32_t _effective_alignment_for_frame(int32_t frame_alignment, int64_t frame_usrp_time_ns,
+                                           bool* from_sidechannel_out = nullptr) {
         if (from_sidechannel_out) {
             *from_sidechannel_out = false;
         }
         int32_t effective = frame_alignment;
-        const uint64_t applied_id =
-            _alignment_applied_id.load(std::memory_order_acquire);
+        const uint64_t applied_id = _alignment_applied_id.load(std::memory_order_acquire);
         if (applied_id == 0 || applied_id == _alignment_applied_consumed_id) {
             return effective;
         }
@@ -2156,18 +2012,14 @@ private:
             _alignment_applied_consumed_id = applied_id;
             return effective;
         }
-        const int64_t applied_time_ns =
-            _alignment_applied_time_ns.load(std::memory_order_relaxed);
+        const int64_t applied_time_ns = _alignment_applied_time_ns.load(std::memory_order_relaxed);
         const bool time_ok =
-            (applied_time_ns < 0) ||
-            (frame_usrp_time_ns < 0) ||
-            (frame_usrp_time_ns >= applied_time_ns);
+            (applied_time_ns < 0) || (frame_usrp_time_ns < 0) || (frame_usrp_time_ns >= applied_time_ns);
         if (!time_ok) {
             // Still processing pre-alignment pipeline frames.
             return 0;
         }
-        effective =
-            _alignment_applied_samples.load(std::memory_order_relaxed);
+        effective = _alignment_applied_samples.load(std::memory_order_relaxed);
         _alignment_applied_consumed_id = applied_id;
         if (from_sidechannel_out) {
             *from_sidechannel_out = (effective != 0);
@@ -2182,40 +2034,31 @@ private:
         if (_sync_in_progress_expect_id == 0) {
             return false;
         }
-        const uint64_t applied_id =
-            _alignment_applied_id.load(std::memory_order_acquire);
+        const uint64_t applied_id = _alignment_applied_id.load(std::memory_order_acquire);
         return applied_id == _sync_in_progress_expect_id;
     }
 
     using ErtmCachedReport = ErtmAbsoluteFrameState::CachedReport;
 
-    bool _ingest_ertm_raw_payload(
-        std::vector<uint8_t>&& payload,
-        const AirFrameIdentity& dl_identity)
-    {
-        const ErtmAbsoluteFrameState::IngestResult result = _ertm_state.ingest(
-            std::move(payload),
-            dl_identity,
-            static_cast<uint32_t>(cfg_.ofdm.fft_size));
+    bool _ingest_ertm_raw_payload(std::vector<uint8_t>&& payload, const AirFrameIdentity& dl_identity) {
+        const ErtmAbsoluteFrameState::IngestResult result =
+            _ertm_state.ingest(std::move(payload), dl_identity, static_cast<uint32_t>(cfg_.ofdm.fft_size));
         switch (result.status) {
         case ErtmAbsoluteFrameState::IngestStatus::Accepted:
             return true;
         case ErtmAbsoluteFrameState::IngestStatus::LegacyPayload:
             if (!_ertm_legacy_payload_warned) {
                 _ertm_legacy_payload_warned = true;
-                LOG_G_WARN_M(Ertm)
-                    << "[eRTM] rejected legacy ERTM2/3/4 payload; "
-                       "raw BS PPS diagnostics required";
+                LOG_G_WARN_M(Ertm) << "[eRTM] rejected legacy ERTM2/3/4 payload; "
+                                      "raw BS PPS diagnostics required";
             }
             break;
         case ErtmAbsoluteFrameState::IngestStatus::InvalidPayload:
-            LOG_G_WARN_M(Ertm)
-                << "[eRTM] invalid TO payload; dropping report: " << result.error;
+            LOG_G_WARN_M(Ertm) << "[eRTM] invalid TO payload; dropping report: " << result.error;
             break;
         case ErtmAbsoluteFrameState::IngestStatus::MissingEpoch:
-            LOG_G_WARN_M(Ertm)
-                << "[eRTM] ERTM5 missing timeline epoch; dropping report"
-                << ": seq=" << result.payload_seq;
+            LOG_G_WARN_M(Ertm) << "[eRTM] ERTM5 missing timeline epoch; dropping report"
+                               << ": seq=" << result.payload_seq;
             break;
         case ErtmAbsoluteFrameState::IngestStatus::Empty:
         case ErtmAbsoluteFrameState::IngestStatus::CacheRejected:
@@ -2224,21 +2067,15 @@ private:
         return false;
     }
 
-    void _process_ertm_report(
-        const ErtmTimingPayloadView& bs_payload,
-        const UlTxTimingStateEntry& state_m,
-        const AlignedVector& local_channel_freq,
-        const AirFrameIdentity& dl_identity,
-        int32_t a_n_samples,
-        uint64_t sync_generation)
-    {
+    void _process_ertm_report(const ErtmTimingPayloadView& bs_payload, const UlTxTimingStateEntry& state_m,
+                              const AlignedVector& local_channel_freq, const AirFrameIdentity& dl_identity,
+                              int32_t a_n_samples, uint64_t sync_generation) {
         uint64_t compute_clear_gen = 0;
         if (!_ertm_state.begin_compute(compute_clear_gen)) {
             return;
         }
         if (local_channel_freq.size() != cfg_.ofdm.fft_size) {
-            LOG_RT_WARN_HZ_M(Ertm, 1)
-                << "[eRTM] current downlink frame has an invalid channel estimate size";
+            LOG_RT_WARN_HZ_M(Ertm, 1) << "[eRTM] current downlink frame has an invalid channel estimate size";
             return;
         }
         if (!dl_identity.valid || dl_identity.timeline_epoch == 0) {
@@ -2246,15 +2083,13 @@ private:
                 << "[eRTM] current DL air-frame identity is invalid; keeping previous TO";
             return;
         }
-        const uint32_t n_epoch =
-            AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
+        const uint32_t n_epoch = AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
         const uint64_t n_frame = dl_identity.frame_seq;
         if (bs_payload.timeline_epoch != n_epoch) {
             LOG_G_WARN_M(Ertm) << "[eRTM] epoch mismatch; keeping previous TO"
-                         << ": report_epoch=0x" << std::hex << bs_payload.timeline_epoch
-                         << ", dl_epoch=0x" << n_epoch << std::dec
-                         << ", M=" << bs_payload.ul_measure_frame_seq
-                         << ", N=" << n_frame;
+                               << ": report_epoch=0x" << std::hex << bs_payload.timeline_epoch
+                               << ", dl_epoch=0x" << n_epoch << std::dec
+                               << ", M=" << bs_payload.ul_measure_frame_seq << ", N=" << n_frame;
             return;
         }
         if (bs_payload.ul_measure_frame_seq > n_frame) {
@@ -2270,10 +2105,9 @@ private:
         const int32_t alignment_delta = a_n - a_m;
         const double ul_delay_shift = -static_cast<double>(alignment_delta);
 
-        if (!_compute_ertm_oversampled_delay_spectrum(
-                bs_payload.channel_freq, ul_delay_shift, _ertm_bs_uplink_delay) ||
-            !_compute_ertm_oversampled_delay_spectrum(
-                local_channel_freq, 0.0, _ertm_local_delay)) {
+        if (!_compute_ertm_oversampled_delay_spectrum(bs_payload.channel_freq, ul_delay_shift,
+                                                      _ertm_bs_uplink_delay) ||
+            !_compute_ertm_oversampled_delay_spectrum(local_channel_freq, 0.0, _ertm_local_delay)) {
             LOG_G_WARN_M(Ertm) << "[eRTM] failed to compute oversampled delay spectra; keeping previous TO";
             return;
         }
@@ -2283,17 +2117,12 @@ private:
         size_t peak_index = 0;
         double fractional_delta_bins = 0.0;
         const bool publish_debug = cfg_.uplink.ertm_debug_output_enabled;
-        if (!_estimate_ertm_delay_shift(
-                _ertm_bs_uplink_delay,
-                _ertm_local_delay,
-                cfg_.uplink.ertm_timing_metric,
-                signed_shift_bins,
-                metric,
-                publish_debug ? &_ertm_correlation_spectrum : nullptr,
-                &peak_index,
-                &fractional_delta_bins)) {
+        if (!_estimate_ertm_delay_shift(_ertm_bs_uplink_delay, _ertm_local_delay,
+                                        cfg_.uplink.ertm_timing_metric, signed_shift_bins, metric,
+                                        publish_debug ? &_ertm_correlation_spectrum : nullptr, &peak_index,
+                                        &fractional_delta_bins)) {
             LOG_G_WARN_M(Ertm) << "[eRTM] failed to evaluate timing metric; keeping previous TO"
-                         << ": metric=" << cfg_.uplink.ertm_timing_metric;
+                               << ": metric=" << cfg_.uplink.ertm_timing_metric;
             return;
         }
 
@@ -2301,110 +2130,72 @@ private:
         const double rf_delay_samples =
             cfg_.uplink.ertm_dl_rf_delay_samples + cfg_.uplink.ertm_ul_rf_delay_samples;
         const double tau_c_samples =
-            rf_delay_samples -
-            static_cast<double>(bs_payload.duti_samples) -
-            static_cast<double>(tadv_m);
-        const double shift_frac_os_bins =
-            static_cast<double>(signed_shift_bins) + fractional_delta_bins;
+            rf_delay_samples - static_cast<double>(bs_payload.duti_samples) - static_cast<double>(tadv_m);
+        const double shift_frac_os_bins = static_cast<double>(signed_shift_bins) + fractional_delta_bins;
         const double to_bs_ue_samples =
             shift_frac_os_bins / static_cast<double>(_ertm_delay_oversample_factor);
         const double to_ue_samples = 0.5 * (tau_c_samples - to_bs_ue_samples);
         const double to_bs_samples = 0.5 * (tau_c_samples + to_bs_ue_samples);
         const int64_t report_age_frames =
-            static_cast<int64_t>(n_frame) -
-            static_cast<int64_t>(bs_payload.ul_measure_frame_seq);
+            static_cast<int64_t>(n_frame) - static_cast<int64_t>(bs_payload.ul_measure_frame_seq);
         ErtmPpsPhaseObservation pps_phase;
         if (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase) {
             try {
                 const radio::TimeSpec ue_pps = dev_->time_last_pps();
-                const int64_t ue_pps_ns =
-                    ue_pps.get_full_secs() * 1'000'000'000LL +
-                    static_cast<int64_t>(
-                        std::llround(ue_pps.get_frac_secs() * 1.0e9));
-                pps_phase = compute_ertm_pps_phase(
-                    bs_payload,
-                    n_frame,
-                    dl_identity.ue_frame_start_time_ns,
-                    ue_pps_ns,
-                    cfg_.uplink.ertm_dl_rf_delay_samples,
-                    to_ue_samples);
+                const int64_t ue_pps_ns = ue_pps.get_full_secs() * 1'000'000'000LL +
+                                          static_cast<int64_t>(std::llround(ue_pps.get_frac_secs() * 1.0e9));
+                pps_phase =
+                    compute_ertm_pps_phase(bs_payload, n_frame, dl_identity.ue_frame_start_time_ns, ue_pps_ns,
+                                           cfg_.uplink.ertm_dl_rf_delay_samples, to_ue_samples);
             } catch (const std::exception& e) {
                 LOG_RT_WARN_HZ_M(Ertm, 1)
-                    << "[eRTM] failed to read UE PPS timestamp; PPS phase unavailable: "
-                    << e.what();
+                    << "[eRTM] failed to read UE PPS timestamp; PPS phase unavailable: " << e.what();
             }
         }
         if (std::isfinite(to_ue_samples)) {
-            const ErtmAbsoluteFrameState::PublishResult publish =
-                _ertm_state.publish(
-                    compute_clear_gen,
-                    to_ue_samples,
-                    bs_payload.timeline_epoch,
-                    bs_payload.ul_measure_frame_seq,
-                    dl_identity,
-                    a_n_samples,
-                    sync_generation,
-                    pps_phase.valid,
-                    pps_phase.phase_error_samples,
-                    pps_phase.r_bs_samples,
-                    pps_phase.r_ue_samples,
-                    pps_phase.bs_last_pps_ticks,
-                    pps_phase.bs_t0_to_pps_ticks,
-                    pps_phase.ue_last_pps_ns,
-                    pps_phase.bs_tick_rate,
-                    pps_phase.sample_rate);
+            const ErtmAbsoluteFrameState::PublishResult publish = _ertm_state.publish(
+                compute_clear_gen, to_ue_samples, bs_payload.timeline_epoch, bs_payload.ul_measure_frame_seq,
+                dl_identity, a_n_samples, sync_generation, pps_phase.valid, pps_phase.phase_error_samples,
+                pps_phase.r_bs_samples, pps_phase.r_ue_samples, pps_phase.bs_last_pps_ticks,
+                pps_phase.bs_t0_to_pps_ticks, pps_phase.ue_last_pps_ns, pps_phase.bs_tick_rate,
+                pps_phase.sample_rate);
             if (!publish.accepted) {
-                LOG_G_WARN_M(Ertm)
-                    << "[eRTM] discarding TO publish after clear request"
-                    << ": clear_req=" << publish.request_generation
-                    << ", clear_applied=" << publish.applied_generation
-                    << ", seq=" << bs_payload.seq;
+                LOG_G_WARN_M(Ertm) << "[eRTM] discarding TO publish after clear request"
+                                   << ": clear_req=" << publish.request_generation
+                                   << ", clear_applied=" << publish.applied_generation
+                                   << ", seq=" << bs_payload.seq;
                 return;
             }
             if (publish.had_previous) {
-                const double to_ue_diff =
-                    to_ue_samples - publish.previous_to_ue_samples;
+                const double to_ue_diff = to_ue_samples - publish.previous_to_ue_samples;
                 if (std::abs(to_ue_diff) > 0.1 && LOG_MOD_ON(Ertm)) {
-                    LOG_G_INFO_M(Ertm) << "[eRTM] TO_UE diff"
-                                 << " seq=" << bs_payload.seq
-                                 << ", previous_to_ue="
-                                 << publish.previous_to_ue_samples
-                                 << " samples, current_to_ue=" << to_ue_samples
-                                 << " samples, to_ue_diff=" << to_ue_diff
-                                 << " samples";
+                    LOG_G_INFO_M(Ertm)
+                        << "[eRTM] TO_UE diff"
+                        << " seq=" << bs_payload.seq << ", previous_to_ue=" << publish.previous_to_ue_samples
+                        << " samples, current_to_ue=" << to_ue_samples
+                        << " samples, to_ue_diff=" << to_ue_diff << " samples";
                 }
             }
         }
 
         if (LOG_MOD_ON(Ertm)) {
             std::ostringstream oss;
-            oss << std::fixed << std::setprecision(3)
-                << "[eRTM] TO(samples) seq=" << bs_payload.seq
+            oss << std::fixed << std::setprecision(3) << "[eRTM] TO(samples) seq=" << bs_payload.seq
                 << ", epoch=0x" << std::hex << bs_payload.timeline_epoch << std::dec
-                << ", M=" << bs_payload.ul_measure_frame_seq
-                << ", N=" << n_frame
-                << ", age_frames=" << report_age_frames
-                << ", oversample=" << _ertm_delay_oversample_factor
-                << ", timing_metric=" << cfg_.uplink.ertm_timing_metric
-                << ", peak_refinement="
-                << (cfg_.uplink.ertm_timing_metric == kErtmTimingMetricMaximumLikelihood
-                        ? "parabolic3" : "centroid3")
+                << ", M=" << bs_payload.ul_measure_frame_seq << ", N=" << n_frame
+                << ", age_frames=" << report_age_frames << ", oversample=" << _ertm_delay_oversample_factor
+                << ", timing_metric=" << cfg_.uplink.ertm_timing_metric << ", peak_refinement="
+                << (cfg_.uplink.ertm_timing_metric == kErtmTimingMetricMaximumLikelihood ? "parabolic3"
+                                                                                         : "centroid3")
                 << ", shift_os_bins=" << signed_shift_bins
                 << ", shift_fractional_delta_os_bins=" << fractional_delta_bins
-                << ", shift_frac_os_bins=" << shift_frac_os_bins
-                << ", shift_samples=" << to_bs_ue_samples
-                << ", peak_index=" << peak_index
-                << ", rf_delay_samples=" << rf_delay_samples
+                << ", shift_frac_os_bins=" << shift_frac_os_bins << ", shift_samples=" << to_bs_ue_samples
+                << ", peak_index=" << peak_index << ", rf_delay_samples=" << rf_delay_samples
                 << ", metric=" << std::setprecision(6) << metric << std::setprecision(3)
-                << ", DUTI_M=" << bs_payload.duti_samples
-                << ", TADV_M=" << tadv_m
-                << ", A_M=" << a_m
-                << ", A_N=" << a_n
-                << ", ul_delay_shift=" << ul_delay_shift
-                << ", tau_c_samples=" << tau_c_samples
-                << ", TO_BS_UE_samples=" << to_bs_ue_samples
-                << ", TO_UE_samples=" << to_ue_samples
-                << ", TO_BS_samples=" << to_bs_samples;
+                << ", DUTI_M=" << bs_payload.duti_samples << ", TADV_M=" << tadv_m << ", A_M=" << a_m
+                << ", A_N=" << a_n << ", ul_delay_shift=" << ul_delay_shift
+                << ", tau_c_samples=" << tau_c_samples << ", TO_BS_UE_samples=" << to_bs_ue_samples
+                << ", TO_UE_samples=" << to_ue_samples << ", TO_BS_samples=" << to_bs_samples;
             if (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase) {
                 oss << ", r_B_samples=" << pps_phase.r_bs_samples
                     << ", r_U_samples=" << pps_phase.r_ue_samples
@@ -2414,8 +2205,8 @@ private:
                     << ", PPS_UE_minus_BS_samples=" << pps_phase.phase_error_samples
                     << ", PPS_phase_valid=" << (pps_phase.valid ? "true" : "false");
             }
-            oss << ", rf_delay_samples_cfg=(" << cfg_.uplink.ertm_dl_rf_delay_samples
-                << "+" << cfg_.uplink.ertm_ul_rf_delay_samples << ")";
+            oss << ", rf_delay_samples_cfg=(" << cfg_.uplink.ertm_dl_rf_delay_samples << "+"
+                << cfg_.uplink.ertm_ul_rf_delay_samples << ")";
             LOG_G_INFO_M(Ertm) << oss.str();
         }
         if (publish_debug) {
@@ -2423,33 +2214,20 @@ private:
             // timing offset (SensingChannel applies the inverse phase directly).
             const double correction_to_ue_samples = -to_ue_samples;
             const double correction_to_bs_samples = -to_bs_samples;
-            if (!_compute_ertm_oversampled_delay_spectrum(
-                    bs_payload.channel_freq,
-                    ul_delay_shift + correction_to_bs_samples,
-                    _ertm_corrected_uplink_delay) ||
-                !_compute_ertm_oversampled_delay_spectrum(
-                    local_channel_freq,
-                    correction_to_ue_samples,
-                    _ertm_corrected_downlink_delay)) {
-                LOG_G_WARN_M(Ertm) << "[eRTM] failed to compute TO-corrected debug spectra; dropping debug frame";
+            if (!_compute_ertm_oversampled_delay_spectrum(bs_payload.channel_freq,
+                                                          ul_delay_shift + correction_to_bs_samples,
+                                                          _ertm_corrected_uplink_delay) ||
+                !_compute_ertm_oversampled_delay_spectrum(local_channel_freq, correction_to_ue_samples,
+                                                          _ertm_corrected_downlink_delay)) {
+                LOG_G_WARN_M(Ertm)
+                    << "[eRTM] failed to compute TO-corrected debug spectra; dropping debug frame";
                 return;
             }
-            _publish_ertm_debug_frame(
-                bs_payload,
-                _ertm_bs_uplink_delay,
-                _ertm_local_delay,
-                _ertm_correlation_spectrum,
-                _ertm_corrected_uplink_delay,
-                _ertm_corrected_downlink_delay,
-                peak_index,
-                signed_shift_bins,
-                metric,
-                tadv_m,
-                rf_delay_samples,
-                tau_c_samples,
-                to_bs_ue_samples,
-                to_ue_samples,
-                to_bs_samples);
+            _publish_ertm_debug_frame(bs_payload, _ertm_bs_uplink_delay, _ertm_local_delay,
+                                      _ertm_correlation_spectrum, _ertm_corrected_uplink_delay,
+                                      _ertm_corrected_downlink_delay, peak_index, signed_shift_bins, metric,
+                                      tadv_m, rf_delay_samples, tau_c_samples, to_bs_ue_samples,
+                                      to_ue_samples, to_bs_samples);
         }
     }
 
@@ -2465,20 +2243,15 @@ private:
         // OCXO reanchor is requested for the process thread.
         _ertm_state.invalidate_to();
         _request_ocxo_to_reanchor();
-        LOG_RT_WARN_HZ_M(Ertm, 2)
-            << "[eRTM] TO marked unavailable"
-            << ": reason=" << reason
-            << " (sensing falls back until a fresh absolute pair succeeds)";
+        LOG_RT_WARN_HZ_M(Ertm, 2) << "[eRTM] TO marked unavailable"
+                                  << ": reason=" << reason
+                                  << " (sensing falls back until a fresh absolute pair succeeds)";
     }
 
-    void _update_ertm_measurement_for_downlink_frame(
-        const AlignedVector& local_channel_freq,
-        bool force_remeasure,
-        int alignment_samples,
-        const AirFrameIdentity& dl_identity,
-        int32_t a_n_samples,
-        uint64_t sync_generation)
-    {
+    void _update_ertm_measurement_for_downlink_frame(const AlignedVector& local_channel_freq,
+                                                     bool force_remeasure, int alignment_samples,
+                                                     const AirFrameIdentity& dl_identity, int32_t a_n_samples,
+                                                     uint64_t sync_generation) {
         if (!cfg_.uplink.ertm_to_enable) {
             return;
         }
@@ -2496,8 +2269,7 @@ private:
             if (_apply_pending_ertm_clear()) {
                 received_new_report = false;
             }
-            if (queued.clear_generation !=
-                _ertm_state.applied_clear_generation()) {
+            if (queued.clear_generation != _ertm_state.applied_clear_generation()) {
                 ++stale_generation_reports;
                 ++queued_reports;
                 continue;
@@ -2514,17 +2286,16 @@ private:
         }
         if (queued_reports > 1 && LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] drained queued BS UL reports"
-                         << ": count=" << queued_reports
-                         << ", stale_generation=" << stale_generation_reports
-                         << ", cache_size=" << _ertm_state.cache_size();
+                               << ": count=" << queued_reports
+                               << ", stale_generation=" << stale_generation_reports
+                               << ", cache_size=" << _ertm_state.cache_size();
         }
 
         if (!dl_identity.valid || dl_identity.timeline_epoch == 0) {
             if (force_remeasure || received_new_report) {
-                LOG_RT_WARN_HZ_M(Ertm, 1)
-                    << "[eRTM] DL identity invalid; not publishing TO"
-                    << ": force_remeasure=" << force_remeasure
-                    << ", received_new_report=" << received_new_report;
+                LOG_RT_WARN_HZ_M(Ertm, 1) << "[eRTM] DL identity invalid; not publishing TO"
+                                          << ": force_remeasure=" << force_remeasure
+                                          << ", received_new_report=" << received_new_report;
             }
             // Alignment remeasure cannot form a new absolute pair without N's
             // identity; do not keep applying a TO from the previous coordinate.
@@ -2538,16 +2309,13 @@ private:
             _ertm_state.select_with_state_m(
                 dl_identity,
                 [this](uint32_t epoch, uint64_t frame, UlTxTimingStateEntry& state) {
-                    return _uplink_tx &&
-                        _uplink_tx->query_ul_tx_timing_state(epoch, frame, state);
+                    return _uplink_tx && _uplink_tx->query_ul_tx_timing_state(epoch, frame, state);
                 },
                 [&dl_identity](const ErtmTimingPayloadView& report) {
                     LOG_G_WARN_M(Ertm)
                         << "[eRTM] UL-TX timing history miss; invalidating report and trying older M"
-                        << ": epoch=0x" << std::hex << report.timeline_epoch
-                        << std::dec
-                        << ", M=" << report.ul_measure_frame_seq
-                        << ", N=" << dl_identity.frame_seq;
+                        << ": epoch=0x" << std::hex << report.timeline_epoch << std::dec
+                        << ", M=" << report.ul_measure_frame_seq << ", N=" << dl_identity.frame_seq;
                 });
         ErtmCachedReport* selected = selection.report;
         const UlTxTimingStateEntry& state_m = selection.state_m;
@@ -2557,8 +2325,7 @@ private:
             if (force_remeasure) {
                 LOG_RT_WARN_HZ_M(Ertm, 1)
                     << "[eRTM] Alignment requires a TO remeasurement, but no usable BS UL report is cached"
-                    << " (future_pending=" << future_count
-                    << ", history_miss=" << history_miss_count << ")";
+                    << " (future_pending=" << future_count << ", history_miss=" << history_miss_count << ")";
                 // Previous TO is A_N-stale after Alignment; fall back until a
                 // fresh absolute pair is available.
                 _invalidate_ertm_to_available("force_remeasure_no_usable_pair");
@@ -2574,26 +2341,18 @@ private:
 
         if (force_remeasure && LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] forced TO remeasurement after Alignment"
-                         << " alignment=" << alignment_samples << " samples"
-                         << ", A_N=" << a_n_samples
-                         << ", deferred_after_sensing_drop="
-                         << (alignment_samples == 0 ? "true" : "false")
-                         << ", M=" << selected->view.ul_measure_frame_seq
-                         << ", N=" << dl_identity.frame_seq
-                         << ", future_pending=" << future_count;
+                               << " alignment=" << alignment_samples << " samples"
+                               << ", A_N=" << a_n_samples << ", deferred_after_sensing_drop="
+                               << (alignment_samples == 0 ? "true" : "false")
+                               << ", M=" << selected->view.ul_measure_frame_seq
+                               << ", N=" << dl_identity.frame_seq << ", future_pending=" << future_count;
         } else if (unused_ready_report && !received_new_report && LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] activating previously-future UL report"
-                         << ": M=" << selected->view.ul_measure_frame_seq
-                         << ", N=" << dl_identity.frame_seq
-                         << ", future_pending=" << future_count;
+                               << ": M=" << selected->view.ul_measure_frame_seq
+                               << ", N=" << dl_identity.frame_seq << ", future_pending=" << future_count;
         }
-        _process_ertm_report(
-            selected->view,
-            state_m,
-            local_channel_freq,
-            dl_identity,
-            a_n_samples,
-            sync_generation);
+        _process_ertm_report(selected->view, state_m, local_channel_freq, dl_identity, a_n_samples,
+                             sync_generation);
     }
 
     float _select_sensing_delay_offset(float tracking_delay_offset, float user_delay_offset) {
@@ -2601,15 +2360,14 @@ private:
         if (cfg_.sensing.delay_correction_mode == kSensingDelayCorrectionModeErtmAbsolute) {
             const ErtmToPublishSnapshot snap = _load_ertm_to_publish_snapshot();
             const bool use_ertm =
-                snap.available &&
-                snap.clear_gen == snap.request_gen &&
-                std::isfinite(snap.to_ue_samples);
+                snap.available && snap.clear_gen == snap.request_gen && std::isfinite(snap.to_ue_samples);
             if (use_ertm) {
                 // SensingChannel::delay_offset is a frequency-domain inverse
                 // phase correction, so positive TO_UE removes positive UE delay.
                 base_delay_offset = static_cast<float>(snap.to_ue_samples);
             } else {
-                LOG_RT_WARN_HZ_M(Ertm, 1) << "[eRTM] sensing.sensing_delay_correction_mode=ertm_absolute "
+                LOG_RT_WARN_HZ_M(Ertm, 1)
+                    << "[eRTM] sensing.sensing_delay_correction_mode=ertm_absolute "
                     << "but no valid TO_UE estimate is available yet; using los_tracking delay";
             }
         }
@@ -2625,8 +2383,8 @@ private:
         if (last != 0 && now - last < 1000) {
             return;
         }
-        if (!_arq_profile_last_log_ms.compare_exchange_strong(
-                last, now, std::memory_order_relaxed, std::memory_order_relaxed)) {
+        if (!_arq_profile_last_log_ms.compare_exchange_strong(last, now, std::memory_order_relaxed,
+                                                              std::memory_order_relaxed)) {
             return;
         }
 
@@ -2639,8 +2397,7 @@ private:
         if (_uplink_tx) {
             feedback_carrier_enabled = _uplink_tx->arq_feedback_enabled();
             tx_feedback_injected = _uplink_tx->arq_feedback_injected_count();
-            tx_feedback_dropped_disabled =
-                _uplink_tx->arq_feedback_dropped_disabled_count();
+            tx_feedback_dropped_disabled = _uplink_tx->arq_feedback_dropped_disabled_count();
             tx_feedback_drained = _uplink_tx->arq_feedback_drained_count();
             tx_feedback_pending = _uplink_tx->arq_feedback_pending_count();
         }
@@ -2652,50 +2409,38 @@ private:
             << " feedback_carrier=" << (feedback_carrier_enabled ? "yes" : "no")
             << "\n  dl_rx: data_seen=" << _arq_dl_data_seen.load(std::memory_order_relaxed)
             << " accepted=" << _arq_dl_data_accepted.load(std::memory_order_relaxed)
-            << " duplicates="
-            << _arq_dl_data_duplicates.load(std::memory_order_relaxed)
-            << " ack_base=" << _dl_arq_rx.ack_base()
-            << " ack_bitmap=0x" << std::hex << _dl_arq_rx.ack_bitmap() << std::dec
-            << " rx_accepted_total=" << _dl_arq_rx.accepted_count()
-            << " rx_dup_total=" << _dl_arq_rx.dup_count()
-            << " rx_skip_total=" << _dl_arq_rx.skip_count()
-            << "\n  dl_feedback: seen="
-            << _arq_dl_feedback_seen.load(std::memory_order_relaxed)
-            << " valid="
-            << _arq_dl_feedback_valid.load(std::memory_order_relaxed)
-            << " invalid="
-            << _arq_dl_feedback_invalid.load(std::memory_order_relaxed)
-            << " unhandled="
-            << _arq_dl_feedback_unhandled.load(std::memory_order_relaxed)
-            << "\n  ack_tx: generated="
-            << _arq_dl_ack_generated.load(std::memory_order_relaxed)
-            << " injected="
-            << _arq_dl_ack_injected.load(std::memory_order_relaxed)
-            << " no_uplink_tx="
-            << _arq_dl_ack_no_uplink_tx.load(std::memory_order_relaxed)
-            << " inject_failed="
-            << _arq_dl_ack_inject_failed.load(std::memory_order_relaxed)
+            << " duplicates=" << _arq_dl_data_duplicates.load(std::memory_order_relaxed)
+            << " ack_base=" << _dl_arq_rx.ack_base() << " ack_bitmap=0x" << std::hex
+            << _dl_arq_rx.ack_bitmap() << std::dec << " rx_accepted_total=" << _dl_arq_rx.accepted_count()
+            << " rx_dup_total=" << _dl_arq_rx.dup_count() << " rx_skip_total=" << _dl_arq_rx.skip_count()
+            << "\n  dl_feedback: seen=" << _arq_dl_feedback_seen.load(std::memory_order_relaxed)
+            << " valid=" << _arq_dl_feedback_valid.load(std::memory_order_relaxed)
+            << " invalid=" << _arq_dl_feedback_invalid.load(std::memory_order_relaxed)
+            << " unhandled=" << _arq_dl_feedback_unhandled.load(std::memory_order_relaxed)
+            << "\n  ack_tx: generated=" << _arq_dl_ack_generated.load(std::memory_order_relaxed)
+            << " injected=" << _arq_dl_ack_injected.load(std::memory_order_relaxed)
+            << " no_uplink_tx=" << _arq_dl_ack_no_uplink_tx.load(std::memory_order_relaxed)
+            << " inject_failed=" << _arq_dl_ack_inject_failed.load(std::memory_order_relaxed)
             << "\n  uplink_feedback_queue: injected=" << tx_feedback_injected
-            << " drained=" << tx_feedback_drained
-            << " pending=" << tx_feedback_pending
+            << " drained=" << tx_feedback_drained << " pending=" << tx_feedback_pending
             << " dropped_disabled=" << tx_feedback_dropped_disabled;
         LOG_G_INFO_M(Arq) << oss.str();
     }
 
     // Noise/LLR estimation related
-    double _noise_var{0.5};              // Complex noise power E[|n|^2] initial value (assume 0.25 per dimension)
-    double _llr_scale{2.0};              // LLR scaling factor (updated based on noise variance)
+    double _noise_var{0.5}; // Complex noise power E[|n|^2] initial value (assume 0.25 per dimension)
+    double _llr_scale{2.0}; // LLR scaling factor (updated based on noise variance)
     std::atomic<float> _llr_scale_snapshot{2.0f};
-    double _snr_linear{1.0};             // Es/N0 Linear value
-    double _snr_db{0.0};                 // Es/N0 dB
+    double _snr_linear{1.0}; // Es/N0 Linear value
+    double _snr_db{0.0};     // Es/N0 dB
     double _llr_snr_linear_filtered{1.0};
     bool _llr_snr_filter_initialized{false};
-    
+
     // Object pools for memory reuse (eliminates per-frame memory allocations)
-    ObjectPool<RxFrame> _rx_frame_pool;           // Pool for RX frame buffers
-    ObjectPool<AlignedFloatVector> _llr_pool;     // Pool for LLR data (float path)
-    ObjectPool<LDPCCodec::AlignedShortVector> _llr_pool_i16;  // Pool for LLR data (int16 path)
-    ObjectPool<SensingFrame> _sensing_frame_pool; // Pool for sensing frames
+    ObjectPool<RxFrame> _rx_frame_pool;                      // Pool for RX frame buffers
+    ObjectPool<AlignedFloatVector> _llr_pool;                // Pool for LLR data (float path)
+    ObjectPool<LDPCCodec::AlignedShortVector> _llr_pool_i16; // Pool for LLR data (int16 path)
+    ObjectPool<SensingFrame> _sensing_frame_pool;            // Pool for sensing frames
     std::vector<std::unique_ptr<CpuDemodSlot>> _cpu_demod_slots;
     std::vector<std::unique_ptr<CpuDemodWorkerContext>> _cpu_demod_contexts;
     std::vector<std::unique_ptr<CpuLdpcSlot>> _cpu_ldpc_slots;
@@ -2734,7 +2479,8 @@ private:
     LatencySnapshot _take_latency_snapshot_and_reset() {
         LatencySnapshot snapshot;
         snapshot.count = _latency_accumulator.count.exchange(0, std::memory_order_acq_rel);
-        snapshot.rx_queue_total_ns = _latency_accumulator.rx_queue_total_ns.exchange(0, std::memory_order_acq_rel);
+        snapshot.rx_queue_total_ns =
+            _latency_accumulator.rx_queue_total_ns.exchange(0, std::memory_order_acq_rel);
         snapshot.demod_total_ns = _latency_accumulator.demod_total_ns.exchange(0, std::memory_order_acq_rel);
         snapshot.bit_total_ns = _latency_accumulator.bit_total_ns.exchange(0, std::memory_order_acq_rel);
         snapshot.e2e_total_ns = _latency_accumulator.e2e_total_ns.exchange(0, std::memory_order_acq_rel);
@@ -2751,21 +2497,20 @@ private:
         }
         const double snr_db = _snr_db;
         _measurement_frame_count.fetch_add(1, std::memory_order_relaxed);
-        _measurement_snr_db_sum_milli.fetch_add(
-            static_cast<int64_t>(std::llround(snr_db * 1000.0)), std::memory_order_relaxed);
-        _measurement_evm_rms_sum_micro.fetch_add(
-            static_cast<int64_t>(std::llround(evm.rms * 1.0e6)), std::memory_order_relaxed);
-        _measurement_evm_db_sum_milli.fetch_add(
-            static_cast<int64_t>(std::llround(evm.db * 1000.0)), std::memory_order_relaxed);
+        _measurement_snr_db_sum_milli.fetch_add(static_cast<int64_t>(std::llround(snr_db * 1000.0)),
+                                                std::memory_order_relaxed);
+        _measurement_evm_rms_sum_micro.fetch_add(static_cast<int64_t>(std::llround(evm.rms * 1.0e6)),
+                                                 std::memory_order_relaxed);
+        _measurement_evm_db_sum_milli.fetch_add(static_cast<int64_t>(std::llround(evm.db * 1000.0)),
+                                                std::memory_order_relaxed);
         _measurement_evm_first_db_sum_milli.fetch_add(
             static_cast<int64_t>(std::llround(evm.first_db * 1000.0)), std::memory_order_relaxed);
-        _measurement_evm_last_db_sum_milli.fetch_add(
-            static_cast<int64_t>(std::llround(evm.last_db * 1000.0)), std::memory_order_relaxed);
-        _measurement_evm_max_db_sum_milli.fetch_add(
-            static_cast<int64_t>(std::llround(evm.max_db * 1000.0)), std::memory_order_relaxed);
+        _measurement_evm_last_db_sum_milli.fetch_add(static_cast<int64_t>(std::llround(evm.last_db * 1000.0)),
+                                                     std::memory_order_relaxed);
+        _measurement_evm_max_db_sum_milli.fetch_add(static_cast<int64_t>(std::llround(evm.max_db * 1000.0)),
+                                                    std::memory_order_relaxed);
         _measurement_evm_slope_db_sum_milli.fetch_add(
-            static_cast<int64_t>(std::llround(evm.slope_db_per_symbol * 1000.0)),
-            std::memory_order_relaxed);
+            static_cast<int64_t>(std::llround(evm.slope_db_per_symbol * 1000.0)), std::memory_order_relaxed);
     }
 
     double _update_llr_snr_filter(double raw_snr_linear) {
@@ -2776,8 +2521,7 @@ private:
             _llr_snr_filter_initialized = true;
         } else {
             _llr_snr_linear_filtered =
-                (1.0 - kLlrSnrEwmaAlpha) * _llr_snr_linear_filtered +
-                kLlrSnrEwmaAlpha * clamped_raw;
+                (1.0 - kLlrSnrEwmaAlpha) * _llr_snr_linear_filtered + kLlrSnrEwmaAlpha * clamped_raw;
         }
         return _llr_snr_linear_filtered;
     }
@@ -2798,7 +2542,8 @@ private:
                 _payload_subcarrier_indices_flat.push_back(k);
                 _payload_symbol_rows_flat.push_back(sym_idx);
             }
-            if (_payload_subcarrier_indices_flat.size() != _data_resource_layout.payload_offsets[sym_idx + 1]) {
+            if (_payload_subcarrier_indices_flat.size() !=
+                _data_resource_layout.payload_offsets[sym_idx + 1]) {
                 throw std::runtime_error("Failed to compact payload subcarrier indices for CPU RX.");
             }
         }
@@ -2809,8 +2554,7 @@ private:
     }
 
     FrameEvmStats _compute_frame_evm_stats(const std::vector<AlignedVector>& symbols,
-                                           const std::vector<uint8_t>& modulation_mask) const
-    {
+                                           const std::vector<uint8_t>& modulation_mask) const {
         FrameEvmStats stats;
         if (symbols.empty() || _payload_subcarrier_indices_flat.empty()) {
             return stats;
@@ -2881,31 +2625,20 @@ private:
         return stats;
     }
 
-    void _compute_channel_inverse(
-        const AlignedVector& H_est,
-        AlignedVector& H_inv,
-        float equalizer_noise_var
-    ) const {
+    void _compute_channel_inverse(const AlignedVector& H_est, AlignedVector& H_inv,
+                                  float equalizer_noise_var) const {
         const float mag_floor = static_cast<float>(cfg_.downlink.equalizer.equalizer_mag_floor);
         if (cfg_.downlink.equalizer.equalizer_mode == kEqualizerModeMmse) {
-            ChannelEstimator::compute_mmse_inverse(
-                H_est,
-                H_inv,
-                equalizer_noise_var,
-                mag_floor);
+            ChannelEstimator::compute_mmse_inverse(H_est, H_inv, equalizer_noise_var, mag_floor);
         } else {
             ChannelEstimator::compute_zf_inverse(H_est, H_inv, mag_floor);
         }
     }
 
-    double _estimate_equalizer_noise_var_from_pilots(
-        CpuDemodWorkerContext& ctx,
-        const std::vector<AlignedVector>& symbols,
-        const AlignedVector& H_est,
-        float global_alpha,
-        float global_beta,
-        double fallback_noise_var
-    ) {
+    double _estimate_equalizer_noise_var_from_pilots(CpuDemodWorkerContext& ctx,
+                                                     const std::vector<AlignedVector>& symbols,
+                                                     const AlignedVector& H_est, float global_alpha,
+                                                     float global_beta, double fallback_noise_var) {
         if (symbols.empty() || cfg_.ofdm.pilot_positions.empty() ||
             _data_resource_layout.data_symbol_to_actual_symbol.size() < symbols.size()) {
             return fallback_noise_var;
@@ -2916,8 +2649,7 @@ private:
         size_t err_count = 0;
         for (size_t sym_idx = 0; sym_idx < symbols.size(); ++sym_idx) {
             const int actual_symbol = _data_resource_layout.data_symbol_to_actual_symbol[sym_idx];
-            const AlignedVector& symbol_H_base =
-                _interpolated_channel_for_symbol(ctx, actual_symbol, H_est);
+            const AlignedVector& symbol_H_base = _interpolated_channel_for_symbol(ctx, actual_symbol, H_est);
             const bool using_midframe_channel = (&symbol_H_base != &H_est);
             const int relative_symbol_index = actual_symbol - static_cast<int>(cfg_.ofdm.sync_pos);
             const float phase_alpha = using_midframe_channel ? 0.0f : (global_alpha * relative_symbol_index);
@@ -2933,8 +2665,8 @@ private:
                 if (!std::isfinite(h_mag_sq) || h_mag_sq <= mag_floor) {
                     continue;
                 }
-                const float phase = phase_alpha + phase_beta *
-                    static_cast<float>(_actual_subcarrier_indices[k]);
+                const float phase =
+                    phase_alpha + phase_beta * static_cast<float>(_actual_subcarrier_indices[k]);
                 const std::complex<float> phase_rot(std::cos(phase), std::sin(phase));
                 const std::complex<float> pred = h * zc_freq_[k] * phase_rot;
                 const std::complex<float> err = symbol[k] - pred;
@@ -2977,73 +2709,55 @@ private:
         return (count > 0) ? std::max(acc / static_cast<double>(count), floor_val) : floor_val;
     }
 
-    void _estimate_midframe_pilot_ls(
-        const AlignedVector& rx_symbol,
-        const AlignedVector& tx_pilot,
-        AlignedVector& H_est_out
-    ) {
+    void _estimate_midframe_pilot_ls(const AlignedVector& rx_symbol, const AlignedVector& tx_pilot,
+                                     AlignedVector& H_est_out) {
         const size_t n = std::min(rx_symbol.size(), tx_pilot.size());
         H_est_out.resize(n);
         const auto* __restrict__ rx_ptr = rx_symbol.data();
         const auto* __restrict__ tx_ptr = tx_pilot.data();
         auto* __restrict__ h_ptr = H_est_out.data();
 
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t j = 0; j < n; ++j) {
             const float rx_re = rx_ptr[j].real();
             const float rx_im = rx_ptr[j].imag();
             const float tx_re = tx_ptr[j].real();
             const float tx_im = tx_ptr[j].imag();
-            h_ptr[j] = std::complex<float>(
-                rx_re * tx_re + rx_im * tx_im,
-                rx_im * tx_re - rx_re * tx_im);
+            h_ptr[j] = std::complex<float>(rx_re * tx_re + rx_im * tx_im, rx_im * tx_re - rx_re * tx_im);
         }
     }
 
-    const AlignedVector& _interpolated_channel_for_symbol(
-        CpuDemodWorkerContext& ctx,
-        int actual_symbol,
-        const AlignedVector& fallback_H)
-    {
+    const AlignedVector& _interpolated_channel_for_symbol(CpuDemodWorkerContext& ctx, int actual_symbol,
+                                                          const AlignedVector& fallback_H) {
         if (ctx.channel_anchor_symbols.size() < 2) {
             return fallback_H;
         }
-        const auto upper = std::upper_bound(
-            ctx.channel_anchor_symbols.begin(),
-            ctx.channel_anchor_symbols.end(),
-            actual_symbol);
+        const auto upper = std::upper_bound(ctx.channel_anchor_symbols.begin(),
+                                            ctx.channel_anchor_symbols.end(), actual_symbol);
         if (upper == ctx.channel_anchor_symbols.begin()) {
             return fallback_H;
         }
         if (upper == ctx.channel_anchor_symbols.end()) {
             return ctx.channel_anchor_h.back();
         }
-        const size_t hi = static_cast<size_t>(
-            std::distance(ctx.channel_anchor_symbols.begin(), upper));
+        const size_t hi = static_cast<size_t>(std::distance(ctx.channel_anchor_symbols.begin(), upper));
         const size_t lo = hi - 1;
         const int x0 = ctx.channel_anchor_symbols[lo];
         const int x1 = ctx.channel_anchor_symbols[hi];
         const float denom = static_cast<float>(x1 - x0);
-        const float t = (denom > 0.0f)
-            ? (static_cast<float>(actual_symbol - x0) / denom)
-            : 0.0f;
+        const float t = (denom > 0.0f) ? (static_cast<float>(actual_symbol - x0) / denom) : 0.0f;
         const auto& h0 = ctx.channel_anchor_h[lo];
         const auto& h1 = ctx.channel_anchor_h[hi];
         ctx.midframe_interp_h.resize(h0.size());
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t j = 0; j < h0.size(); ++j) {
             ctx.midframe_interp_h[j] = h0[j] * (1.0f - t) + h1[j] * t;
         }
         return ctx.midframe_interp_h;
     }
 
-    bool _fit_symbol_pilot_phase(
-        CpuDemodWorkerContext& ctx,
-        const AlignedVector& symbol,
-        const AlignedVector& H_base,
-        float& beta_out,
-        float& alpha_out
-    ) {
+    bool _fit_symbol_pilot_phase(CpuDemodWorkerContext& ctx, const AlignedVector& symbol,
+                                 const AlignedVector& H_base, float& beta_out, float& alpha_out) {
         ctx.tracking_pilot_indices.clear();
         ctx.tracking_phase.clear();
         ctx.tracking_weights.clear();
@@ -3062,10 +2776,8 @@ private:
 
             const std::complex<float> residual = symbol[k] * std::conj(denom) / denom_power;
             const float residual_power = std::norm(residual);
-            if (!std::isfinite(residual.real()) ||
-                !std::isfinite(residual.imag()) ||
-                !std::isfinite(residual_power) ||
-                residual_power <= min_weight) {
+            if (!std::isfinite(residual.real()) || !std::isfinite(residual.imag()) ||
+                !std::isfinite(residual_power) || residual_power <= min_weight) {
                 continue;
             }
 
@@ -3079,10 +2791,8 @@ private:
         }
 
         unwrap(ctx.tracking_phase);
-        auto [beta, alpha] = weightedlinearRegression(
-            ctx.tracking_pilot_indices,
-            ctx.tracking_phase,
-            ctx.tracking_weights);
+        auto [beta, alpha] =
+            weightedlinearRegression(ctx.tracking_pilot_indices, ctx.tracking_phase, ctx.tracking_weights);
         if (!std::isfinite(alpha) || !std::isfinite(beta)) {
             return false;
         }
@@ -3097,18 +2807,13 @@ private:
         }
         const uint64_t successful_packets =
             _measurement_successful_packets.exchange(0, std::memory_order_acq_rel);
-        const uint64_t compared_bits =
-            _measurement_compared_bits.exchange(0, std::memory_order_acq_rel);
-        const uint64_t bit_errors =
-            _measurement_bit_errors.exchange(0, std::memory_order_acq_rel);
-        const uint64_t frame_count =
-            _measurement_frame_count.exchange(0, std::memory_order_acq_rel);
-        const int64_t snr_db_sum_milli =
-            _measurement_snr_db_sum_milli.exchange(0, std::memory_order_acq_rel);
+        const uint64_t compared_bits = _measurement_compared_bits.exchange(0, std::memory_order_acq_rel);
+        const uint64_t bit_errors = _measurement_bit_errors.exchange(0, std::memory_order_acq_rel);
+        const uint64_t frame_count = _measurement_frame_count.exchange(0, std::memory_order_acq_rel);
+        const int64_t snr_db_sum_milli = _measurement_snr_db_sum_milli.exchange(0, std::memory_order_acq_rel);
         const int64_t evm_rms_sum_micro =
             _measurement_evm_rms_sum_micro.exchange(0, std::memory_order_acq_rel);
-        const int64_t evm_db_sum_milli =
-            _measurement_evm_db_sum_milli.exchange(0, std::memory_order_acq_rel);
+        const int64_t evm_db_sum_milli = _measurement_evm_db_sum_milli.exchange(0, std::memory_order_acq_rel);
         const int64_t evm_first_db_sum_milli =
             _measurement_evm_first_db_sum_milli.exchange(0, std::memory_order_acq_rel);
         const int64_t evm_last_db_sum_milli =
@@ -3117,43 +2822,49 @@ private:
             _measurement_evm_max_db_sum_milli.exchange(0, std::memory_order_acq_rel);
         const int64_t evm_slope_db_sum_milli =
             _measurement_evm_slope_db_sum_milli.exchange(0, std::memory_order_acq_rel);
-        const int32_t tx_gain_x10 =
-            _measurement_epoch_tx_gain_x10.exchange(std::numeric_limits<int32_t>::min(),
-                                                    std::memory_order_acq_rel);
+        const int32_t tx_gain_x10 = _measurement_epoch_tx_gain_x10.exchange(
+            std::numeric_limits<int32_t>::min(), std::memory_order_acq_rel);
 
         const uint64_t packets_expected = cfg_.measurement.measurement_packets_per_point;
         const uint64_t packets_failed =
             (successful_packets >= packets_expected) ? 0 : (packets_expected - successful_packets);
         const double ber_decoded = (compared_bits > 0)
-            ? static_cast<double>(bit_errors) / static_cast<double>(compared_bits)
-            : std::numeric_limits<double>::quiet_NaN();
+                                       ? static_cast<double>(bit_errors) / static_cast<double>(compared_bits)
+                                       : std::numeric_limits<double>::quiet_NaN();
         const double bler = (packets_expected > 0)
-            ? static_cast<double>(packets_failed) / static_cast<double>(packets_expected)
-            : std::numeric_limits<double>::quiet_NaN();
-        const double snr_mean = (frame_count > 0)
-            ? (static_cast<double>(snr_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_rms_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_rms_sum_micro) / 1.0e6 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_db_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_first_db_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_first_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_last_db_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_last_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_max_db_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_max_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
-        const double evm_slope_db_per_symbol_mean = (frame_count > 0)
-            ? (static_cast<double>(evm_slope_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
-            : std::numeric_limits<double>::quiet_NaN();
+                                ? static_cast<double>(packets_failed) / static_cast<double>(packets_expected)
+                                : std::numeric_limits<double>::quiet_NaN();
+        const double snr_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(snr_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_rms_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_rms_sum_micro) / 1.0e6 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_db_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_first_db_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_first_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_last_db_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_last_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_max_db_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_max_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
+        const double evm_slope_db_per_symbol_mean =
+            (frame_count > 0)
+                ? (static_cast<double>(evm_slope_db_sum_milli) / 1000.0 / static_cast<double>(frame_count))
+                : std::numeric_limits<double>::quiet_NaN();
         const double tx_gain_db = (tx_gain_x10 == std::numeric_limits<int32_t>::min())
-            ? std::numeric_limits<double>::quiet_NaN()
-            : static_cast<double>(tx_gain_x10) / 10.0;
+                                      ? std::numeric_limits<double>::quiet_NaN()
+                                      : static_cast<double>(tx_gain_x10) / 10.0;
 
         if (_measurement_summary_path.empty()) {
             return;
@@ -3179,28 +2890,18 @@ private:
             "evm_slope_db_per_symbol_mean",
         };
         const std::vector<std::string> row{
-            cfg_.measurement.measurement_run_id,
-            std::to_string(epoch_id),
-            std::to_string(tx_gain_db),
-            std::to_string(packets_expected),
-            std::to_string(successful_packets),
-            std::to_string(packets_failed),
-            std::to_string(compared_bits),
-            std::to_string(bit_errors),
-            std::to_string(ber_decoded),
-            std::to_string(bler),
-            std::to_string(frame_count),
-            std::to_string(snr_mean),
-            std::to_string(evm_rms_mean),
-            std::to_string(evm_db_mean),
-            std::to_string(evm_first_db_mean),
-            std::to_string(evm_last_db_mean),
-            std::to_string(evm_max_db_mean),
-            std::to_string(evm_slope_db_per_symbol_mean),
+            cfg_.measurement.measurement_run_id, std::to_string(epoch_id),
+            std::to_string(tx_gain_db),          std::to_string(packets_expected),
+            std::to_string(successful_packets),  std::to_string(packets_failed),
+            std::to_string(compared_bits),       std::to_string(bit_errors),
+            std::to_string(ber_decoded),         std::to_string(bler),
+            std::to_string(frame_count),         std::to_string(snr_mean),
+            std::to_string(evm_rms_mean),        std::to_string(evm_db_mean),
+            std::to_string(evm_first_db_mean),   std::to_string(evm_last_db_mean),
+            std::to_string(evm_max_db_mean),     std::to_string(evm_slope_db_per_symbol_mean),
         };
         if (!append_csv_row(_measurement_summary_path, header, row)) {
-            LOG_G_WARN_M(Config) << "Failed to append UE measurement row to "
-                         << _measurement_summary_path;
+            LOG_G_WARN_M(Config) << "Failed to append UE measurement row to " << _measurement_summary_path;
         }
     }
 
@@ -3208,19 +2909,16 @@ private:
         if (!_measurement_enabled) {
             return;
         }
-        const uint32_t previous_epoch =
-            _measurement_active_epoch_id.exchange(0, std::memory_order_acq_rel);
+        const uint32_t previous_epoch = _measurement_active_epoch_id.exchange(0, std::memory_order_acq_rel);
         _finalize_measurement_epoch(previous_epoch);
         if (next_epoch_id > 0) {
             _measurement_active_epoch_id.store(next_epoch_id, std::memory_order_release);
         }
     }
-    
+
     void init_filter() {
-        const std::vector<float> filter_coeffs = {
-            0.25f, 0.25f, 0.25f, 0.25f, 0.25f
-        };
-        
+        const std::vector<float> filter_coeffs = {0.25f, 0.25f, 0.25f, 0.25f, 0.25f};
+
         freq_offset_filter_ = std::make_unique<FIRFilter>(filter_coeffs);
         freq_offset_filter_->warm_up(0.0f, filter_coeffs.size() * 2);
     }
@@ -3249,28 +2947,29 @@ private:
         dev_->set_rx_rate(cfg_.rf_sampling.sample_rate);
         dev_->set_rx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.downlink.rx_channel);
         dev_->set_rx_freq_correction(0.0);
-        current_rx_tune_ = dev_->set_rx_freq(radio::TuneRequest(cfg_.downlink.center_freq), cfg_.downlink.rx_channel);
+        current_rx_tune_ =
+            dev_->set_rx_freq(radio::TuneRequest(cfg_.downlink.center_freq), cfg_.downlink.rx_channel);
         tune_initialized_ = true;
         LOG_G_INFO_M(Radio) << "Actual RX RF Freq: " << format_freq_hz(current_rx_tune_.actual_rf_freq)
-                     << " Hz, DSP: " << format_freq_hz(current_rx_tune_.actual_dsp_freq)
-                     << " Hz";
+                            << " Hz, DSP: " << format_freq_hz(current_rx_tune_.actual_dsp_freq) << " Hz";
 
         if (dev_->supports(radio::Capability::HardwareGain)) {
             const radio::GainRange gain_range = dev_->get_rx_gain_range(cfg_.downlink.rx_channel);
             _rx_gain_min_db = gain_range.start;
             _rx_gain_max_db = gain_range.stop;
-            const double initial_rx_gain_db = std::clamp(cfg_.rf_sampling.rx_gain, _rx_gain_min_db, _rx_gain_max_db);
+            const double initial_rx_gain_db =
+                std::clamp(cfg_.rf_sampling.rx_gain, _rx_gain_min_db, _rx_gain_max_db);
             if (initial_rx_gain_db != cfg_.rf_sampling.rx_gain) {
                 LOG_G_WARN_M(Radio) << "Configured rx_gain=" << cfg_.rf_sampling.rx_gain
-                             << " dB is outside hardware range ["
-                             << _rx_gain_min_db << ", " << _rx_gain_max_db
-                             << "] dB. Clamping to " << initial_rx_gain_db << " dB.";
+                                    << " dB is outside hardware range [" << _rx_gain_min_db << ", "
+                                    << _rx_gain_max_db << "] dB. Clamping to " << initial_rx_gain_db
+                                    << " dB.";
             }
             dev_->set_rx_gain(initial_rx_gain_db, cfg_.downlink.rx_channel);
             _rx_agc.initialize(initial_rx_gain_db, _rx_gain_min_db, _rx_gain_max_db);
             _sync_search_gain_sweep.initialize(initial_rx_gain_db, _rx_gain_min_db, _rx_gain_max_db);
             LOG_G_INFO_M(Radio) << "RX gain range: [" << _rx_gain_min_db << ", " << _rx_gain_max_db
-                         << "] dB, initial gain: " << initial_rx_gain_db << " dB";
+                                << "] dB, initial gain: " << initial_rx_gain_db << " dB";
         } else {
             // No hardware gain (simulation): benign zero range so AGC/sweep stay inert.
             _rx_gain_min_db = 0.0;
@@ -3287,36 +2986,30 @@ private:
 
         if (is_sim) {
             LOG_G_INFO_M(Radio) << "RX radio backend: SIMULATION (session='" << cfg_.simulation.session
-                         << "', no USRP).";
+                                << "', no USRP).";
         }
 
         if (cfg_.radio.radio_backend == "xr1710g") {
-            LOG_G_INFO_M(Radio) << "RX radio backend: XR1710G, shm='"
-                << cfg_.radio.xr1710g.shm_name << "', source="
-                << cfg_.radio.xr1710g.center_freq << " Hz, "
-                << cfg_.rf_sampling.sample_rate << " samples/s; local sample timestamps";
+            LOG_G_INFO_M(Radio) << "RX radio backend: XR1710G, shm='" << cfg_.radio.xr1710g.shm_name
+                                << "', source=" << cfg_.radio.xr1710g.center_freq << " Hz, "
+                                << cfg_.rf_sampling.sample_rate << " samples/s; local sample timestamps";
         }
 
         if (uplink_enabled(cfg_)) {
             _init_uplink_tx();
         }
         const std::string time_source = resolve_ue_time_source(cfg_);
-        if (dev_->supports(radio::Capability::PpsTimeSync) &&
-            !is_sim && radio::clock_source_enables_pps_alignment(
-                cfg_.clock_time.clock_source)) {
-            LOG_G_INFO_M(Radio)
-                << "Waiting for PPS with clock_source='"
-                << cfg_.clock_time.clock_source
-                << "', time_source='" << time_source
-                << "', then aligning UE USRP timekeeper...";
-            const auto alignment = radio::align_device_times_to_next_pps(
-                {{"UE", dev_, time_source}});
+        if (dev_->supports(radio::Capability::PpsTimeSync) && !is_sim &&
+            radio::clock_source_enables_pps_alignment(cfg_.clock_time.clock_source)) {
+            LOG_G_INFO_M(Radio) << "Waiting for PPS with clock_source='" << cfg_.clock_time.clock_source
+                                << "', time_source='" << time_source
+                                << "', then aligning UE USRP timekeeper...";
+            const auto alignment = radio::align_device_times_to_next_pps({{"UE", dev_, time_source}});
             const auto& snapshot = alignment.devices.front();
-            LOG_G_INFO_M(Radio)
-                << "Aligned UE USRP timekeeper to PPS edge"
-                << ": time_last_pps_ticks=" << snapshot.last_pps_ticks
-                << ", time_now_ticks=" << snapshot.now_ticks
-                << ", tick_rate=" << snapshot.tick_rate;
+            LOG_G_INFO_M(Radio) << "Aligned UE USRP timekeeper to PPS edge"
+                                << ": time_last_pps_ticks=" << snapshot.last_pps_ticks
+                                << ", time_now_ticks=" << snapshot.now_ticks
+                                << ", tick_rate=" << snapshot.tick_rate;
         }
     }
 
@@ -3324,27 +3017,24 @@ private:
         const bool is_sim = radio_is_sim(cfg_);
         // Full-duplex uplink TX on the UE device. TDD: same carrier as RX.
         // FDD: the uplink carrier (duplex.ul_center_freq).
-        const double ul_freq = (cfg_.uplink.duplex.mode == DuplexMode::FDD &&
-                                cfg_.uplink.duplex.ul_center_freq > 0.0)
-            ? cfg_.uplink.duplex.ul_center_freq : cfg_.downlink.center_freq;
+        const double ul_freq =
+            (cfg_.uplink.duplex.mode == DuplexMode::FDD && cfg_.uplink.duplex.ul_center_freq > 0.0)
+                ? cfg_.uplink.duplex.ul_center_freq
+                : cfg_.downlink.center_freq;
         dev_->set_tx_rate(cfg_.rf_sampling.sample_rate);
         current_ul_tx_tune_ = dev_->set_tx_freq(radio::TuneRequest(ul_freq), cfg_.uplink.tx_channel);
         if (dev_->supports(radio::Capability::HardwareGain)) {
             const radio::GainRange tx_gain_range = dev_->get_tx_gain_range(cfg_.uplink.tx_channel);
             _uplink_tx_gain_min_db = tx_gain_range.start;
             _uplink_tx_gain_max_db = tx_gain_range.stop;
-            _uplink_tx_gain_restore_db = std::clamp(
-                cfg_.uplink.tx_gain,
-                _uplink_tx_gain_min_db,
-                _uplink_tx_gain_max_db);
+            _uplink_tx_gain_restore_db =
+                std::clamp(cfg_.uplink.tx_gain, _uplink_tx_gain_min_db, _uplink_tx_gain_max_db);
             _uplink_tx_gain_range_initialized = true;
             if (_uplink_tx_gain_restore_db != cfg_.uplink.tx_gain) {
                 LOG_G_WARN_M(Radio) << "Configured tx_gain=" << cfg_.uplink.tx_gain
-                             << " dB is outside hardware range ["
-                             << _uplink_tx_gain_min_db << ", "
-                             << _uplink_tx_gain_max_db
-                             << "] dB. Clamping to "
-                             << _uplink_tx_gain_restore_db << " dB.";
+                                    << " dB is outside hardware range [" << _uplink_tx_gain_min_db << ", "
+                                    << _uplink_tx_gain_max_db << "] dB. Clamping to "
+                                    << _uplink_tx_gain_restore_db << " dB.";
             }
             dev_->set_tx_gain(_uplink_tx_gain_restore_db, cfg_.uplink.tx_channel);
         }
@@ -3358,10 +3048,10 @@ private:
         _uplink_tx->timing_advance().store(cfg_.uplink.ue_timing_advance, std::memory_order_relaxed);
         if (LOG_MOD_ON(UlTx)) {
             LOG_G_INFO_M(UlTx) << "[UL-TX] uplink transmit enabled" << (is_sim ? " (sim ul.tx)" : "")
-                         << " on TX ch " << cfg_.uplink.tx_channel
-                         << " @ " << format_freq_hz(ul_freq) << " Hz, "
-                         << _uplink_tx->uplink_config().ofdm.num_symbols << " UL symbols/frame, "
-                         << "zc_root=" << _uplink_tx->uplink_config().ofdm.zc_root;
+                               << " on TX ch " << cfg_.uplink.tx_channel << " @ " << format_freq_hz(ul_freq)
+                               << " Hz, " << _uplink_tx->uplink_config().ofdm.num_symbols
+                               << " UL symbols/frame, "
+                               << "zc_root=" << _uplink_tx->uplink_config().ofdm.zc_root;
         }
     }
 
@@ -3389,27 +3079,26 @@ private:
 
     void _register_commands() {
         const bool compact_mask_mode = sensing_output_mode_is_compact_mask(cfg_);
-        const bool compact_mask_fft_controls_supported =
-            compact_mask_runtime_fft_controls_supported(cfg_);
-        const std::string compact_mask_reason =
-            compact_mask_runtime_fft_controls_reason(cfg_);
-        const bool backend_processing_mode =
-            backend_sensing_processing_supported(cfg_);
+        const bool compact_mask_fft_controls_supported = compact_mask_runtime_fft_controls_supported(cfg_);
+        const std::string compact_mask_reason = compact_mask_runtime_fft_controls_reason(cfg_);
+        const bool backend_processing_mode = backend_sensing_processing_supported(cfg_);
 
-        _control_handler.register_command("SKIP", [this, compact_mask_mode, compact_mask_fft_controls_supported, compact_mask_reason, backend_processing_mode](int32_t value) {
+        _control_handler.register_command("SKIP", [this, compact_mask_mode,
+                                                   compact_mask_fft_controls_supported, compact_mask_reason,
+                                                   backend_processing_mode](int32_t value) {
             if (backend_processing_mode) {
                 LOG_G_INFO_M(Sensing) << "Ignoring SKIP command in backend sensing processing mode";
                 return;
             }
             if (compact_mask_mode && !compact_mask_fft_controls_supported) {
                 LOG_G_INFO_M(Sensing) << "Ignoring SKIP command in compact_mask sensing mode: "
-                             << (compact_mask_reason.empty() ? "mask is not local-DD compatible" : compact_mask_reason);
+                                      << (compact_mask_reason.empty() ? "mask is not local-DD compatible"
+                                                                      : compact_mask_reason);
                 return;
             }
             const bool new_skip = (value != 0);
-            _schedule_shared_sensing_update([new_skip](SharedSensingRuntime& cfg) {
-                cfg.skip_sensing_fft = new_skip;
-            });
+            _schedule_shared_sensing_update(
+                [new_skip](SharedSensingRuntime& cfg) { cfg.skip_sensing_fft = new_skip; });
             LOG_G_INFO_M(Sensing) << "Received skip sensing FFT command: " << value;
         });
 
@@ -3418,40 +3107,34 @@ private:
                 LOG_G_WARN() << "Ignoring FDEC: expected 1..1000";
                 return;
             }
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.frame_decimation = static_cast<uint32_t>(value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.frame_decimation = static_cast<uint32_t>(value); });
             LOG_G_INFO() << "Sensing frame decimation requested: " << value;
         });
 
         _control_handler.register_command("STRD", [this, compact_mask_mode](int32_t value) {
             if (compact_mask_mode) {
-                LOG_G_INFO_M(Sensing) << "Ignoring STRD command in compact_mask sensing mode: stride is defined by sensing_mask_blocks";
+                LOG_G_INFO_M(Sensing) << "Ignoring STRD command in compact_mask sensing mode: stride is "
+                                         "defined by sensing_mask_blocks";
                 return;
             }
             const size_t stride = value <= 0 ? 1 : static_cast<size_t>(value);
-            const std::string stride_error = dense_sensing_stride_cfo_training_error(
-                cfg_,
-                stride,
-                "Runtime STRD command");
+            const std::string stride_error =
+                dense_sensing_stride_cfo_training_error(cfg_, stride, "Runtime STRD command");
             if (!stride_error.empty()) {
                 LOG_G_WARN_M(Sensing) << "Ignoring STRD command: " << stride_error;
                 return;
             }
-            _schedule_shared_sensing_update([stride](SharedSensingRuntime& cfg) {
-                cfg.sensing_symbol_stride = stride;
-            });
+            _schedule_shared_sensing_update(
+                [stride](SharedSensingRuntime& cfg) { cfg.sensing_symbol_stride = stride; });
             LOG_G_INFO_M(Sensing) << "Set sensing stride to: " << stride;
         });
 
         // Register alignment command
         _control_handler.register_command("ALGN", [this](int32_t value) {
             const int64_t max_adjust = static_cast<int64_t>(cfg_.samples_per_frame());
-            const int64_t clamped_value = std::clamp<int64_t>(
-                static_cast<int64_t>(value),
-                -max_adjust,
-                max_adjust
-            );
+            const int64_t clamped_value =
+                std::clamp<int64_t>(static_cast<int64_t>(value), -max_adjust, max_adjust);
             const int32_t adjusted_value = static_cast<int32_t>(clamped_value);
             _user_delay_offset = _user_delay_offset - static_cast<float>(adjusted_value);
             LOG_G_INFO_M(UlTx) << "Received alignment command: " << adjusted_value << " samples";
@@ -3462,7 +3145,8 @@ private:
         _control_handler.register_command("TADV", [this](int32_t value) {
             // Rate-limit so rapid repeated commands don't thrash the framing.
             const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
+                                    std::chrono::steady_clock::now().time_since_epoch())
+                                    .count();
             if (now - _last_tadv_ns.load(std::memory_order_relaxed) < 50'000'000) {
                 LOG_G_WARN_M(UlTx) << "TADV rate-limited (<50ms since last); ignored " << value;
                 return;
@@ -3474,50 +3158,46 @@ private:
             }
             LOG_G_INFO_M(UlTx) << "TADV (Timing Advance) set to " << value << " samples";
         });
-        _control_handler.register_request("TADV", [this](
-            int32_t, const ControlCommandHandler::ControlPeer& peer) {
-            _control_handler.send_control_status(
-                peer, "TADV", _ue_timing_advance.load(std::memory_order_relaxed));
-        });
+        _control_handler.register_request(
+            "TADV", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
+                _control_handler.send_control_status(peer, "TADV",
+                                                     _ue_timing_advance.load(std::memory_order_relaxed));
+            });
 
-        _control_handler.register_command("MTI ", [this, compact_mask_mode, compact_mask_fft_controls_supported, compact_mask_reason](int32_t value) {
+        _control_handler.register_command("MTI ", [this, compact_mask_mode,
+                                                   compact_mask_fft_controls_supported,
+                                                   compact_mask_reason](int32_t value) {
             if (compact_mask_mode && !compact_mask_fft_controls_supported) {
                 LOG_G_INFO_M(Sensing) << "Ignoring MTI command in compact_mask sensing mode: "
-                             << (compact_mask_reason.empty() ? "mask is not local-DD compatible" : compact_mask_reason);
+                                      << (compact_mask_reason.empty() ? "mask is not local-DD compatible"
+                                                                      : compact_mask_reason);
                 return;
             }
             const bool enable = (value != 0);
-            _schedule_shared_sensing_update([enable](SharedSensingRuntime& cfg) {
-                cfg.enable_mti = enable;
-            });
+            _schedule_shared_sensing_update([enable](SharedSensingRuntime& cfg) { cfg.enable_mti = enable; });
             LOG_G_INFO_M(Sensing) << "MTI " << (enable ? "Enabled" : "Disabled");
         });
 
         _control_handler.register_command("CFEN", [this](int32_t value) {
             const bool enabled = (value != 0);
-            _schedule_shared_sensing_update([enabled](SharedSensingRuntime& cfg) {
-                cfg.cfar_enabled = enabled;
-            });
+            _schedule_shared_sensing_update(
+                [enabled](SharedSensingRuntime& cfg) { cfg.cfar_enabled = enabled; });
         });
         _control_handler.register_command("CFTD", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_train_doppler = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_train_doppler = std::max(0, value); });
         });
         _control_handler.register_command("CFTR", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_train_range = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_train_range = std::max(0, value); });
         });
         _control_handler.register_command("CFGD", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_guard_doppler = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_guard_doppler = std::max(0, value); });
         });
         _control_handler.register_command("CFGR", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_guard_range = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_guard_range = std::max(0, value); });
         });
         _control_handler.register_command("CFAL", [this](int32_t value) {
             _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
@@ -3525,14 +3205,12 @@ private:
             });
         });
         _control_handler.register_command("CFMR", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_min_range_bin = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_min_range_bin = std::max(0, value); });
         });
         _control_handler.register_command("CFDC", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_dc_exclusion_bins = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_dc_exclusion_bins = std::max(0, value); });
         });
         _control_handler.register_command("CFMP", [this](int32_t value) {
             _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
@@ -3541,30 +3219,25 @@ private:
         });
         _control_handler.register_command("CFRK", [this](int32_t value) {
             _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_os_rank_percent =
-                    static_cast<float>(std::clamp(value, 0, 10000)) / 100.0f;
+                cfg.cfar_os_rank_percent = static_cast<float>(std::clamp(value, 0, 10000)) / 100.0f;
             });
         });
         _control_handler.register_command("CFSD", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_os_suppress_doppler = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_os_suppress_doppler = std::max(0, value); });
         });
         _control_handler.register_command("CFSR", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_os_suppress_range = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.cfar_os_suppress_range = std::max(0, value); });
         });
         _control_handler.register_command("MDEN", [this](int32_t value) {
             const bool enabled = (value != 0);
-            _schedule_shared_sensing_update([enabled](SharedSensingRuntime& cfg) {
-                cfg.micro_doppler_enabled = enabled;
-            });
+            _schedule_shared_sensing_update(
+                [enabled](SharedSensingRuntime& cfg) { cfg.micro_doppler_enabled = enabled; });
         });
         _control_handler.register_command("MDRB", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.micro_doppler_range_bin = std::max(0, value);
-            });
+            _schedule_shared_sensing_update(
+                [value](SharedSensingRuntime& cfg) { cfg.micro_doppler_range_bin = std::max(0, value); });
         });
 
         _control_handler.register_command("MRST", [this](int32_t value) {
@@ -3589,38 +3262,31 @@ private:
             _bistatic_sensing_channel->request_system_response_calibration(target_symbols);
         });
 
-        _control_handler.register_request("PARM", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
-            if (!cfg_.sensing.bi_enabled) {
-                return;
-            }
-            SharedSensingRuntime snapshot;
-            {
-                std::lock_guard<std::mutex> lock(_shared_sensing_cfg_mutex);
-                snapshot = _shared_sensing_cfg;
-            }
-            const SensingViewerParamsPacket packet =
-                make_sensing_viewer_params_packet(
-                    cfg_,
-                    snapshot.skip_sensing_fft,
-                    snapshot.enable_mti,
-                    snapshot.cfar_os_rank_percent,
-                    snapshot.cfar_os_suppress_doppler,
-                    snapshot.cfar_os_suppress_range,
-                    true,
-                    1u, 0x1u, false, 0.0,
-                    snapshot.sensing_symbol_stride, snapshot.frame_decimation);
-            _control_handler.send_sensing_viewer_params(peer, packet);
-        });
+        _control_handler.register_request(
+            "PARM", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
+                if (!cfg_.sensing.bi_enabled) {
+                    return;
+                }
+                SharedSensingRuntime snapshot;
+                {
+                    std::lock_guard<std::mutex> lock(_shared_sensing_cfg_mutex);
+                    snapshot = _shared_sensing_cfg;
+                }
+                const SensingViewerParamsPacket packet = make_sensing_viewer_params_packet(
+                    cfg_, snapshot.skip_sensing_fft, snapshot.enable_mti, snapshot.cfar_os_rank_percent,
+                    snapshot.cfar_os_suppress_doppler, snapshot.cfar_os_suppress_range, true, 1u, 0x1u, false,
+                    0.0, snapshot.sensing_symbol_stride, snapshot.frame_decimation);
+                _control_handler.send_sensing_viewer_params(peer, packet);
+            });
     }
 
     void init_sensing() {
         _actual_subcarrier_indices.resize(cfg_.ofdm.fft_size);
         const size_t half_fft = static_cast<int>(cfg_.ofdm.fft_size) / 2;
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < cfg_.ofdm.fft_size; ++i) {
-            _actual_subcarrier_indices[i] = (i >= half_fft) ?
-                (static_cast<int>(i) - cfg_.ofdm.fft_size) :
-                static_cast<int>(i);
+            _actual_subcarrier_indices[i] =
+                (i >= half_fft) ? (static_cast<int>(i) - cfg_.ofdm.fft_size) : static_cast<int>(i);
         }
 
         if (!cfg_.sensing.bi_enabled) {
@@ -3630,10 +3296,9 @@ private:
 
         const CompactSensingMaskAnalysis compact_mask_analysis = analyze_compact_sensing_mask(cfg_);
         _shared_sensing_cfg.frame_decimation = cfg_.sensing.frame_decimation;
-        _shared_sensing_cfg.sensing_symbol_stride =
-            compact_mask_analysis.local_delay_doppler_supported
-                ? compact_mask_analysis.implicit_symbol_stride
-                : cfg_.sensing.symbol_stride;
+        _shared_sensing_cfg.sensing_symbol_stride = compact_mask_analysis.local_delay_doppler_supported
+                                                        ? compact_mask_analysis.implicit_symbol_stride
+                                                        : cfg_.sensing.symbol_stride;
         _shared_sensing_cfg.enable_mti = true;
         _shared_sensing_cfg.skip_sensing_fft = true;
         _shared_sensing_cfg.generation = 1;
@@ -3644,25 +3309,14 @@ private:
         bistatic_cfg.enable_system_delay_estimation = false;
         bistatic_cfg.enable_sensing_output = cfg_.network_output.bi_sensing_output_enabled;
         _bistatic_sensing_channel = std::make_unique<SensingChannel>(
-            cfg_,
-            bistatic_cfg,
-            SensingChannel::SensingRole::Bistatic,
-            cfg_.network_output.bi_sensing_ip,
-            cfg_.network_output.bi_sensing_port,
-            0,
-            running_,
-            nullptr,
-            nullptr,
-            nullptr,
+            cfg_, bistatic_cfg, SensingChannel::SensingRole::Bistatic, cfg_.network_output.bi_sensing_ip,
+            cfg_.network_output.bi_sensing_port, 0, running_, nullptr, nullptr, nullptr,
             [this](const std::string&, int) {
                 if (!_control_handler.send_heartbeat_to_last_peer()) {
                     _control_handler.send_heartbeat();
                 }
             },
-            [](size_t) {
-                return std::nullopt;
-            }
-        );
+            [](size_t) { return std::nullopt; });
         _bistatic_sensing_channel->apply_shared_cfg(_shared_sensing_cfg);
         _bistatic_sensing_channel->start_bistatic();
 
@@ -3673,19 +3327,16 @@ private:
     void init_data_processing() {
         // Initialize UDP output sender
         _udp_output_sender = std::make_unique<UdpSender>(
-            cfg_.network_output.udp_output_ip,
-            static_cast<uint16_t>(cfg_.network_output.udp_output_port),
-            cfg_.network_output.udp_egress_pacer,
-            LOG_MOD_ON(UdpEgressProfiling));
+            cfg_.network_output.udp_output_ip, static_cast<uint16_t>(cfg_.network_output.udp_output_port),
+            cfg_.network_output.udp_egress_pacer, LOG_MOD_ON(UdpEgressProfiling));
 
         // ARQ: configure DL RX window if enabled
         _arq_enabled = cfg_.network_output.arq_enabled;
         if (_arq_enabled) {
             _dl_arq_rx.configure(cfg_.network_output);
             _dl_arq_rx.set_direction(0); // downlink direction
-            LOG_G_INFO_M(ArqDl) << "[UE ARQ] DL RX enabled: window="
-                         << cfg_.network_output.arq_window_packets
-                         << " ordered=" << cfg_.network_output.arq_ordered_delivery;
+            LOG_G_INFO_M(ArqDl) << "[UE ARQ] DL RX enabled: window=" << cfg_.network_output.arq_window_packets
+                                << " ordered=" << cfg_.network_output.arq_ordered_delivery;
         }
     }
 
@@ -3693,7 +3344,7 @@ private:
         // Create new tune request
         radio::TuneRequest new_tune_req;
         new_tune_req.target_freq = current_rx_tune_.actual_rf_freq + detected_offset;
-        new_tune_req.rf_freq = current_rx_tune_.actual_rf_freq; // Keep LO unchanged
+        new_tune_req.rf_freq = current_rx_tune_.actual_rf_freq;                     // Keep LO unchanged
         new_tune_req.dsp_freq = current_rx_tune_.actual_dsp_freq + detected_offset; // Update DSP only
         new_tune_req.rf_freq_policy = radio::TunePolicy::Manual;
         new_tune_req.dsp_freq_policy = radio::TunePolicy::Manual;
@@ -3723,7 +3374,8 @@ private:
                 ? cfg_.uplink.duplex.ul_center_freq
                 : cfg_.downlink.center_freq;
         double tx_target_correction_hz = rx_dsp_correction_hz;
-        if (cfg_.uplink.duplex.mode == DuplexMode::FDD && cfg_.downlink.center_freq > 0.0 && ul_base_freq > 0.0) {
+        if (cfg_.uplink.duplex.mode == DuplexMode::FDD && cfg_.downlink.center_freq > 0.0 &&
+            ul_base_freq > 0.0) {
             tx_target_correction_hz *= ul_base_freq / cfg_.downlink.center_freq;
         }
 
@@ -3738,12 +3390,12 @@ private:
         current_ul_tx_tune_ = dev_->set_tx_freq(tx_tune_req, cfg_.uplink.tx_channel);
         if (LOG_MOD_ON(UlTx)) {
             LOG_RT_INFO_M(UlTx) << "[UL-TX] adjusted TX frequency with RX CFO correction: base="
-                          << format_freq_hz(ul_base_freq)
-                          << " Hz, target correction=" << format_freq_hz(tx_target_correction_hz)
-                          << " Hz, requested TX DSP=" << format_freq_hz(tx_dsp_correction_hz)
-                          << " Hz, actual RF=" << format_freq_hz(current_ul_tx_tune_.actual_rf_freq)
-                          << " Hz, DSP=" << format_freq_hz(current_ul_tx_tune_.actual_dsp_freq)
-                          << " Hz";
+                                << format_freq_hz(ul_base_freq)
+                                << " Hz, target correction=" << format_freq_hz(tx_target_correction_hz)
+                                << " Hz, requested TX DSP=" << format_freq_hz(tx_dsp_correction_hz)
+                                << " Hz, actual RF=" << format_freq_hz(current_ul_tx_tune_.actual_rf_freq)
+                                << " Hz, DSP=" << format_freq_hz(current_ul_tx_tune_.actual_dsp_freq)
+                                << " Hz";
         }
     }
     // eRTM plans only; the per-worker demod FFT plans are created in
@@ -3761,12 +3413,10 @@ private:
             }
             _ertm_os_ifft_in.resize(_ertm_oversampled_fft_size);
             _ertm_os_ifft_out.resize(_ertm_oversampled_fft_size);
-            _ertm_os_ifft_plan = fftwf_plan_dft_1d(
-                static_cast<int>(_ertm_oversampled_fft_size),
-                reinterpret_cast<fftwf_complex*>(_ertm_os_ifft_in.data()),
-                reinterpret_cast<fftwf_complex*>(_ertm_os_ifft_out.data()),
-                FFTW_BACKWARD,
-                FFTW_MEASURE);
+            _ertm_os_ifft_plan = fftwf_plan_dft_1d(static_cast<int>(_ertm_oversampled_fft_size),
+                                                   reinterpret_cast<fftwf_complex*>(_ertm_os_ifft_in.data()),
+                                                   reinterpret_cast<fftwf_complex*>(_ertm_os_ifft_out.data()),
+                                                   FFTW_BACKWARD, FFTW_MEASURE);
 
             _ertm_corr_a.resize(_ertm_oversampled_fft_size);
             _ertm_corr_b.resize(_ertm_oversampled_fft_size);
@@ -3784,28 +3434,24 @@ private:
             _ertm_corr_fft_a_plan = fftwf_plan_dft_1d(
                 static_cast<int>(_ertm_oversampled_fft_size),
                 reinterpret_cast<fftwf_complex*>(_ertm_corr_a.data()),
-                reinterpret_cast<fftwf_complex*>(_ertm_corr_a_freq.data()),
-                FFTW_FORWARD,
-                FFTW_MEASURE);
+                reinterpret_cast<fftwf_complex*>(_ertm_corr_a_freq.data()), FFTW_FORWARD, FFTW_MEASURE);
             _ertm_corr_fft_b_plan = fftwf_plan_dft_1d(
                 static_cast<int>(_ertm_oversampled_fft_size),
                 reinterpret_cast<fftwf_complex*>(_ertm_corr_b.data()),
-                reinterpret_cast<fftwf_complex*>(_ertm_corr_b_freq.data()),
-                FFTW_FORWARD,
-                FFTW_MEASURE);
+                reinterpret_cast<fftwf_complex*>(_ertm_corr_b_freq.data()), FFTW_FORWARD, FFTW_MEASURE);
             _ertm_corr_ifft_plan = fftwf_plan_dft_1d(
                 static_cast<int>(_ertm_oversampled_fft_size),
                 reinterpret_cast<fftwf_complex*>(_ertm_corr_a_freq.data()),
-                reinterpret_cast<fftwf_complex*>(_ertm_corr_out.data()),
-                FFTW_BACKWARD,
-                FFTW_MEASURE);
+                reinterpret_cast<fftwf_complex*>(_ertm_corr_out.data()), FFTW_BACKWARD, FFTW_MEASURE);
         }
     }
 
     void init_zmq_publishers() {
-        channel_pub_ = std::make_unique<ZmqByteSender>(cfg_.network_output.channel_ip, cfg_.network_output.channel_port);
+        channel_pub_ =
+            std::make_unique<ZmqByteSender>(cfg_.network_output.channel_ip, cfg_.network_output.channel_port);
         pdf_pub_ = std::make_unique<ZmqByteSender>(cfg_.network_output.pdf_ip, cfg_.network_output.pdf_port);
-        constellation_pub_ = std::make_unique<ZmqByteSender>(cfg_.network_output.constellation_ip, cfg_.network_output.constellation_port);
+        constellation_pub_ = std::make_unique<ZmqByteSender>(cfg_.network_output.constellation_ip,
+                                                             cfg_.network_output.constellation_port);
         if (uplink_self_channel_debug_enabled(cfg_)) {
             uplink_self_channel_pub_ = std::make_unique<ZmqByteSender>(
                 cfg_.network_output.uplink_self_channel_ip,
@@ -3814,44 +3460,38 @@ private:
                 cfg_.network_output.uplink_self_pdf_ip,
                 static_cast<uint16_t>(cfg_.network_output.uplink_self_pdf_port));
             LOG_G_INFO_M(UlTx) << "[UL-TX] self-channel debug streams: channel="
-                         << cfg_.network_output.uplink_self_channel_ip << ':' << cfg_.network_output.uplink_self_channel_port
-                         << ", pdf=" << cfg_.network_output.uplink_self_pdf_ip << ':'
-                         << cfg_.network_output.uplink_self_pdf_port;
+                               << cfg_.network_output.uplink_self_channel_ip << ':'
+                               << cfg_.network_output.uplink_self_channel_port
+                               << ", pdf=" << cfg_.network_output.uplink_self_pdf_ip << ':'
+                               << cfg_.network_output.uplink_self_pdf_port;
             // Full-frame self-ZC matched filter (diagnostic; see member comment).
             _uplink_self_scan_processor = std::make_unique<SyncProcessor>(
-                cfg_.samples_per_frame(),
-                cfg_.ofdm.fft_size,
-                cfg_.ofdm.cp_length,
-                _uplink_self_zc_freq);
+                cfg_.samples_per_frame(), cfg_.ofdm.fft_size, cfg_.ofdm.cp_length, _uplink_self_zc_freq);
             if (uplink_self_scan_spectrum_enabled(cfg_)) {
                 uplink_self_scan_pub_ = std::make_unique<ZmqByteSender>(
                     cfg_.network_output.uplink_self_scan_ip,
                     static_cast<uint16_t>(cfg_.network_output.uplink_self_scan_port));
                 LOG_G_INFO_M(UlTx) << "[UL-TX] self-scan spectrum stream: "
-                             << cfg_.network_output.uplink_self_scan_ip << ':'
-                             << cfg_.network_output.uplink_self_scan_port;
+                                   << cfg_.network_output.uplink_self_scan_ip << ':'
+                                   << cfg_.network_output.uplink_self_scan_port;
             }
         }
         if (cfg_.uplink.ertm_debug_output_enabled) {
-            ertm_debug_pub_ = std::make_unique<ZmqByteSender>(
-                cfg_.network_output.ertm_debug_ip,
-                static_cast<uint16_t>(cfg_.network_output.ertm_debug_port));
+            ertm_debug_pub_ =
+                std::make_unique<ZmqByteSender>(cfg_.network_output.ertm_debug_ip,
+                                                static_cast<uint16_t>(cfg_.network_output.ertm_debug_port));
             if (LOG_MOD_ON(Ertm)) {
-                LOG_G_INFO_M(Ertm) << "[eRTM] debug stream: "
-                             << cfg_.network_output.ertm_debug_ip << ':'
-                             << cfg_.network_output.ertm_debug_port;
+                LOG_G_INFO_M(Ertm) << "[eRTM] debug stream: " << cfg_.network_output.ertm_debug_ip << ':'
+                                   << cfg_.network_output.ertm_debug_port;
             }
         }
         if (cfg_.sync_tracking.hardware_sync) {
             ocxo_debug_sender_ = std::make_unique<OcxoDebugSender>(
-                cfg_.network_output.ocxo_debug_ip,
-                static_cast<uint16_t>(cfg_.network_output.ocxo_debug_port),
+                cfg_.network_output.ocxo_debug_ip, static_cast<uint16_t>(cfg_.network_output.ocxo_debug_port),
                 64);
-            LOG_G_INFO_M(Ocxo)
-                << "OCXO ZeroMQ debug stream: bind="
-                << cfg_.network_output.ocxo_debug_ip << ':'
-                << cfg_.network_output.ocxo_debug_port
-                << ", protocol=OCXODBG3, channels=16, pps_diagnostics=exact";
+            LOG_G_INFO_M(Ocxo) << "OCXO ZeroMQ debug stream: bind=" << cfg_.network_output.ocxo_debug_ip
+                               << ':' << cfg_.network_output.ocxo_debug_port
+                               << ", protocol=OCXODBG3, channels=16, pps_diagnostics=exact";
         }
     }
 
@@ -3864,7 +3504,7 @@ private:
         }
         if (warn && dropped > 0) {
             LOG_RT_WARN_M(Recovery) << "[UE recovery] dropping " << dropped
-                          << " queued RX frames: reason=" << reason;
+                                    << " queued RX frames: reason=" << reason;
         }
         return dropped;
     }
@@ -3875,12 +3515,12 @@ private:
         sync_queue_.clear();
         if (dropped_sync > 0) {
             LOG_RT_WARN_M(Recovery) << "[UE recovery] dropping " << dropped_sync
-                          << " queued sync batches: generation="
-                          << _sync_generation.load(std::memory_order_acquire);
+                                    << " queued sync batches: generation="
+                                    << _sync_generation.load(std::memory_order_acquire);
         }
         if (dropped_frames > 0 || dropped_sync > 0) {
-            LOG_RT_WARN_M(Recovery) << "[UE recovery] queue clear complete: rx_frames="
-                          << dropped_frames << ", sync_batches=" << dropped_sync;
+            LOG_RT_WARN_M(Recovery) << "[UE recovery] queue clear complete: rx_frames=" << dropped_frames
+                                    << ", sync_batches=" << dropped_sync;
         }
     }
 
@@ -3895,40 +3535,28 @@ private:
         return out;
     }
 
-    void _log_rx_timestamp_boundary(
-        const char* context,
-        int64_t timestamp_ns,
-        int64_t sample_adjust,
-        bool update_previous_delta)
-    {
+    void _log_rx_timestamp_boundary(const char* context, int64_t timestamp_ns, int64_t sample_adjust,
+                                    bool update_previous_delta) {
         if (!LOG_MOD_ON(Recovery)) {
             return;
         }
-        const int64_t start_ns =
-            _rx_stream_start_time_ns.load(std::memory_order_acquire);
-        const int64_t frame_samples =
-            static_cast<int64_t>(cfg_.samples_per_frame());
+        const int64_t start_ns = _rx_stream_start_time_ns.load(std::memory_order_acquire);
+        const int64_t frame_samples = static_cast<int64_t>(cfg_.samples_per_frame());
         const double rate = _rx_rate_hz();
-        if (timestamp_ns < 0 || start_ns < 0 || frame_samples <= 0 ||
-            !(rate > 0.0)) {
+        if (timestamp_ns < 0 || start_ns < 0 || frame_samples <= 0 || !(rate > 0.0)) {
             LOG_RT_WARN_M(Recovery) << "[UE recovery] rx_timestamp_boundary context=" << context
-                          << ", valid=0"
-                          << ", timestamp_ns=" << timestamp_ns
-                          << ", stream_start_ns=" << start_ns
-                          << ", sample_adjust=" << sample_adjust
-                          << ", frame_samples=" << frame_samples;
+                                    << ", valid=0"
+                                    << ", timestamp_ns=" << timestamp_ns << ", stream_start_ns=" << start_ns
+                                    << ", sample_adjust=" << sample_adjust
+                                    << ", frame_samples=" << frame_samples;
             return;
         }
 
         // Same actual RX rate used by timeline configure / stamp boundary.
-        const double raw_offset =
-            static_cast<double>(timestamp_ns - start_ns) *
-            rate * 1.0e-9;
-        const int64_t raw_offset_samples =
-            static_cast<int64_t>(std::llround(raw_offset));
+        const double raw_offset = static_cast<double>(timestamp_ns - start_ns) * rate * 1.0e-9;
+        const int64_t raw_offset_samples = static_cast<int64_t>(std::llround(raw_offset));
         const int64_t adjusted_offset_samples = raw_offset_samples + sample_adjust;
-        const int64_t phase_samples =
-            _positive_mod_i64(adjusted_offset_samples, frame_samples);
+        const int64_t phase_samples = _positive_mod_i64(adjusted_offset_samples, frame_samples);
         int64_t nearest_boundary_error = phase_samples;
         if (nearest_boundary_error > frame_samples / 2) {
             nearest_boundary_error -= frame_samples;
@@ -3937,37 +3565,24 @@ private:
         int64_t delta_from_previous = std::numeric_limits<int64_t>::min();
         if (update_previous_delta) {
             const int64_t previous =
-                _last_rx_boundary_offset_samples.exchange(
-                    adjusted_offset_samples,
-                    std::memory_order_acq_rel);
+                _last_rx_boundary_offset_samples.exchange(adjusted_offset_samples, std::memory_order_acq_rel);
             if (previous != std::numeric_limits<int64_t>::min()) {
                 delta_from_previous = adjusted_offset_samples - previous;
             }
         }
 
-        LOG_RT_WARN_M(Recovery) << "[UE recovery] rx_timestamp_boundary context=" << context
-                      << ", valid=1"
-                      << ", restart_epoch="
-                      << _rx_stream_start_restart_epoch.load(std::memory_order_acquire)
-                      << ", generation="
-                      << _sync_generation.load(std::memory_order_acquire)
-                      << ", timestamp_ns=" << timestamp_ns
-                      << ", stream_start_ns=" << start_ns
-                      << ", raw_offset_samples=" << raw_offset_samples
-                      << ", sample_adjust=" << sample_adjust
-                      << ", adjusted_offset_samples=" << adjusted_offset_samples
-                      << ", frame_index_floor="
-                      << (adjusted_offset_samples / frame_samples)
-                      << ", phase_samples=" << phase_samples
-                      << ", nearest_boundary_error=" << nearest_boundary_error
-                      << ", delta_from_previous="
-                      << (delta_from_previous == std::numeric_limits<int64_t>::min()
-                              ? 0
-                              : delta_from_previous)
-                      << ", has_previous="
-                      << (delta_from_previous == std::numeric_limits<int64_t>::min()
-                              ? 0
-                              : 1);
+        LOG_RT_WARN_M(Recovery)
+            << "[UE recovery] rx_timestamp_boundary context=" << context << ", valid=1"
+            << ", restart_epoch=" << _rx_stream_start_restart_epoch.load(std::memory_order_acquire)
+            << ", generation=" << _sync_generation.load(std::memory_order_acquire)
+            << ", timestamp_ns=" << timestamp_ns << ", stream_start_ns=" << start_ns
+            << ", raw_offset_samples=" << raw_offset_samples << ", sample_adjust=" << sample_adjust
+            << ", adjusted_offset_samples=" << adjusted_offset_samples
+            << ", frame_index_floor=" << (adjusted_offset_samples / frame_samples)
+            << ", phase_samples=" << phase_samples << ", nearest_boundary_error=" << nearest_boundary_error
+            << ", delta_from_previous="
+            << (delta_from_previous == std::numeric_limits<int64_t>::min() ? 0 : delta_from_previous)
+            << ", has_previous=" << (delta_from_previous == std::numeric_limits<int64_t>::min() ? 0 : 1);
     }
 
     void _reset_for_reacquisition() {
@@ -3992,17 +3607,14 @@ private:
                 }
                 _hw_sync->rebase_frequency_control_slew();
             }
-            LOG_RT_INFO_M(Ocxo)
-                << "OCXO reacquisition hold started after sync reset"
-                << " stage="
-                << (_ocxo_discipliner
-                        ? OCXODiscipliner::stage_name(
-                              _ocxo_discipliner->stage())
-                        : "inactive")
-                << " preserve_s="
-                << OCXODiscipliner::kReacquisitionModeHoldS
-                << " ppm=" << (_hw_sync ? _hw_sync->current_offset_ppm() : 0.0)
-                << " word=" << (_hw_sync ? _hw_sync->current_word() : 0);
+            LOG_RT_INFO_M(Ocxo) << "OCXO reacquisition hold started after sync reset"
+                                << " stage="
+                                << (_ocxo_discipliner
+                                        ? OCXODiscipliner::stage_name(_ocxo_discipliner->stage())
+                                        : "inactive")
+                                << " preserve_s=" << OCXODiscipliner::kReacquisitionModeHoldS
+                                << " ppm=" << (_hw_sync ? _hw_sync->current_offset_ppm() : 0.0)
+                                << " word=" << (_hw_sync ? _hw_sync->current_word() : 0);
         }
         _enter_sync_search_state();
         _mute_uplink_tx_gain_for_sync_search();
@@ -4016,8 +3628,7 @@ private:
         }
         const size_t symbol_len = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
         const auto preamble = SyncProcessor::validate_sync_preamble(
-            frame.frame_data, cfg_.ofdm.sync_pos * symbol_len,
-            cfg_.ofdm.fft_size, cfg_.ofdm.cp_length,
+            frame.frame_data, cfg_.ofdm.sync_pos * symbol_len, cfg_.ofdm.fft_size, cfg_.ofdm.cp_length,
             cfg_.ofdm.enable_sec_sync_symbol, cfo_training_sequence_enabled(cfg_),
             cfg_.ofdm.cfo_training_period_samples, cfg_.rf_sampling.sample_rate);
         if (preamble.valid) {
@@ -4027,11 +3638,10 @@ private:
         if (_preamble_bad_count < _reset_hold_frames) {
             ++_preamble_bad_count;
         }
-        LOG_RT_WARN_HZ_M(Sync, 2)
-            << "[sync] Dropping frame with mismatched preamble"
-            << ": count=" << _preamble_bad_count << "/" << _reset_hold_frames
-            << ", repeated_zc_metric=" << preamble.repeated_zc_metric
-            << ", cfo_training_metric=" << preamble.cfo_training_metric;
+        LOG_RT_WARN_HZ_M(Sync, 2) << "[sync] Dropping frame with mismatched preamble"
+                                  << ": count=" << _preamble_bad_count << "/" << _reset_hold_frames
+                                  << ", repeated_zc_metric=" << preamble.repeated_zc_metric
+                                  << ", cfo_training_metric=" << preamble.cfo_training_metric;
         if (_preamble_bad_count >= _reset_hold_frames &&
             _control_time_gates.allow_reset(frame.usrp_time_ns)) {
             LOG_RT_WARN_M(Sync) << "[sync] RESET Persistent preamble mismatch";
@@ -4055,14 +3665,8 @@ private:
         const bool log_agc = LOG_MOD_ON(Agc);
         double search_gain_db = 0.0;
         const bool reset_search_gain = _sync_search_gain_sweep.reset_to_default(
-            [this](double gain_db) {
-                dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
-            },
-            [this](double gain_db) {
-                _rx_agc.sync_to_gain(gain_db);
-            },
-            &search_gain_db
-        );
+            [this](double gain_db) { dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel); },
+            [this](double gain_db) { _rx_agc.sync_to_gain(gain_db); }, &search_gain_db);
         if (reset_search_gain && log_agc) {
             LOG_RT_INFO_M(Agc) << "Search RX AGC reset gain to default: " << search_gain_db << " dB";
         }
@@ -4078,8 +3682,8 @@ private:
         const size_t dropped_sync = sync_queue_.size();
         sync_queue_.clear();
         if (dropped_sync > 0) {
-            LOG_RT_WARN_M(Recovery) << "[UE recovery] entering sync search dropped "
-                          << dropped_sync << " queued sync batches";
+            LOG_RT_WARN_M(Recovery) << "[UE recovery] entering sync search dropped " << dropped_sync
+                                    << " queued sync batches";
         }
         state_ = RxState::SYNC_SEARCH;
     }
@@ -4103,31 +3707,25 @@ private:
             if (timed_start) {
                 cmd.time_spec = start_time;
                 const int64_t start_time_ns = time_spec_to_ns(start_time);
-                const uint64_t restart_epoch =
-                    _stream_restart_count.load(std::memory_order_acquire);
+                const uint64_t restart_epoch = _stream_restart_count.load(std::memory_order_acquire);
                 _rx_stream_start_time_ns.store(start_time_ns, std::memory_order_release);
                 _rx_stream_start_restart_epoch.store(restart_epoch, std::memory_order_release);
                 _rx_boundary_log_remaining.store(16, std::memory_order_release);
-                _last_rx_boundary_offset_samples.store(
-                    std::numeric_limits<int64_t>::min(),
-                    std::memory_order_release);
-                LOG_G_INFO_M(Radio) << "[UE] timed RX stream start at "
-                             << start_time.get_real_secs()
-                             << " s, shared with UL-TX";
+                _last_rx_boundary_offset_samples.store(std::numeric_limits<int64_t>::min(),
+                                                       std::memory_order_release);
+                LOG_G_INFO_M(Radio) << "[UE] timed RX stream start at " << start_time.get_real_secs()
+                                    << " s, shared with UL-TX";
                 if (LOG_MOD_ON(Recovery)) {
-                    LOG_RT_WARN_M(Recovery) << "[UE recovery] rx_stream_anchor start_time="
-                                  << start_time.get_real_secs()
-                                  << ", start_time_ns=" << start_time_ns
-                                  << ", restart_epoch=" << restart_epoch
-                                  << ", generation="
-                                  << _sync_generation.load(std::memory_order_acquire)
-                                  << ", frame_samples=" << cfg_.samples_per_frame();
+                    LOG_RT_WARN_M(Recovery)
+                        << "[UE recovery] rx_stream_anchor start_time=" << start_time.get_real_secs()
+                        << ", start_time_ns=" << start_time_ns << ", restart_epoch=" << restart_epoch
+                        << ", generation=" << _sync_generation.load(std::memory_order_acquire)
+                        << ", frame_samples=" << cfg_.samples_per_frame();
                 }
             } else {
                 _rx_stream_start_time_ns.store(-1, std::memory_order_release);
-                _rx_stream_start_restart_epoch.store(
-                    _stream_restart_count.load(std::memory_order_acquire),
-                    std::memory_order_release);
+                _rx_stream_start_restart_epoch.store(_stream_restart_count.load(std::memory_order_acquire),
+                                                     std::memory_order_release);
                 LOG_G_INFO_M(Radio) << "[UE] immediate RX stream start";
             }
             rx_stream_->issue_stream_cmd(cmd);
@@ -4144,35 +3742,28 @@ private:
 
         while (running_.load()) {
             const bool tx_requested_restart =
-                _uplink_tx &&
-                (_uplink_tx->tx_error_count().load(std::memory_order_relaxed) !=
-                 _handled_ul_tx_error_count.load(std::memory_order_relaxed));
+                _uplink_tx && (_uplink_tx->tx_error_count().load(std::memory_order_relaxed) !=
+                               _handled_ul_tx_error_count.load(std::memory_order_relaxed));
             const bool stream_restart_requested =
                 _stream_restart_requested.exchange(false, std::memory_order_acq_rel);
             if (stream_restart_requested || tx_requested_restart) {
                 uint64_t restart_epoch = 0;
                 if (stream_restart_requested) {
-                    restart_epoch =
-                        _stream_restart_pending_epoch.exchange(0, std::memory_order_acq_rel);
+                    restart_epoch = _stream_restart_pending_epoch.exchange(0, std::memory_order_acq_rel);
                 }
                 if (restart_epoch == 0) {
-                    restart_epoch =
-                        _stream_restart_count.fetch_add(1, std::memory_order_relaxed) + 1;
+                    restart_epoch = _stream_restart_count.fetch_add(1, std::memory_order_relaxed) + 1;
                 }
                 if (LOG_MOD_ON(Recovery)) {
-                    LOG_RT_WARN_M(Recovery) << "[UE recovery] shared_restart_begin restart_epoch="
-                                  << restart_epoch
-                                  << ", stream_restart_requested="
-                                  << stream_restart_requested
-                                  << ", tx_requested_restart=" << tx_requested_restart
-                                  << ", state_before="
-                                  << static_cast<int>(state_.load(std::memory_order_relaxed))
-                                  << ", sync_generation_before="
-                                  << _sync_generation.load(std::memory_order_relaxed)
-                                  << ", pending_alignment_id="
-                                  << _pending_alignment_id.load(std::memory_order_relaxed)
-                                  << ", ul_tx_rx_shift_before="
-                                  << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
+                    LOG_RT_WARN_M(Recovery)
+                        << "[UE recovery] shared_restart_begin restart_epoch=" << restart_epoch
+                        << ", stream_restart_requested=" << stream_restart_requested
+                        << ", tx_requested_restart=" << tx_requested_restart
+                        << ", state_before=" << static_cast<int>(state_.load(std::memory_order_relaxed))
+                        << ", sync_generation_before=" << _sync_generation.load(std::memory_order_relaxed)
+                        << ", pending_alignment_id=" << _pending_alignment_id.load(std::memory_order_relaxed)
+                        << ", ul_tx_rx_shift_before="
+                        << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
                 }
                 if (_uplink_tx) {
                     _handled_ul_tx_error_count.store(
@@ -4184,36 +3775,31 @@ private:
                 _reset_receive_state_after_stream_restart(restart_epoch);
                 if (_uplink_tx && stream_start_time.get_real_secs() > 0.0) {
                     _uplink_tx->reschedule_timed_tx(stream_start_time, restart_epoch);
-                    const bool tx_restart_submitted =
-                        _uplink_tx->wait_for_restart_submitted(restart_epoch);
+                    const bool tx_restart_submitted = _uplink_tx->wait_for_restart_submitted(restart_epoch);
                     if (!tx_restart_submitted) {
                         LOG_RT_WARN_M(Recovery) << "[UE recovery] timed UL-TX restart was not submitted "
-                                      << "before RX restart; restart_epoch=" << restart_epoch
-                                      << ", start_time=" << stream_start_time.get_real_secs();
+                                                << "before RX restart; restart_epoch=" << restart_epoch
+                                                << ", start_time=" << stream_start_time.get_real_secs();
                     } else if (LOG_MOD_ON(Recovery)) {
-                        LOG_RT_WARN_M(Recovery) << "[UE recovery] timed UL-TX restart submitted before RX start"
-                                      << ", restart_epoch=" << restart_epoch
-                                      << ", start_time=" << stream_start_time.get_real_secs();
+                        LOG_RT_WARN_M(Recovery)
+                            << "[UE recovery] timed UL-TX restart submitted before RX start"
+                            << ", restart_epoch=" << restart_epoch
+                            << ", start_time=" << stream_start_time.get_real_secs();
                     }
                 }
                 issue_start(stream_start_time);
-                LOG_RT_WARN_M(Recovery) << "[UE] shared RX/UL-TX restart at "
-                              << stream_start_time.get_real_secs() << " s";
+                LOG_RT_WARN_M(Recovery)
+                    << "[UE] shared RX/UL-TX restart at " << stream_start_time.get_real_secs() << " s";
                 if (LOG_MOD_ON(Recovery)) {
-                    LOG_RT_WARN_M(Recovery) << "[UE recovery] shared_restart_applied start_time="
-                                  << stream_start_time.get_real_secs()
-                                  << ", restart_epoch=" << restart_epoch
-                                  << ", stream_restart_requested="
-                                  << stream_restart_requested
-                                  << ", tx_requested_restart=" << tx_requested_restart
-                                  << ", handled_ul_tx_errors="
-                                  << _handled_ul_tx_error_count.load(std::memory_order_relaxed)
-                                  << ", stream_restart_count="
-                                  << _stream_restart_count.load(std::memory_order_relaxed)
-                                  << ", next_state="
-                                  << static_cast<int>(state_.load(std::memory_order_relaxed))
-                                  << ", sync_generation="
-                                  << _sync_generation.load(std::memory_order_relaxed);
+                    LOG_RT_WARN_M(Recovery)
+                        << "[UE recovery] shared_restart_applied start_time="
+                        << stream_start_time.get_real_secs() << ", restart_epoch=" << restart_epoch
+                        << ", stream_restart_requested=" << stream_restart_requested
+                        << ", tx_requested_restart=" << tx_requested_restart << ", handled_ul_tx_errors="
+                        << _handled_ul_tx_error_count.load(std::memory_order_relaxed)
+                        << ", stream_restart_count=" << _stream_restart_count.load(std::memory_order_relaxed)
+                        << ", next_state=" << static_cast<int>(state_.load(std::memory_order_relaxed))
+                        << ", sync_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 }
                 continue;
             }
@@ -4242,14 +3828,11 @@ private:
      */
     void handle_sync_search(radio::RxMetadata& md) {
         SyncBatch* sync_batch = sync_queue_.producer_slot();
-        AlignedVector& target_buffer =
-            (sync_batch != nullptr) ? sync_batch->data : _sync_scratch_buffer;
-        const uint64_t batch_generation =
-            _sync_generation.load(std::memory_order_acquire);
+        AlignedVector& target_buffer = (sync_batch != nullptr) ? sync_batch->data : _sync_scratch_buffer;
+        const uint64_t batch_generation = _sync_generation.load(std::memory_order_acquire);
 
         int64_t first_time_ns = -1;
-        size_t received = rx_stream_->recv(
-            target_buffer.data(), cfg_.sync_samples(), md);
+        size_t received = rx_stream_->recv(target_buffer.data(), cfg_.sync_samples(), md);
         bool restart_read = false;
         if (_handle_rx_metadata_error(md, "sync search", &restart_read) && restart_read) {
             received = 0;
@@ -4261,15 +3844,15 @@ private:
         if (sync_batch == nullptr) {
             if (running_.load(std::memory_order_relaxed)) {
                 LOG_RT_WARN_HZ_M(Sync, 5) << "UE sync queue full; dropping newly received sync batch"
-                                << ": received_samples=" << received;
+                                          << ": received_samples=" << received;
             }
             return;
         }
         if (received < cfg_.sync_samples()) {
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
-                LOG_RT_WARN_HZ_M(Sync, 5) << "UE sync read ended early; dropping partial sync batch"
-                                << ": received_samples=" << received
-                                << ", expected_samples=" << cfg_.sync_samples();
+                LOG_RT_WARN_HZ_M(Sync, 5)
+                    << "UE sync read ended early; dropping partial sync batch"
+                    << ": received_samples=" << received << ", expected_samples=" << cfg_.sync_samples();
             }
             return;
         }
@@ -4278,8 +3861,7 @@ private:
             LOG_RT_WARN_HZ_M(Recovery, 5)
                 << "UE sync generation changed before enqueue; dropping completed sync batch"
                 << ": batch_generation=" << batch_generation
-                << ", current_generation="
-                << _sync_generation.load(std::memory_order_relaxed);
+                << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
             return;
         }
         sync_batch->usrp_time_ns = first_time_ns;
@@ -4295,22 +3877,17 @@ private:
      * used for timing adjustments during normal operation.
      */
     void handle_alignment(radio::RxMetadata& md) {
-        const bool do_latency_profile =
-            LOG_MOD_ON(DemodProfiling);
+        const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
         const int alignment_samples = discard_samples_.load(std::memory_order_relaxed);
-        const uint64_t alignment_id =
-            _pending_alignment_id.load(std::memory_order_relaxed);
+        const uint64_t alignment_id = _pending_alignment_id.load(std::memory_order_relaxed);
         const uint64_t alignment_restart_epoch =
             _pending_alignment_restart_epoch.load(std::memory_order_relaxed);
-        const uint64_t alignment_generation =
-            _pending_alignment_generation.load(std::memory_order_relaxed);
+        const uint64_t alignment_generation = _pending_alignment_generation.load(std::memory_order_relaxed);
         const size_t frame_samples = cfg_.samples_per_frame();
-        const size_t negative_shift = (alignment_samples < 0)
-            ? std::min<size_t>(static_cast<size_t>(-alignment_samples), frame_samples)
-            : 0;
-        const size_t positive_shift = (alignment_samples > 0)
-            ? static_cast<size_t>(alignment_samples)
-            : 0;
+        const size_t negative_shift =
+            (alignment_samples < 0) ? std::min<size_t>(static_cast<size_t>(-alignment_samples), frame_samples)
+                                    : 0;
+        const size_t positive_shift = (alignment_samples > 0) ? static_cast<size_t>(alignment_samples) : 0;
         const size_t total_read = frame_samples + positive_shift - negative_shift;
         AlignedVector temp_buf(total_read);
         int64_t frame_time_ns = -1;
@@ -4324,17 +3901,13 @@ private:
         }
         if (received < total_read) {
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
-                LOG_RT_WARN_M(Recovery) << "[UE recovery] alignment_rx_abort alignment_id="
-                              << alignment_id
-                              << ", alignment=" << alignment_samples
-                              << ", restart_epoch=" << alignment_restart_epoch
-                              << ", scheduled_generation=" << alignment_generation
-                              << ", current_generation="
-                              << _sync_generation.load(std::memory_order_acquire)
-                              << ", received=" << received
-                              << "/" << total_read
-                              << ", restart_pending="
-                              << _stream_restart_requested.load(std::memory_order_acquire);
+                LOG_RT_WARN_M(Recovery)
+                    << "[UE recovery] alignment_rx_abort alignment_id=" << alignment_id
+                    << ", alignment=" << alignment_samples << ", restart_epoch=" << alignment_restart_epoch
+                    << ", scheduled_generation=" << alignment_generation
+                    << ", current_generation=" << _sync_generation.load(std::memory_order_acquire)
+                    << ", received=" << received << "/" << total_read
+                    << ", restart_pending=" << _stream_restart_requested.load(std::memory_order_acquire);
             }
             return;
         }
@@ -4348,15 +3921,13 @@ private:
         // to the raw first-sample metadata time (same convention as boundary logs).
         _stamp_rx_air_frame(frame, frame_time_ns, static_cast<int64_t>(alignment_samples));
         if (positive_shift > 0) {
-            LOG_RT_INFO_M(Recovery)
-                << "UE alignment is dropping " << positive_shift
-                << " leading RX samples to advance the frame boundary"
-                << ": alignment_id=" << alignment_id;
+            LOG_RT_INFO_M(Recovery) << "UE alignment is dropping " << positive_shift
+                                    << " leading RX samples to advance the frame boundary"
+                                    << ": alignment_id=" << alignment_id;
         } else if (negative_shift > 0) {
-            LOG_RT_INFO_M(Recovery)
-                << "UE alignment is padding " << negative_shift
-                << " leading samples because the aligned RX frame has no data for them"
-                << ": alignment_id=" << alignment_id;
+            LOG_RT_INFO_M(Recovery) << "UE alignment is padding " << negative_shift
+                                    << " leading samples because the aligned RX frame has no data for them"
+                                    << ": alignment_id=" << alignment_id;
         }
         // Fresh acquisition: re-anchor the UL-TX window to this committed RX
         // frame's boundary phase on the timed grid. Uses the same reference as
@@ -4366,46 +3937,33 @@ private:
         // UE's own uplink ZC landing at the uplink window inside its own RX
         // frame across restarts, instead of drifting by the sync read's grid
         // misalignment.
-        if (_pending_alignment_fresh.exchange(false, std::memory_order_relaxed) &&
-            frame_time_ns >= 0) {
-            const int64_t start_ns =
-                _rx_stream_start_time_ns.load(std::memory_order_acquire);
+        if (_pending_alignment_fresh.exchange(false, std::memory_order_relaxed) && frame_time_ns >= 0) {
+            const int64_t start_ns = _rx_stream_start_time_ns.load(std::memory_order_acquire);
             const int64_t fs = static_cast<int64_t>(frame_samples);
             const double rate = _rx_rate_hz();
             if (start_ns >= 0 && fs > 0 && rate > 0.0) {
                 // Use actual (possibly coerced) RX rate — must match timeline.
-                const int64_t raw_offset_samples =
-                    static_cast<int64_t>(std::llround(
-                        static_cast<double>(frame_time_ns - start_ns) *
-                        rate * 1.0e-9));
+                const int64_t raw_offset_samples = static_cast<int64_t>(
+                    std::llround(static_cast<double>(frame_time_ns - start_ns) * rate * 1.0e-9));
                 const int64_t boundary_offset_samples =
                     raw_offset_samples + static_cast<int64_t>(alignment_samples);
-                const int64_t grid_phase_samples =
-                    _positive_mod_i64(boundary_offset_samples, fs);
-                _reconstruct_uplink_tx_rx_alignment_absolute(
-                    grid_phase_samples, alignment_id, alignment_restart_epoch);
+                const int64_t grid_phase_samples = _positive_mod_i64(boundary_offset_samples, fs);
+                _reconstruct_uplink_tx_rx_alignment_absolute(grid_phase_samples, alignment_id,
+                                                             alignment_restart_epoch);
             }
         }
         // The alignment read above has now committed the new RX coordinate.
-        const int32_t committed_alignment =
-            _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
-        _committed_uplink_tx_rx_alignment_shift.store(
-            committed_alignment, std::memory_order_release);
+        const int32_t committed_alignment = _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
+        _committed_uplink_tx_rx_alignment_shift.store(committed_alignment, std::memory_order_release);
         frame.ertm_rx_alignment_shift_samples = committed_alignment;
         if (positive_shift > 0) {
-            std::copy(temp_buf.begin() + positive_shift,
-                    temp_buf.begin() + positive_shift + frame_samples,
-                    frame.frame_data.begin());
+            std::copy(temp_buf.begin() + positive_shift, temp_buf.begin() + positive_shift + frame_samples,
+                      frame.frame_data.begin());
         } else if (negative_shift > 0) {
-            std::fill(frame.frame_data.begin(), frame.frame_data.end(),
-                      std::complex<float>(0.0f, 0.0f));
-            std::copy(temp_buf.begin(),
-                    temp_buf.end(),
-                    frame.frame_data.begin() + negative_shift);
+            std::fill(frame.frame_data.begin(), frame.frame_data.end(), std::complex<float>(0.0f, 0.0f));
+            std::copy(temp_buf.begin(), temp_buf.end(), frame.frame_data.begin() + negative_shift);
         } else {
-            std::copy(temp_buf.begin(),
-                    temp_buf.begin() + frame_samples,
-                    frame.frame_data.begin());
+            std::copy(temp_buf.begin(), temp_buf.begin() + frame_samples, frame.frame_data.begin());
         }
 
         // Publish applied receipt before queue push so process_proc can clear
@@ -4419,42 +3977,29 @@ private:
             // above already recorded the applied alignment_id.
             if (running_.load(std::memory_order_relaxed)) {
                 LOG_RT_WARN_HZ_M(Sync, 5)
-                    << "[delay_track] alignment_frame_drop queue_full alignment="
-                    << alignment_samples
-                    << " alignment_id=" << alignment_id
-                    << " depth=" << frame_queue_.size()
-                    << "/" << frame_queue_.capacity()
-                    << " (latch clears via applied side-channel; IQ frame lost)";
+                    << "[delay_track] alignment_frame_drop queue_full alignment=" << alignment_samples
+                    << " alignment_id=" << alignment_id << " depth=" << frame_queue_.size() << "/"
+                    << frame_queue_.capacity() << " (latch clears via applied side-channel; IQ frame lost)";
             }
             _rx_frame_pool.release(std::move(frame));
         }
         if (LOG_MOD_ON(Recovery)) {
-            LOG_RT_WARN_M(Recovery) << "[UE recovery] alignment_rx_commit alignment_id="
-                          << alignment_id
-                          << ", alignment=" << alignment_samples
-                          << ", restart_epoch=" << alignment_restart_epoch
-                          << ", scheduled_generation=" << alignment_generation
-                          << ", frame_generation="
-                          << _sync_generation.load(std::memory_order_acquire)
-                          << ", frame_time_ns=" << frame_time_ns
-                          << ", total_read=" << total_read
-                          << ", positive_shift=" << positive_shift
-                          << ", negative_shift=" << negative_shift
-                          << ", restart_pending="
-                          << _stream_restart_requested.load(std::memory_order_acquire);
-            _log_rx_timestamp_boundary(
-                "alignment_raw_first",
-                frame_time_ns,
-                0,
-                false);
-            _log_rx_timestamp_boundary(
-                "alignment_output_frame_start",
-                frame_time_ns,
-                static_cast<int64_t>(alignment_samples),
-                true);
+            LOG_RT_WARN_M(Recovery) << "[UE recovery] alignment_rx_commit alignment_id=" << alignment_id
+                                    << ", alignment=" << alignment_samples
+                                    << ", restart_epoch=" << alignment_restart_epoch
+                                    << ", scheduled_generation=" << alignment_generation
+                                    << ", frame_generation="
+                                    << _sync_generation.load(std::memory_order_acquire)
+                                    << ", frame_time_ns=" << frame_time_ns << ", total_read=" << total_read
+                                    << ", positive_shift=" << positive_shift
+                                    << ", negative_shift=" << negative_shift << ", restart_pending="
+                                    << _stream_restart_requested.load(std::memory_order_acquire);
+            _log_rx_timestamp_boundary("alignment_raw_first", frame_time_ns, 0, false);
+            _log_rx_timestamp_boundary("alignment_output_frame_start", frame_time_ns,
+                                       static_cast<int64_t>(alignment_samples), true);
         }
-//        LOG_G_INFO_M(Root) << "Alignment done, moving "<< discard_samples_<< " samples" << std::endl;
-//        LOG_G_INFO_M(Root) <<  discard_samples_<< std::endl;
+        //        LOG_G_INFO_M(Root) << "Alignment done, moving "<< discard_samples_<< " samples" << std::endl;
+        //        LOG_G_INFO_M(Root) <<  discard_samples_<< std::endl;
         _set_uplink_waveform_enabled(true);
         state_ = RxState::NORMAL;
     }
@@ -4466,8 +4011,7 @@ private:
      * for processing.
      */
     void handle_normal_rx(radio::RxMetadata& md) {
-        const bool do_latency_profile =
-            LOG_MOD_ON(DemodProfiling);
+        const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
         frame.Alignment = 0;
@@ -4477,8 +4021,7 @@ private:
         frame.generation = _sync_generation.load(std::memory_order_acquire);
         frame.ertm_rx_alignment_shift_samples = 0;
         int64_t raw_first_ns = -1;
-        size_t received = rx_stream_->recv(
-            frame.frame_data.data(), cfg_.samples_per_frame(), md);
+        size_t received = rx_stream_->recv(frame.frame_data.data(), cfg_.samples_per_frame(), md);
         bool restart_read = false;
         if (_handle_rx_metadata_error(md, "normal", &restart_read) && restart_read) {
             received = 0;
@@ -4495,21 +4038,13 @@ private:
             // sensing never pair h_est of frame N with a later schedule update.
             frame.ertm_rx_alignment_shift_samples =
                 _committed_uplink_tx_rx_alignment_shift.load(std::memory_order_acquire);
-            uint32_t remaining =
-                _rx_boundary_log_remaining.load(std::memory_order_acquire);
+            uint32_t remaining = _rx_boundary_log_remaining.load(std::memory_order_acquire);
             while (remaining > 0 &&
                    !_rx_boundary_log_remaining.compare_exchange_weak(
-                       remaining,
-                       remaining - 1,
-                       std::memory_order_acq_rel,
-                       std::memory_order_acquire)) {
+                       remaining, remaining - 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
             }
             if (remaining > 0) {
-                _log_rx_timestamp_boundary(
-                    "normal_frame_start",
-                    frame.usrp_time_ns,
-                    0,
-                    true);
+                _log_rx_timestamp_boundary("normal_frame_start", frame.usrp_time_ns, 0, true);
             }
             if (do_latency_profile) {
                 frame.host_enqueue_time_ns = host_now_ns();
@@ -4524,8 +4059,7 @@ private:
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
                 LOG_RT_WARN_HZ_M(Recovery, 5)
                     << "UE normal RX read ended early; dropping partial frame"
-                    << ": received_samples=" << received
-                    << ", expected_samples=" << cfg_.samples_per_frame();
+                    << ": received_samples=" << received << ", expected_samples=" << cfg_.samples_per_frame();
             }
             _rx_frame_pool.release(std::move(frame));
         }
@@ -4552,8 +4086,7 @@ private:
         constexpr float kCfoTrainingMetricThreshold = 0.10f;
         const size_t local_zc_search_radius = 2 * cfg_.ofdm.cp_length;
         const bool log_sync_profile = LOG_MOD_ON(Sync);
-        const bool collect_alias_candidates =
-            log_sync_profile || cfo_training_sequence_enabled(cfg_);
+        const bool collect_alias_candidates = log_sync_profile || cfo_training_sequence_enabled(cfg_);
 
         int max_pos = 0;
         float max_corr = 0.0f;
@@ -4566,103 +4099,78 @@ private:
             if (!cfo_training_sequence_enabled(cfg_) || sync_pos_samples < 0) {
                 return estimate;
             }
-            const size_t cfo_symbol_start =
-                static_cast<size_t>(sync_pos_samples) + symbol_len;
+            const size_t cfo_symbol_start = static_cast<size_t>(sync_pos_samples) + symbol_len;
             estimate = SyncProcessor::estimate_cfo_from_training_symbol(
-                sync_data,
-                cfo_symbol_start,
-                cfg_.ofdm.fft_size,
-                cfg_.ofdm.cp_length,
-                cfg_.ofdm.cfo_training_period_samples,
-                cfg_.rf_sampling.sample_rate);
+                sync_data, cfo_symbol_start, cfg_.ofdm.fft_size, cfg_.ofdm.cp_length,
+                cfg_.ofdm.cfo_training_period_samples, cfg_.rf_sampling.sample_rate);
             if (log_sync_profile) {
-                LOG_RT_INFO_M(Sync) << "CFO training field estimate: metric="
-                              << estimate.metric
-                              << ", cfo=" << estimate.cfo_hz << " Hz"
-                              << ", symbol_start=" << cfo_symbol_start;
+                LOG_RT_INFO_M(Sync) << "CFO training field estimate: metric=" << estimate.metric
+                                    << ", cfo=" << estimate.cfo_hz << " Hz"
+                                    << ", symbol_start=" << cfo_symbol_start;
             }
             return estimate;
         };
 
         auto validate_candidate = [&](int position) {
-            return position >= 0 && SyncProcessor::validate_sync_preamble(
-                sync_data, static_cast<size_t>(position),
-                cfg_.ofdm.fft_size, cfg_.ofdm.cp_length,
-                cfg_.ofdm.enable_sec_sync_symbol, cfo_training_sequence_enabled(cfg_),
-                cfg_.ofdm.cfo_training_period_samples, cfg_.rf_sampling.sample_rate).valid;
+            return position >= 0 &&
+                   SyncProcessor::validate_sync_preamble(
+                       sync_data, static_cast<size_t>(position), cfg_.ofdm.fft_size, cfg_.ofdm.cp_length,
+                       cfg_.ofdm.enable_sec_sync_symbol, cfo_training_sequence_enabled(cfg_),
+                       cfg_.ofdm.cfo_training_period_samples, cfg_.rf_sampling.sample_rate)
+                       .valid;
         };
 
         if (cfg_.ofdm.enable_sec_sync_symbol) {
             const auto sec_result = SyncProcessor::detect_sec_sync_symbol(
-                sync_data,
-                cfg_.ofdm.fft_size,
-                cfg_.ofdm.cp_length,
-                cfg_.rf_sampling.sample_rate);
+                sync_data, cfg_.ofdm.fft_size, cfg_.ofdm.cp_length, cfg_.rf_sampling.sample_rate);
             if (sec_result.valid && sec_result.max_metric > kSecSyncMetricThreshold) {
-                const int expected_zc_start = sec_result.coarse_symbol_start +
-                    static_cast<int>(symbol_len);
-                const int max_search_start = sync_data.size() >= symbol_len
-                    ? static_cast<int>(sync_data.size() - symbol_len)
-                    : 0;
-                const size_t search_start = static_cast<size_t>(std::max(
-                    0,
-                    expected_zc_start - static_cast<int>(local_zc_search_radius)));
-                const size_t search_end = static_cast<size_t>(std::max(
-                    0,
-                    std::min(
-                        max_search_start,
-                        expected_zc_start + static_cast<int>(local_zc_search_radius))));
+                const int expected_zc_start = sec_result.coarse_symbol_start + static_cast<int>(symbol_len);
+                const int max_search_start =
+                    sync_data.size() >= symbol_len ? static_cast<int>(sync_data.size() - symbol_len) : 0;
+                const size_t search_start = static_cast<size_t>(
+                    std::max(0, expected_zc_start - static_cast<int>(local_zc_search_radius)));
+                const size_t search_end = static_cast<size_t>(
+                    std::max(0, std::min(max_search_start,
+                                         expected_zc_start + static_cast<int>(local_zc_search_radius))));
                 const double sec_alias_period_hz =
                     cfg_.rf_sampling.sample_rate / static_cast<double>(symbol_len);
                 const int sec_alias_span = sync_cfo_alias_span_from_range(
-                    cfg_.sync_tracking.sync_cfo_alias_search_range_hz,
-                    sec_alias_period_hz);
+                    cfg_.sync_tracking.sync_cfo_alias_search_range_hz, sec_alias_period_hz);
 
                 auto refine_result = _sync_processor.refine_sec_sync_with_alias_search(
-                    sync_data,
-                    sec_result,
-                    cfg_.rf_sampling.sample_rate,
-                    search_start,
-                    search_end,
-                    sec_alias_span,
-                    _sync_cfo_compensated_buffer,
-                    collect_alias_candidates);
+                    sync_data, sec_result, cfg_.rf_sampling.sample_rate, search_start, search_end,
+                    sec_alias_span, _sync_cfo_compensated_buffer, collect_alias_candidates);
                 const auto cfo_training_est = estimate_cfo_training(refine_result.max_pos);
                 const bool cfo_training_alias_selected =
-                    cfo_training_est.valid &&
-                    cfo_training_est.metric > kCfoTrainingMetricThreshold &&
-                    SyncProcessor::select_alias_closest_to_cfo_reference(
-                        refine_result,
-                        cfo_training_est.cfo_hz);
+                    cfo_training_est.valid && cfo_training_est.metric > kCfoTrainingMetricThreshold &&
+                    SyncProcessor::select_alias_closest_to_cfo_reference(refine_result,
+                                                                         cfo_training_est.cfo_hz);
                 if (log_sync_profile) {
-                    LOG_RT_INFO_M(Sync) << format_sync_alias_candidates(
-                        "Second sync ZC refine",
-                        refine_result);
+                    LOG_RT_INFO_M(Sync)
+                        << format_sync_alias_candidates("Second sync ZC refine", refine_result);
                 }
                 max_pos = refine_result.max_pos;
                 max_corr = refine_result.max_corr;
                 avg_corr = refine_result.avg_corr;
-                if (refine_result.valid && avg_corr > 0.0f &&
-                    (max_corr / avg_corr) > kZcEnergyThreshold && validate_candidate(max_pos)) {
+                if (refine_result.valid && avg_corr > 0.0f && (max_corr / avg_corr) > kZcEnergyThreshold &&
+                    validate_candidate(max_pos)) {
                     used_sec_sync_symbol = true;
                     sync_found = true;
                     initial_cfo_hz = refine_result.cfo_hz;
-                    SyncProcessor::apply_cfo_compensation(
-                        sync_data,
-                        cfg_.rf_sampling.sample_rate,
-                        initial_cfo_hz,
-                        _sync_cfo_compensated_buffer);
+                    SyncProcessor::apply_cfo_compensation(sync_data, cfg_.rf_sampling.sample_rate,
+                                                          initial_cfo_hz, _sync_cfo_compensated_buffer);
                     LOG_RT_INFO_M(Sync) << "Second sync symbol coarse metric: " << sec_result.max_metric
-                                  << ", coarse symbol start: " << sec_result.coarse_symbol_start
-                                  << ", modulo CFO: " << sec_result.coarse_cfo_hz
-                                  << " Hz, alias index: " << refine_result.alias_index
-                                  << ", refined CFO: " << initial_cfo_hz << " Hz"
-                                  << (cfo_training_alias_selected ? " (CFO field deambiguated)" : "");
+                                        << ", coarse symbol start: " << sec_result.coarse_symbol_start
+                                        << ", modulo CFO: " << sec_result.coarse_cfo_hz
+                                        << " Hz, alias index: " << refine_result.alias_index
+                                        << ", refined CFO: " << initial_cfo_hz << " Hz"
+                                        << (cfo_training_alias_selected ? " (CFO field deambiguated)" : "");
                 } else {
-                    LOG_RT_WARN_M(Sync) << "Second sync symbol coarse sync detected but local ZC refine failed."
-                                  << " metric=" << sec_result.max_metric
-                                  << " local_peak_ratio=" << (avg_corr > 0.0f ? (max_corr / avg_corr) : 0.0f)
-                                  << ". Falling back to legacy ZC sync search.";
+                    LOG_RT_WARN_M(Sync)
+                        << "Second sync symbol coarse sync detected but local ZC refine failed."
+                        << " metric=" << sec_result.max_metric
+                        << " local_peak_ratio=" << (avg_corr > 0.0f ? (max_corr / avg_corr) : 0.0f)
+                        << ". Falling back to legacy ZC sync search.";
                 }
             }
         }
@@ -4675,61 +4183,52 @@ private:
         if (sync_found) {
             int symbol_offset = max_pos % symbol_len;
             // Calculate available symbol count
-            const size_t available_symbols = std::min(
-                static_cast<size_t>(cfg_.ofdm.num_symbols*2),
-                (sync_data.size() - symbol_offset) / symbol_len
-            );
-            
+            const size_t available_symbols = std::min(static_cast<size_t>(cfg_.ofdm.num_symbols * 2),
+                                                      (sync_data.size() - symbol_offset) / symbol_len);
+
             // Use SyncProcessor for CFO estimation
             if (available_symbols > 0) {
                 const AlignedVector& cfo_est_data =
                     used_sec_sync_symbol ? _sync_cfo_compensated_buffer : sync_data;
-                double phase_diff = SyncProcessor::estimate_cfo_phase(
-                    cfo_est_data, symbol_offset, available_symbols,
-                    symbol_len, cfg_.ofdm.cp_length, cfg_.ofdm.fft_size
-                );
+                double phase_diff =
+                    SyncProcessor::estimate_cfo_phase(cfo_est_data, symbol_offset, available_symbols,
+                                                      symbol_len, cfg_.ofdm.cp_length, cfg_.ofdm.fft_size);
                 const double residual_cfo_hz =
                     SyncProcessor::phase_to_cfo(phase_diff, cfg_.rf_sampling.sample_rate, cfg_.ofdm.fft_size);
-                double cfo = used_sec_sync_symbol
-                    ? (initial_cfo_hz + residual_cfo_hz)
-                    : residual_cfo_hz;
+                double cfo = used_sec_sync_symbol ? (initial_cfo_hz + residual_cfo_hz) : residual_cfo_hz;
                 if (!used_sec_sync_symbol) {
-                    const int max_search_start = sync_data.size() >= symbol_len
-                        ? static_cast<int>(sync_data.size() - symbol_len)
-                        : 0;
+                    const int max_search_start =
+                        sync_data.size() >= symbol_len ? static_cast<int>(sync_data.size() - symbol_len) : 0;
                     const double cp_alias_period_hz =
                         cfg_.rf_sampling.sample_rate / static_cast<double>(cfg_.ofdm.fft_size);
                     const int cp_alias_span = sync_cfo_alias_span_from_range(
-                        cfg_.sync_tracking.sync_cfo_alias_search_range_hz,
-                        cp_alias_period_hz);
+                        cfg_.sync_tracking.sync_cfo_alias_search_range_hz, cp_alias_period_hz);
                     const int first_candidate = max_pos;
                     bool accepted = false;
                     // A global peak may be the first of the two identical ZCs.
                     // Check its following symbol as a main-ZC candidate too.
-                    for (int candidate = 0;
-                         candidate <= (cfg_.ofdm.enable_sec_sync_symbol ? 1 : 0);
+                    for (int candidate = 0; candidate <= (cfg_.ofdm.enable_sec_sync_symbol ? 1 : 0);
                          ++candidate) {
                         const int center = first_candidate + candidate * static_cast<int>(symbol_len);
                         if (center > max_search_start) {
                             continue;
                         }
-                        const size_t search_start = static_cast<size_t>(std::max(
-                            0, center - static_cast<int>(local_zc_search_radius)));
-                        const size_t search_end = static_cast<size_t>(std::min(
-                            max_search_start, center + static_cast<int>(local_zc_search_radius)));
+                        const size_t search_start = static_cast<size_t>(
+                            std::max(0, center - static_cast<int>(local_zc_search_radius)));
+                        const size_t search_end = static_cast<size_t>(
+                            std::min(max_search_start, center + static_cast<int>(local_zc_search_radius)));
                         auto cp_refine = _sync_processor.refine_sync_cfo_alias(
-                            sync_data, residual_cfo_hz, cp_alias_period_hz,
-                            cfg_.rf_sampling.sample_rate, search_start, search_end,
-                            cp_alias_span, _sync_cfo_compensated_buffer, collect_alias_candidates);
+                            sync_data, residual_cfo_hz, cp_alias_period_hz, cfg_.rf_sampling.sample_rate,
+                            search_start, search_end, cp_alias_span, _sync_cfo_compensated_buffer,
+                            collect_alias_candidates);
                         const auto cfo_training_est = estimate_cfo_training(cp_refine.max_pos);
                         const bool cfo_training_alias_selected =
-                            cfo_training_est.valid &&
-                            cfo_training_est.metric > kCfoTrainingMetricThreshold &&
-                            SyncProcessor::select_alias_closest_to_cfo_reference(
-                                cp_refine, cfo_training_est.cfo_hz);
+                            cfo_training_est.valid && cfo_training_est.metric > kCfoTrainingMetricThreshold &&
+                            SyncProcessor::select_alias_closest_to_cfo_reference(cp_refine,
+                                                                                 cfo_training_est.cfo_hz);
                         if (log_sync_profile) {
-                            LOG_RT_INFO_M(Sync) << format_sync_alias_candidates(
-                                "CP CFO ZC refine", cp_refine);
+                            LOG_RT_INFO_M(Sync)
+                                << format_sync_alias_candidates("CP CFO ZC refine", cp_refine);
                         }
                         if (cp_refine.valid && cp_refine.avg_corr > 0.0f &&
                             (cp_refine.max_corr / cp_refine.avg_corr) > kZcEnergyThreshold &&
@@ -4739,17 +4238,17 @@ private:
                             max_corr = cp_refine.max_corr;
                             avg_corr = cp_refine.avg_corr;
                             accepted = true;
-                            LOG_RT_INFO_M(Sync) << "CP CFO alias refine: modulo CFO=" << residual_cfo_hz
-                                          << " Hz, alias index=" << cp_refine.alias_index
-                                          << ", refined CFO=" << cfo << " Hz"
-                                          << (cfo_training_alias_selected ? " (CFO field deambiguated)" : "");
+                            LOG_RT_INFO_M(Sync)
+                                << "CP CFO alias refine: modulo CFO=" << residual_cfo_hz
+                                << " Hz, alias index=" << cp_refine.alias_index << ", refined CFO=" << cfo
+                                << " Hz" << (cfo_training_alias_selected ? " (CFO field deambiguated)" : "");
                             break;
                         }
                     }
                     // ZC-only configurations retain the original coarse-lock
                     // behavior if the optional CFO refinement cannot improve it.
-                    if (!accepted && (cfg_.ofdm.enable_sec_sync_symbol ||
-                                      cfo_training_sequence_enabled(cfg_))) {
+                    if (!accepted &&
+                        (cfg_.ofdm.enable_sec_sync_symbol || cfo_training_sequence_enabled(cfg_))) {
                         LOG_RT_WARN_HZ_M(Sync, 2)
                             << "[sync] Rejected ZC candidate: configured preamble incomplete or mismatched";
                         return;
@@ -4759,20 +4258,18 @@ private:
                 _restore_uplink_tx_gain_after_sync();
                 _sync_search_gain_sweep.note_sync_found();
                 LOG_RT_INFO_M(Sync) << "Sync found at pos: " << max_pos
-                                  << " with peak/avg: " << peak_ratio_db(max_corr, avg_corr)
-                                  << " dB (peak=" << power_to_db(max_corr)
-                                  << " dB, avg=" << power_to_db(avg_corr)
-                                  << " dB) Threshold: " << power_to_db(kZcEnergyThreshold)
-                                  << " dB";
+                                    << " with peak/avg: " << peak_ratio_db(max_corr, avg_corr)
+                                    << " dB (peak=" << power_to_db(max_corr)
+                                    << " dB, avg=" << power_to_db(avg_corr)
+                                    << " dB) Threshold: " << power_to_db(kZcEnergyThreshold) << " dB";
 
                 LOG_RT_INFO_M(Sync) << "CFO estimate: " << cfo << " Hz (using " << available_symbols
-                              << " symbols)";
+                                    << " symbols)";
 
                 // Preserve the full acquisition CFO before applying its correction.
-                _normal_cfo_tracker.acquire(cfo, rx_tune_system_cfo_hz(
-                    cfg_.downlink.center_freq,
-                    current_rx_tune_.actual_rf_freq,
-                    current_rx_tune_.actual_dsp_freq));
+                _normal_cfo_tracker.acquire(cfo, rx_tune_system_cfo_hz(cfg_.downlink.center_freq,
+                                                                       current_rx_tune_.actual_rf_freq,
+                                                                       current_rx_tune_.actual_dsp_freq));
                 _freq_offset_sum = 0.0;
                 _freq_offset_count = 0;
 
@@ -4782,20 +4279,15 @@ private:
                         max_pos - static_cast<int>(cfg_.ofdm.sync_pos * symbol_len);
                     const int64_t detected_frame_time_ns =
                         sync_time_ns +
-                        static_cast<int64_t>(std::llround(
-                            static_cast<double>(frame_start_offset_samples) * 1.0e9 / cfg_.rf_sampling.sample_rate));
-                    predictive_delay_samples =
-                        _predictive_delay_samples_from_cfo(
-                            cfg_,
-                            detected_frame_time_ns,
-                            cfo,
-                            current_rx_tune_.actual_rf_freq,
-                            current_rx_tune_.actual_dsp_freq,
-                            time_spec_to_ns(radio_time_now()));
+                        static_cast<int64_t>(std::llround(static_cast<double>(frame_start_offset_samples) *
+                                                          1.0e9 / cfg_.rf_sampling.sample_rate));
+                    predictive_delay_samples = _predictive_delay_samples_from_cfo(
+                        cfg_, detected_frame_time_ns, cfo, current_rx_tune_.actual_rf_freq,
+                        current_rx_tune_.actual_dsp_freq, time_spec_to_ns(radio_time_now()));
                 }
-                
+
                 // Perform initial CFO correction
-                if (cfg_.sync_tracking.software_sync && allow_freq_adjust){
+                if (cfg_.sync_tracking.software_sync && allow_freq_adjust) {
                     adjust_rx_freq(-cfo, false);
                     issued_freq_adjust = true;
                 }
@@ -4803,28 +4295,21 @@ private:
                 // Record time offset. A fresh sync-search acquisition must always
                 // schedule alignment; otherwise RX/TX windows can remain at the
                 // old/reset position even though sync detection succeeded.
-                sync_offset_ =
-                    (max_pos - cfg_.ofdm.sync_pos * symbol_len - cfg_.sync_tracking.desired_peak_pos +
-                     predictive_delay_samples);
+                sync_offset_ = (max_pos - cfg_.ofdm.sync_pos * symbol_len -
+                                cfg_.sync_tracking.desired_peak_pos + predictive_delay_samples);
                 if (sync_offset_ > 0) {
                     sync_offset_ = sync_offset_ % cfg_.samples_per_frame();
                 }
                 if (LOG_MOD_ON(Recovery)) {
-                    LOG_RT_WARN_M(Recovery) << "[UE recovery] sync_alignment_candidate max_pos="
-                                  << max_pos
-                                  << ", sync_pos_samples="
-                                  << (cfg_.ofdm.sync_pos * symbol_len)
-                                  << ", desired_peak_pos="
-                                  << cfg_.sync_tracking.desired_peak_pos
-                                  << ", predictive_delay_samples="
-                                  << predictive_delay_samples
-                                  << ", scheduled_alignment="
-                                  << sync_offset_.load(std::memory_order_relaxed)
-                                  << ", frame_samples=" << cfg_.samples_per_frame()
-                                  << ", ul_tx_rx_shift_before="
-                                  << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
-                                  << ", generation="
-                                  << _sync_generation.load(std::memory_order_relaxed);
+                    LOG_RT_WARN_M(Recovery)
+                        << "[UE recovery] sync_alignment_candidate max_pos=" << max_pos
+                        << ", sync_pos_samples=" << (cfg_.ofdm.sync_pos * symbol_len)
+                        << ", desired_peak_pos=" << cfg_.sync_tracking.desired_peak_pos
+                        << ", predictive_delay_samples=" << predictive_delay_samples
+                        << ", scheduled_alignment=" << sync_offset_.load(std::memory_order_relaxed)
+                        << ", frame_samples=" << cfg_.samples_per_frame() << ", ul_tx_rx_shift_before="
+                        << _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed)
+                        << ", generation=" << _sync_generation.load(std::memory_order_relaxed);
                 }
                 _clear_frame_queue("fresh alignment scheduled");
                 _schedule_receive_alignment(static_cast<int32_t>(sync_offset_));
@@ -4845,17 +4330,11 @@ private:
             double search_gain_db = 0.0;
             const bool stepped_search_gain = _sync_search_gain_sweep.on_search_miss(
                 search_equivalent_frames,
-                [this](double gain_db) {
-                    dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
-                },
-                [this](double gain_db) {
-                    _rx_agc.sync_to_gain(gain_db);
-                },
-                &search_gain_db
-            );
+                [this](double gain_db) { dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel); },
+                [this](double gain_db) { _rx_agc.sync_to_gain(gain_db); }, &search_gain_db);
             if (stepped_search_gain && LOG_MOD_ON(Agc)) {
                 LOG_RT_INFO_M(Agc) << "Search RX AGC stepped gain to " << search_gain_db
-                              << " dB after sync miss";
+                                   << " dB after sync miss";
             }
         }
     }
@@ -4876,10 +4355,8 @@ private:
         // process_proc has frame queues / pipeline slots as cushion — cooperative
         // backoff is acceptable (only USRP sample ingest is hard-RT).
         SPSCBackoff sync_backoff;
-        const bool do_latency_profile =
-            LOG_MOD_ON(DemodProfiling);
-        const bool do_eq_breakdown =
-            LOG_MOD_ON(DemodEqProfiling);
+        const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
+        const bool do_eq_breakdown = LOG_MOD_ON(DemodEqProfiling);
         CpuDemodProfile demod_profile;
 
         _start_cpu_demod_workers();
@@ -4905,17 +4382,14 @@ private:
             // parallel DSP load is reported separately as worker utilization
             // (avg worker busy time per frame vs. N workers' frame budget).
             const double load = frame_duration > 0.0 ? (avg_collect / frame_duration) : 0.0;
-            const double worker_util = frame_duration > 0.0
-                ? (avg_worker_dsp / (frame_duration * worker_count))
-                : 0.0;
+            const double worker_util =
+                frame_duration > 0.0 ? (avg_worker_dsp / (frame_duration * worker_count)) : 0.0;
             std::ostringstream oss;
-            oss << std::fixed << std::setprecision(2)
-                << "[UE CPU demod] Collect wall: " << avg_collect
-                << " ms, launch wait: " << avg_launch_wait
-                << " ms, control-thread load: " << load * 100.0
+            oss << std::fixed << std::setprecision(2) << "[UE CPU demod] Collect wall: " << avg_collect
+                << " ms, launch wait: " << avg_launch_wait << " ms, control-thread load: " << load * 100.0
                 << "%, worker DSP: " << avg_worker_dsp
-                << " ms/frame, worker utilization: " << worker_util * 100.0
-                << "% (" << _cpu_demod_slots.size() << " workers); "
+                << " ms/frame, worker utilization: " << worker_util * 100.0 << "% ("
+                << _cpu_demod_slots.size() << " workers); "
                 << "Actual RX RF Freq: " << format_freq_hz(current_rx_tune_.actual_rf_freq)
                 << " Hz, DSP: " << format_freq_hz(current_rx_tune_.actual_dsp_freq)
                 << " Hz; Average CFO: " << _avg_freq_offset << " Hz";
@@ -4925,7 +4399,8 @@ private:
                 if (latency.count > 0) {
                     const double ln = static_cast<double>(latency.count);
                     oss << "\n---------- Latency (avg per valid frame, ms) ----------\n"
-                        << "RX frame queue wait:         " << (latency.rx_queue_total_ns / ln) * 1e-6 << " ms\n"
+                        << "RX frame queue wait:         " << (latency.rx_queue_total_ns / ln) * 1e-6
+                        << " ms\n"
                         << "Dequeue + FFT/EQ/LLR queue:  " << (latency.demod_total_ns / ln) * 1e-6 << " ms\n"
                         << "Bit queue + LDPC/UDP out:    " << (latency.bit_total_ns / ln) * 1e-6 << " ms\n"
                         << "TOTAL E2E (excl. RX wait):   " << (latency.e2e_total_ns / ln) * 1e-6 << " ms\n"
@@ -4968,16 +4443,16 @@ private:
                 const auto collect_start = Clock::now();
                 // Profile fields are purely worker-side at this point (the
                 // control stage adds its own times inside _collect below).
-                total_worker_dsp_ms += 1e-3 * (
-                    result->profile.fft_total + result->profile.channel_est_total +
-                    result->profile.cfo_sfo_est_total + result->profile.equalization_total +
-                    result->profile.remodulate_total + result->profile.delay_spectrum_total +
-                    result->profile.llr_total);
+                total_worker_dsp_ms +=
+                    1e-3 * (result->profile.fft_total + result->profile.channel_est_total +
+                            result->profile.cfo_sfo_est_total + result->profile.equalization_total +
+                            result->profile.remodulate_total + result->profile.delay_spectrum_total +
+                            result->profile.llr_total);
                 const bool still_normal = _collect_cpu_demod_result(*result, demod_profile);
                 slot.result_queue.consumer_pop();
                 --slot.pending;
-                total_collect_wall_ms += std::chrono::duration<double, std::milli>(
-                    Clock::now() - collect_start).count();
+                total_collect_wall_ms +=
+                    std::chrono::duration<double, std::milli>(Clock::now() - collect_start).count();
                 ++frame_count;
                 collected = true;
                 _report_cpu_demod_profile_if_needed(demod_profile, do_eq_breakdown);
@@ -5005,12 +4480,11 @@ private:
                     continue;
                 }
                 sync_backoff.reset();
-                if (sync_batch->generation !=
-                    _sync_generation.load(std::memory_order_acquire)) {
-                    LOG_RT_WARN_M(Recovery) << "[UE recovery] dropping stale sync batch"
-                                  << ": batch_generation=" << sync_batch->generation
-                                  << ", current_generation="
-                                  << _sync_generation.load(std::memory_order_acquire);
+                if (sync_batch->generation != _sync_generation.load(std::memory_order_acquire)) {
+                    LOG_RT_WARN_M(Recovery)
+                        << "[UE recovery] dropping stale sync batch"
+                        << ": batch_generation=" << sync_batch->generation
+                        << ", current_generation=" << _sync_generation.load(std::memory_order_acquire);
                     sync_queue_.consumer_pop();
                     continue;
                 }
@@ -5024,8 +4498,8 @@ private:
                 if (launch_slot.pending >= CpuDemodSlot::kPipelineDepth) {
                     const auto wait_start = Clock::now();
                     collect_ready_slots(true);
-                    total_launch_wait_ms += std::chrono::duration<double, std::milli>(
-                        Clock::now() - wait_start).count();
+                    total_launch_wait_ms +=
+                        std::chrono::duration<double, std::milli>(Clock::now() - wait_start).count();
                     if (!running_.load(std::memory_order_acquire)) {
                         break;
                     }
@@ -5042,12 +4516,10 @@ private:
                 while (running_.load(std::memory_order_acquire) &&
                        state_.load(std::memory_order_acquire) == RxState::NORMAL) {
                     if (frame_queue_.try_pop(frame)) {
-                        if (frame.generation !=
-                            _sync_generation.load(std::memory_order_acquire)) {
+                        if (frame.generation != _sync_generation.load(std::memory_order_acquire)) {
                             LOG_RT_WARN_HZ_M(Recovery, 5)
                                 << "[UE recovery] dropping stale RX frame before demod"
-                                << ": frame_generation=" << frame.generation
-                                << ", current_generation="
+                                << ": frame_generation=" << frame.generation << ", current_generation="
                                 << _sync_generation.load(std::memory_order_relaxed);
                             _rx_frame_pool.release(std::move(frame));
                             continue;
@@ -5072,17 +4544,15 @@ private:
                     continue;
                 }
                 const int64_t frame_dequeue_time_ns = do_latency_profile ? host_now_ns() : 0;
-                const float llr_scale_snapshot =
-                    _llr_scale_snapshot.load(std::memory_order_acquire);
+                const float llr_scale_snapshot = _llr_scale_snapshot.load(std::memory_order_acquire);
                 CpuDemodTask task{
                     std::move(frame),
                     frame_dequeue_time_ns,
                     llr_scale_snapshot,
                     (_constellation_frame_counter++ % kDebugPublishStride) == 0,
                 };
-                if (spsc_wait_push(launch_slot.task_queue, std::move(task), [this]() {
-                        return !running_.load(std::memory_order_acquire);
-                    })) {
+                if (spsc_wait_push(launch_slot.task_queue, std::move(task),
+                                   [this]() { return !running_.load(std::memory_order_acquire); })) {
                     ++launch_slot.pending;
                     launch_slot_idx = (launch_slot_idx + 1) % _cpu_demod_slots.size();
                 } else {
@@ -5110,16 +4580,9 @@ private:
     //   [64-byte LE header "ULSCSCAN1"][complex64 * slice_len]
     // Viewer is pure display: peak-centered slice + metadata; no client-side
     // slicing. Header fields are little-endian.
-    void _publish_uplink_self_scan_frame(
-        const RxFrame& frame,
-        int scan_pos,
-        float scan_peak,
-        float scan_avg,
-        size_t expected_zc_pos,
-        int32_t offset_samples,
-        int32_t ul_tx_rx_shift,
-        int32_t timing_advance)
-    {
+    void _publish_uplink_self_scan_frame(const RxFrame& frame, int scan_pos, float scan_peak, float scan_avg,
+                                         size_t expected_zc_pos, int32_t offset_samples,
+                                         int32_t ul_tx_rx_shift, int32_t timing_advance) {
         if (!uplink_self_scan_pub_ || !_uplink_self_scan_processor) {
             return;
         }
@@ -5128,9 +4591,7 @@ private:
             return;
         }
         const size_t symbol_len = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
-        const size_t corr_len = frame_samples >= symbol_len
-            ? (frame_samples - symbol_len + 1)
-            : 0;
+        const size_t corr_len = frame_samples >= symbol_len ? (frame_samples - symbol_len + 1) : 0;
         if (corr_len == 0) {
             return;
         }
@@ -5143,8 +4604,8 @@ private:
         }
         want_slice = std::max<size_t>(1, want_slice);
         const size_t slice_len = std::min(want_slice, corr_len);
-        const size_t peak_u = static_cast<size_t>(
-            std::max(0, std::min(scan_pos, static_cast<int>(corr_len - 1))));
+        const size_t peak_u =
+            static_cast<size_t>(std::max(0, std::min(scan_pos, static_cast<int>(corr_len - 1))));
         size_t slice_start = (peak_u > slice_len / 2) ? (peak_u - slice_len / 2) : 0;
         if (slice_start + slice_len > corr_len) {
             slice_start = corr_len - slice_len;
@@ -5157,11 +4618,9 @@ private:
         }
 
         static constexpr size_t kHeaderBytes = 64;
-        static constexpr uint8_t kMagic[8] = {
-            'U', 'L', 'S', 'C', 'S', 'C', 'A', 'N'};
-        std::vector<uint8_t> packet(
-            kHeaderBytes +
-            _uplink_self_scan_slice.size() * sizeof(std::complex<float>));
+        static constexpr uint8_t kMagic[8] = {'U', 'L', 'S', 'C', 'S', 'C', 'A', 'N'};
+        std::vector<uint8_t> packet(kHeaderBytes +
+                                    _uplink_self_scan_slice.size() * sizeof(std::complex<float>));
         uint8_t* hdr = packet.data();
         std::memcpy(hdr, kMagic, sizeof(kMagic));
         size_t o = sizeof(kMagic);
@@ -5184,7 +4643,7 @@ private:
             }
         };
 
-        put_u32(1);  // version
+        put_u32(1); // version
         put_u32(static_cast<uint32_t>(frame_samples));
         put_u32(static_cast<uint32_t>(corr_len));
         put_u32(static_cast<uint32_t>(actual_start));
@@ -5202,10 +4661,8 @@ private:
             hdr[o++] = 0;
         }
 
-        std::memcpy(
-            packet.data() + kHeaderBytes,
-            _uplink_self_scan_slice.data(),
-            _uplink_self_scan_slice.size() * sizeof(std::complex<float>));
+        std::memcpy(packet.data() + kHeaderBytes, _uplink_self_scan_slice.data(),
+                    _uplink_self_scan_slice.size() * sizeof(std::complex<float>));
         uplink_self_scan_sender_.add_data(std::move(packet));
     }
 
@@ -5229,61 +4686,43 @@ private:
         // h_est). Gated behind ue_recovery/uplink profiling + a stride so a
         // normal run pays nothing.
         constexpr uint64_t kUplinkSelfScanStride = 128;
-        const bool scan_log =
-            (LOG_MOD_ON(Recovery) || LOG_MOD_ON(UlTx));
-        const bool scan_publish =
-            uplink_self_scan_spectrum_enabled(cfg_) && uplink_self_scan_pub_;
+        const bool scan_log = (LOG_MOD_ON(Recovery) || LOG_MOD_ON(UlTx));
+        const bool scan_publish = uplink_self_scan_spectrum_enabled(cfg_) && uplink_self_scan_pub_;
         if (_uplink_self_scan_processor && (scan_log || scan_publish) &&
             (_uplink_self_scan_frame_counter++ % kUplinkSelfScanStride) == 0 &&
             frame.frame_data.size() >= sym_len) {
             int scan_pos = 0;
             float scan_peak = 0.0f;
             float scan_avg = 0.0f;
-            _uplink_self_scan_processor->find_sync_position(
-                frame.frame_data, scan_pos, scan_peak, scan_avg);
+            _uplink_self_scan_processor->find_sync_position(frame.frame_data, scan_pos, scan_peak, scan_avg);
             const int64_t frame_samples = static_cast<int64_t>(frame.frame_data.size());
-            int64_t offset = static_cast<int64_t>(scan_pos) -
-                             static_cast<int64_t>(local_tx_zc_start);
-            offset %= frame_samples;  // fold to (-frame/2, frame/2] to show lead/lag sign
-            if (offset > frame_samples / 2) offset -= frame_samples;
-            else if (offset < -frame_samples / 2) offset += frame_samples;
-            const float peak_avg_db = (scan_avg > 0.0f)
-                ? 10.0f * std::log10(scan_peak / scan_avg)
-                : 0.0f;
-            const int32_t ul_tx_rx_shift =
-                _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
-            const int32_t timing_advance =
-                _uplink_tx->timing_advance().load(std::memory_order_relaxed);
+            int64_t offset = static_cast<int64_t>(scan_pos) - static_cast<int64_t>(local_tx_zc_start);
+            offset %= frame_samples; // fold to (-frame/2, frame/2] to show lead/lag sign
+            if (offset > frame_samples / 2)
+                offset -= frame_samples;
+            else if (offset < -frame_samples / 2)
+                offset += frame_samples;
+            const float peak_avg_db = (scan_avg > 0.0f) ? 10.0f * std::log10(scan_peak / scan_avg) : 0.0f;
+            const int32_t ul_tx_rx_shift = _uplink_tx_rx_alignment_shift.load(std::memory_order_relaxed);
+            const int32_t timing_advance = _uplink_tx->timing_advance().load(std::memory_order_relaxed);
             if (scan_log) {
                 LOG_G_WARN_M(UlTx) << "[UL-TX self-scan] measured_zc_pos=" << scan_pos
-                             << ", expected_zc_pos=" << local_tx_zc_start
-                             << ", offset=" << offset
-                             << " samples, peak/avg=" << peak_avg_db
-                             << " dB, rx_alignment=" << frame.Alignment
-                             << ", ul_tx_rx_shift=" << ul_tx_rx_shift
-                             << ", timing_advance=" << timing_advance
-                             << ", target_shift=" << (ul_tx_rx_shift + timing_advance)
-                             << ", generation=" << frame.generation;
+                                   << ", expected_zc_pos=" << local_tx_zc_start << ", offset=" << offset
+                                   << " samples, peak/avg=" << peak_avg_db
+                                   << " dB, rx_alignment=" << frame.Alignment
+                                   << ", ul_tx_rx_shift=" << ul_tx_rx_shift
+                                   << ", timing_advance=" << timing_advance
+                                   << ", target_shift=" << (ul_tx_rx_shift + timing_advance)
+                                   << ", generation=" << frame.generation;
             }
             if (scan_publish) {
-                _publish_uplink_self_scan_frame(
-                    frame,
-                    scan_pos,
-                    scan_peak,
-                    scan_avg,
-                    local_tx_zc_start,
-                    static_cast<int32_t>(offset),
-                    ul_tx_rx_shift,
-                    timing_advance);
+                _publish_uplink_self_scan_frame(frame, scan_pos, scan_peak, scan_avg, local_tx_zc_start,
+                                                static_cast<int32_t>(offset), ul_tx_rx_shift, timing_advance);
             }
         }
 
-        if (!_uplink_self_debug_estimator.estimate(
-                frame.frame_data,
-                local_tx_zc_start,
-                0,
-                _uplink_self_zc_freq,
-                _uplink_self_h_est)) {
+        if (!_uplink_self_debug_estimator.estimate(frame.frame_data, local_tx_zc_start, 0,
+                                                   _uplink_self_zc_freq, _uplink_self_h_est)) {
             return;
         }
 
@@ -5295,10 +4734,9 @@ private:
             AlignedVector(_uplink_self_delay_spectrum.begin(), _uplink_self_delay_spectrum.end()));
 
         if ((_uplink_self_debug_frame_counter++ % 4096) == 0) {
-            LOG_G_INFO_M(UlTx) << "[UL-TX] self-channel debug: local UE UL ZC offset="
-                         << local_tx_zc_start
-                         << ", rx_frame_start_offset=0"
-                         << ", frame_period=" << frame.frame_data.size();
+            LOG_G_INFO_M(UlTx) << "[UL-TX] self-channel debug: local UE UL ZC offset=" << local_tx_zc_start
+                               << ", rx_frame_start_offset=0"
+                               << ", frame_period=" << frame.frame_data.size();
         }
     }
 
@@ -5324,8 +4762,7 @@ private:
             LOG_RT_WARN_HZ_M(Recovery, 5)
                 << "[UE recovery] dropping stale demod task before DSP"
                 << ": frame_generation=" << result.generation
-                << ", current_generation="
-                << _sync_generation.load(std::memory_order_relaxed);
+                << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
             result.dropped = true;
             return;
         }
@@ -5365,7 +4802,7 @@ private:
             const std::complex<float>* __restrict__ src = ctx.fft_output.data();
             if (sensing_enabled) {
                 std::complex<float>* __restrict__ rx = result.sense_frame.rx_symbols[i].data();
-                #pragma omp simd
+#pragma omp simd
                 for (size_t j = 0; j < scale_n; ++j) {
                     const std::complex<float> v = src[j] * scale;
                     if (dst != nullptr) {
@@ -5374,7 +4811,7 @@ private:
                     rx[j] = v;
                 }
             } else if (dst != nullptr) {
-                #pragma omp simd
+#pragma omp simd
                 for (size_t j = 0; j < scale_n; ++j) {
                     dst[j] = src[j] * scale;
                 }
@@ -5382,16 +4819,13 @@ private:
             pos += cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
         }
         prof_step_end = ProfileClock::now();
-        result.profile.fft_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.fft_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
-        ctx.channel_estimator.estimate_from_sync_lmmse(
-            ctx.sync_symbol_freq,
-            zc_freq_,
-            result.h_est,
-            cfg_.ofdm.cp_length,
-            &result.corrected_impulse_snr_linear_est);
+        ctx.channel_estimator.estimate_from_sync_lmmse(ctx.sync_symbol_freq, zc_freq_, result.h_est,
+                                                       cfg_.ofdm.cp_length,
+                                                       &result.corrected_impulse_snr_linear_est);
 
         // Refill the fixed, pre-sized channel anchors in place (anchor symbol
         // order is precomputed in _init_cpu_demod_workers; no per-frame
@@ -5399,42 +4833,33 @@ private:
         for (size_t a = 0; a < ctx.channel_anchor_symbols.size(); ++a) {
             const int source = ctx.channel_anchor_source[a];
             if (source < 0) {
-                std::copy(result.h_est.begin(), result.h_est.end(),
-                          ctx.channel_anchor_h[a].begin());
+                std::copy(result.h_est.begin(), result.h_est.end(), ctx.channel_anchor_h[a].begin());
             } else {
-                _estimate_midframe_pilot_ls(
-                    ctx.midframe_symbol_freqs[static_cast<size_t>(source)],
-                    _midframe_pilot_seqs[static_cast<size_t>(source)],
-                    ctx.channel_anchor_h[a]);
+                _estimate_midframe_pilot_ls(ctx.midframe_symbol_freqs[static_cast<size_t>(source)],
+                                            _midframe_pilot_seqs[static_cast<size_t>(source)],
+                                            ctx.channel_anchor_h[a]);
             }
         }
         prof_step_end = ProfileClock::now();
-        result.profile.channel_est_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.channel_est_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         result.cfo_sfo_estimate_valid = FrequencyOffsetEstimator::compute_pilot_phase_diff(
-            ctx.symbols,
-            cfg_.ofdm.pilot_positions,
-            cfg_.ofdm.fft_size,
-            cfg_.ofdm.sync_pos,
-            ctx.pilot_indices,
-            ctx.avg_phase_diff,
-            ctx.weights,
-            &_data_resource_layout.data_symbol_to_actual_symbol,
+            ctx.symbols, cfg_.ofdm.pilot_positions, cfg_.ofdm.fft_size, cfg_.ofdm.sync_pos, ctx.pilot_indices,
+            ctx.avg_phase_diff, ctx.weights, &_data_resource_layout.data_symbol_to_actual_symbol,
             &_cfo_symbol_skip_mask);
         if (result.cfo_sfo_estimate_valid) {
             unwrap(ctx.avg_phase_diff);
             std::tie(result.beta, result.alpha) =
                 weightedlinearRegression(ctx.pilot_indices, ctx.avg_phase_diff, ctx.weights);
-            result.cfo_sfo_estimate_valid =
-                std::isfinite(result.beta) && std::isfinite(result.alpha);
+            result.cfo_sfo_estimate_valid = std::isfinite(result.beta) && std::isfinite(result.alpha);
         }
         result.detected_freq_offset = FrequencyOffsetEstimator::alpha_to_cfo(
             result.alpha, cfg_.ofdm.fft_size, cfg_.ofdm.cp_length, cfg_.rf_sampling.sample_rate);
         prof_step_end = ProfileClock::now();
-        result.profile.cfo_sfo_est_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.cfo_sfo_est_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         double prof_eq_base_inv_us = 0.0;
@@ -5447,34 +4872,28 @@ private:
         uint64_t prof_eq_symbol_inv_count = 0;
         uint64_t prof_eq_pilot_phase_attempt = 0;
         uint64_t prof_eq_pilot_phase_success = 0;
-        const bool do_eq_breakdown =
-            LOG_MOD_ON(DemodEqProfiling);
+        const bool do_eq_breakdown = LOG_MOD_ON(DemodEqProfiling);
         const auto eq_tick = [do_eq_breakdown]() {
             return do_eq_breakdown ? ProfileClock::now() : ProfileClock::time_point{};
         };
-        const auto eq_accum = [do_eq_breakdown](double& acc,
-                                                 ProfileClock::time_point t0,
-                                                 ProfileClock::time_point t1) {
+        const auto eq_accum = [do_eq_breakdown](double& acc, ProfileClock::time_point t0,
+                                                ProfileClock::time_point t1) {
             if (do_eq_breakdown) {
                 acc += std::chrono::duration<double, std::micro>(t1 - t0).count();
             }
         };
-        const double equalized_noise_var = noise_variance_from_snr_linear(
-            std::max<double>(result.corrected_impulse_snr_linear_est, 1e-6));
+        const double equalized_noise_var =
+            noise_variance_from_snr_linear(std::max<double>(result.corrected_impulse_snr_linear_est, 1e-6));
         const double equalizer_noise_var_fallback =
             equalized_noise_var * _average_channel_power(result.h_est);
-        const double equalizer_noise_var_est = (cfg_.downlink.equalizer.equalizer_mode == kEqualizerModeMmse)
-            ? _estimate_equalizer_noise_var_from_pilots(
-                ctx,
-                ctx.symbols,
-                result.h_est,
-                result.alpha,
-                result.beta,
-                equalizer_noise_var_fallback)
-            : 0.0;
+        const double equalizer_noise_var_est =
+            (cfg_.downlink.equalizer.equalizer_mode == kEqualizerModeMmse)
+                ? _estimate_equalizer_noise_var_from_pilots(ctx, ctx.symbols, result.h_est, result.alpha,
+                                                            result.beta, equalizer_noise_var_fallback)
+                : 0.0;
         const float equalizer_noise_var = (cfg_.downlink.equalizer.equalizer_mode == kEqualizerModeMmse)
-            ? static_cast<float>(equalizer_noise_var_est)
-            : 0.0f;
+                                              ? static_cast<float>(equalizer_noise_var_est)
+                                              : 0.0f;
 
         bool last_anchor_H_inv_valid = false;
         auto prof_eq_sub_start = eq_tick();
@@ -5502,10 +4921,8 @@ private:
             float phase_diff_CFO = using_midframe_channel ? 0.0f : (result.alpha * relative_symbol_index);
             float beta_rel = using_midframe_channel ? 0.0f : (result.beta * relative_symbol_index);
             const AlignedVector* symbol_H_inv = &ctx.h_inv;
-            const bool using_last_anchor_channel =
-                using_midframe_channel &&
-                !ctx.channel_anchor_h.empty() &&
-                (&symbol_H_base == &ctx.channel_anchor_h.back());
+            const bool using_last_anchor_channel = using_midframe_channel && !ctx.channel_anchor_h.empty() &&
+                                                   (&symbol_H_base == &ctx.channel_anchor_h.back());
             if (&symbol_H_base != &result.h_est) {
                 if (using_last_anchor_channel) {
                     if (!last_anchor_H_inv_valid) {
@@ -5540,23 +4957,24 @@ private:
                 eq_accum(prof_eq_pilot_phase_us, prof_eq_sub_start, prof_eq_sub_end);
             }
             prof_eq_sub_start = eq_tick();
-            ChannelEstimator::equalize_symbol(
-                symbol,
-                *symbol_H_inv,
-                phase_diff_CFO,
-                beta_rel,
-                _actual_subcarrier_indices);
+            ChannelEstimator::equalize_symbol(symbol, *symbol_H_inv, phase_diff_CFO, beta_rel,
+                                              _actual_subcarrier_indices);
             prof_eq_sub_end = eq_tick();
             eq_accum(prof_eq_apply_us, prof_eq_sub_start, prof_eq_sub_end);
         }
         prof_step_end = ProfileClock::now();
-        result.profile.equalization_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
-        if (!_payload_modulation.is_qpsk() && (sensing_enabled ||
-            (_measurement_enabled && _measurement_active_epoch_id.load(std::memory_order_relaxed) != 0))) {
-            classify_payload_modulation(ctx.modulation_mask.size(), [&](size_t index) {
-                return ctx.symbols[_payload_symbol_rows_flat[index]][_payload_subcarrier_indices_flat[index]];
-            }, _payload_modulation, ctx.modulation_mask.data(), _payload_rate.code_bits());
+        result.profile.equalization_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
+        if (!_payload_modulation.is_qpsk() &&
+            (sensing_enabled ||
+             (_measurement_enabled && _measurement_active_epoch_id.load(std::memory_order_relaxed) != 0))) {
+            classify_payload_modulation(
+                ctx.modulation_mask.size(),
+                [&](size_t index) {
+                    return ctx
+                        .symbols[_payload_symbol_rows_flat[index]][_payload_subcarrier_indices_flat[index]];
+                },
+                _payload_modulation, ctx.modulation_mask.data(), _payload_rate.code_bits());
         }
         result.profile.eq_base_inv_total += prof_eq_base_inv_us;
         result.profile.eq_channel_select_total += prof_eq_channel_select_us;
@@ -5578,8 +4996,8 @@ private:
                     result.sense_frame.tx_symbols[i] = _cfo_training_seq;
                 } else if (i < _data_resource_layout.midframe_pilot_symbol_to_rank.size() &&
                            _data_resource_layout.midframe_pilot_symbol_to_rank[i] >= 0) {
-                    const size_t pilot_rank = static_cast<size_t>(
-                        _data_resource_layout.midframe_pilot_symbol_to_rank[i]);
+                    const size_t pilot_rank =
+                        static_cast<size_t>(_data_resource_layout.midframe_pilot_symbol_to_rank[i]);
                     if (pilot_rank < _midframe_pilot_seqs.size()) {
                         result.sense_frame.tx_symbols[i] = _midframe_pilot_seqs[pilot_rank];
                     }
@@ -5592,20 +5010,22 @@ private:
                     auto& reference = result.sense_frame.tx_symbols[i];
                     if (_payload_modulation.is_qpsk()) {
                         QPSKModulator::remodulate_symbol(ctx.symbols[symbol_idx], zc_freq_,
-                                                       cfg_.ofdm.pilot_positions, reference);
+                                                         cfg_.ofdm.pilot_positions, reference);
                     } else {
                         const auto& equalized = ctx.symbols[symbol_idx];
-                        _payload_modulation.remodulate_samples(
-                            equalized.data(), reference.data(), equalized.size());
+                        _payload_modulation.remodulate_samples(equalized.data(), reference.data(),
+                                                               equalized.size());
                         for (size_t idx = _data_resource_layout.payload_offsets[symbol_idx];
                              idx < _data_resource_layout.payload_offsets[symbol_idx + 1]; ++idx) {
                             const size_t k = static_cast<size_t>(_payload_subcarrier_indices_flat[idx]);
                             if (ctx.modulation_mask[idx] == 0)
                                 reference[k] = QPSKModulator{}.remodulate(equalized[k]);
                             else if (ctx.modulation_mask[idx] == 2)
-                                reference[k] = DigitalModulation::remodulate_mixed(equalized[k], reference[k]);
+                                reference[k] =
+                                    DigitalModulation::remodulate_mixed(equalized[k], reference[k]);
                         }
-                        for (size_t k : cfg_.ofdm.pilot_positions) reference[k] = zc_freq_[k];
+                        for (size_t k : cfg_.ofdm.pilot_positions)
+                            reference[k] = zc_freq_[k];
                     }
                     const size_t non_pilot_base = _data_resource_layout.non_pilot_offsets[symbol_idx];
                     for (size_t di = 0; di < _data_resource_layout.num_non_pilot_subcarriers; ++di) {
@@ -5613,36 +5033,32 @@ private:
                         if (_data_resource_layout.sensing_pilot_mask[flat_idx] == 0) {
                             continue;
                         }
-                        const size_t k = static_cast<size_t>(_data_resource_layout.non_pilot_subcarrier_indices[di]);
+                        const size_t k =
+                            static_cast<size_t>(_data_resource_layout.non_pilot_subcarrier_indices[di]);
                         result.sense_frame.tx_symbols[i][k] = sensing_pilot_freq_[k];
                     }
                 }
             }
         }
         prof_step_end = ProfileClock::now();
-        result.profile.remodulate_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.remodulate_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         ctx.delay_processor.compute_delay_spectrum(result.h_est, result.delay_spectrum);
-        DelayProcessor::find_peak(
-            result.delay_spectrum,
-            result.delay_max_index,
-            result.delay_max_mag,
-            result.delay_average_mag,
-            cfg_.ofdm.cp_length);
+        DelayProcessor::find_peak(result.delay_spectrum, result.delay_max_index, result.delay_max_mag,
+                                  result.delay_average_mag, cfg_.ofdm.cp_length);
         result.adjusted_delay_index =
             DelayProcessor::adjust_delay_index(result.delay_max_index, cfg_.ofdm.fft_size);
         result.fractional_delay =
             DelayProcessor::estimate_fractional_delay(result.delay_spectrum, result.delay_max_index);
         prof_step_end = ProfileClock::now();
-        result.profile.delay_spectrum_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.delay_spectrum_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         const float scale_llr = std::min(task.llr_scale_snapshot * static_cast<float>(M_SQRT1_2), 500.0f);
-        if (_measurement_enabled &&
-            _measurement_active_epoch_id.load(std::memory_order_relaxed) != 0) {
+        if (_measurement_enabled && _measurement_active_epoch_id.load(std::memory_order_relaxed) != 0) {
             // Stats only; recording happens on the control thread right after
             // it updates the matching per-frame SNR (avoids the cross-thread
             // read of non-atomic _snr_db and keeps SNR/EVM pairing per-frame).
@@ -5652,8 +5068,8 @@ private:
         if (_data_resource_layout.payload_re_count > 0) {
             if (_ldpc_fixed_point) {
                 const float nominal_scale = scale_llr * static_cast<float>(cfg_.ldpc.fixed_point_scale);
-                const float scale_llr_q = _payload_modulation.is_qpsk()
-                    ? nominal_scale : std::min(nominal_scale, 8192.0f);
+                const float scale_llr_q =
+                    _payload_modulation.is_qpsk() ? nominal_scale : std::min(nominal_scale, 8192.0f);
                 result.iq_scale = scale_llr_q;
                 result.llr_i16 = _llr_pool_i16.acquire();
                 int16_t* __restrict__ llr_ptr = result.llr_i16.data();
@@ -5688,13 +5104,12 @@ private:
             }
         }
         prof_step_end = ProfileClock::now();
-        result.profile.llr_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.llr_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         if (task.want_debug_copies && !ctx.symbols.empty()) {
             const AlignedVector& last_symbol = ctx.symbols.back();
-            std::copy(last_symbol.begin(), last_symbol.end(),
-                      result.constellation_symbol.begin());
+            std::copy(last_symbol.begin(), last_symbol.end(), result.constellation_symbol.begin());
             result.has_constellation = true;
         }
     }
@@ -5755,16 +5170,14 @@ private:
             LOG_RT_WARN_HZ_M(Recovery, 5)
                 << "[UE recovery] dropping completed demod result after generation change"
                 << ": frame_generation=" << result.generation
-                << ", current_generation="
-                << _sync_generation.load(std::memory_order_relaxed);
+                << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
             _release_cpu_demod_result(result);
             return true;
         }
 
         auto prof_step_start = ProfileClock::now();
         auto prof_step_end = prof_step_start;
-        const bool do_latency_profile =
-            LOG_MOD_ON(DemodProfiling);
+        const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
         const RxFrame& frame = result.frame;
         const bool allow_freq_adjust = _control_time_gates.allow_freq_adjust(frame.usrp_time_ns);
         bool issued_freq_adjust = false;
@@ -5773,39 +5186,29 @@ private:
             cfo_observation_valid = false;
         }
         const double tune_system_cfo_hz = rx_tune_system_cfo_hz(
-            cfg_.downlink.center_freq,
-            current_rx_tune_.actual_rf_freq,
-            current_rx_tune_.actual_dsp_freq);
+            cfg_.downlink.center_freq, current_rx_tune_.actual_rf_freq, current_rx_tune_.actual_dsp_freq);
         const double normal_cfo_alias_period_hz =
-            cfg_.rf_sampling.sample_rate /
-            static_cast<double>(cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
-        const auto normal_cfo = _normal_cfo_tracker.resolve(
-            static_cast<double>(result.detected_freq_offset),
-            normal_cfo_alias_period_hz,
-            tune_system_cfo_hz, cfo_observation_valid);
+            cfg_.rf_sampling.sample_rate / static_cast<double>(cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+        const auto normal_cfo = _normal_cfo_tracker.resolve(static_cast<double>(result.detected_freq_offset),
+                                                            normal_cfo_alias_period_hz, tune_system_cfo_hz,
+                                                            cfo_observation_valid);
         cfo_observation_valid = cfo_observation_valid && normal_cfo.valid;
-        const bool ocxo_cfo_quality_valid = _ocxo_cfo_quality_gate.update(
-            normal_cfo,
-            normal_cfo_alias_period_hz,
-            cfo_observation_valid);
-        const double detected_cfo_hz = normal_cfo.valid
-            ? normal_cfo.dealiased_hz
-            : static_cast<double>(result.detected_freq_offset);
-        const double clock_error_hz =
-            detected_cfo_hz - tune_system_cfo_hz;
+        const bool ocxo_cfo_quality_valid =
+            _ocxo_cfo_quality_gate.update(normal_cfo, normal_cfo_alias_period_hz, cfo_observation_valid);
+        const double detected_cfo_hz =
+            normal_cfo.valid ? normal_cfo.dealiased_hz : static_cast<double>(result.detected_freq_offset);
+        const double clock_error_hz = detected_cfo_hz - tune_system_cfo_hz;
         // Mode A residual for OCXO: plant-oriented (∂e/∂u = -1 with local UE
         // OCXO). Do not invert here — Mode A closed-loop polarity is correct.
         // Mode B TO_clock slope polarity is handled inside OCXODiscipliner.
-        const double raw_error_ppm =
-            (std::abs(cfg_.downlink.center_freq) > 0.0)
-                ? (clock_error_hz / cfg_.downlink.center_freq * 1e6)
-                : 0.0;
+        const double raw_error_ppm = (std::abs(cfg_.downlink.center_freq) > 0.0)
+                                         ? (clock_error_hz / cfg_.downlink.center_freq * 1e6)
+                                         : 0.0;
         double control_error_ppm = raw_error_ppm;
         if (cfg_.sync_tracking.hardware_sync && ocxo_cfo_quality_valid) {
             const auto ewma_result = _cfo_ewma.update(raw_error_ppm);
-            control_error_ppm = cfg_.sync_tracking.cfo_ewma_enable
-                ? ewma_result.filtered_error_ppm
-                : raw_error_ppm;
+            control_error_ppm =
+                cfg_.sync_tracking.cfo_ewma_enable ? ewma_result.filtered_error_ppm : raw_error_ppm;
         }
         if (cfo_observation_valid) {
             _freq_offset_sum += detected_cfo_hz;
@@ -5816,8 +5219,8 @@ private:
                 _normal_cfo_tracker.acquire(_avg_freq_offset, tune_system_cfo_hz);
                 _freq_offset_sum = 0.0;
                 _freq_offset_count = 0;
-                if (std::abs(_avg_freq_offset) > 2.0f &&
-                    cfg_.sync_tracking.software_sync && allow_freq_adjust) {
+                if (std::abs(_avg_freq_offset) > 2.0f && cfg_.sync_tracking.software_sync &&
+                    allow_freq_adjust) {
                     LOG_RT_INFO_M(Sync) << "Adjusting RX frequency by: " << _avg_freq_offset << " Hz";
                     adjust_rx_freq(-_avg_freq_offset, false);
                     issued_freq_adjust = true;
@@ -5830,8 +5233,8 @@ private:
             _control_time_gates.mark_freq_adjust_now(radio_time_now());
         }
         prof_step_end = ProfileClock::now();
-        result.profile.cfo_sfo_est_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.cfo_sfo_est_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         _snr_linear = std::max<double>(result.corrected_impulse_snr_linear_est, 1e-6);
@@ -5839,9 +5242,7 @@ private:
         const double llr_snr_linear = _update_llr_snr_filter(_snr_linear);
         _noise_var = std::max(noise_variance_from_snr_linear(llr_snr_linear), 1e-6);
         _llr_scale = 4.0 / _noise_var;
-        _llr_scale_snapshot.store(
-            static_cast<float>(_llr_scale),
-            std::memory_order_release);
+        _llr_scale_snapshot.store(static_cast<float>(_llr_scale), std::memory_order_release);
         if (result.evm_valid) {
             // Recorded here (not in the worker) so the EVM pairs with the SNR
             // just updated for this same frame and _snr_db stays
@@ -5850,68 +5251,54 @@ private:
             result.evm_valid = false;
         }
         prof_step_end = ProfileClock::now();
-        result.profile.noise_est_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.noise_est_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         _apply_pending_process_tracking_reset();
         bool alignment_from_sidechannel = false;
-        const int32_t effective_alignment = _effective_alignment_for_frame(
-            frame.Alignment,
-            frame.usrp_time_ns,
-            &alignment_from_sidechannel);
+        const int32_t effective_alignment =
+            _effective_alignment_for_frame(frame.Alignment, frame.usrp_time_ns, &alignment_from_sidechannel);
         if (alignment_from_sidechannel && LOG_MOD_ON(Sync)) {
-            LOG_RT_INFO_M(Sync)
-                << "[delay_track] alignment_sidechannel_inject"
-                << " samples=" << effective_alignment
-                << " applied_id=" << _alignment_applied_consumed_id
-                << " frame_time_ns=" << frame.usrp_time_ns
-                << " (queue-dropped Alignment frame; full SFO/eRTM semantics)";
+            LOG_RT_INFO_M(Sync) << "[delay_track] alignment_sidechannel_inject"
+                                << " samples=" << effective_alignment
+                                << " applied_id=" << _alignment_applied_consumed_id
+                                << " frame_time_ns=" << frame.usrp_time_ns
+                                << " (queue-dropped Alignment frame; full SFO/eRTM semantics)";
         }
         const float peak_ratio =
-            (result.delay_average_mag > 0.0f)
-                ? (result.delay_max_mag / result.delay_average_mag)
-                : 0.0f;
-        const bool bad_peak =
-            (result.delay_average_mag > 0.0f) && (peak_ratio < 20.0f);
-        const bool delay_peak_valid =
-            (result.delay_average_mag > 0.0f) && !bad_peak;
+            (result.delay_average_mag > 0.0f) ? (result.delay_max_mag / result.delay_average_mag) : 0.0f;
+        const bool bad_peak = (result.delay_average_mag > 0.0f) && (peak_ratio < 20.0f);
+        const bool delay_peak_valid = (result.delay_average_mag > 0.0f) && !bad_peak;
         if (delay_peak_valid) {
-            sfo_estimator.update(
-                result.adjusted_delay_index + result.fractional_delay,
-                static_cast<float>(effective_alignment));
+            sfo_estimator.update(result.adjusted_delay_index + result.fractional_delay,
+                                 static_cast<float>(effective_alignment));
         } else {
-            sfo_estimator.apply_alignment_without_observation(
-                static_cast<float>(effective_alignment));
+            sfo_estimator.apply_alignment_without_observation(static_cast<float>(effective_alignment));
         }
         const auto sfo_per_frame = sfo_estimator.get_sfo_per_frame();
         const float delay_offset = sfo_estimator.get_sensing_delay_offset();
 
         // OFDM delay-track SFO stays diagnostic here; Mode B control uses the
         // Alignment-continuous eRTM TO_clock slope inside OCXODiscipliner.
-        if (cfg_.sync_tracking.hardware_sync && _hw_sync && _ocxo_discipliner &&
-            _ocxo_pps_initial_aligner) {
+        if (cfg_.sync_tracking.hardware_sync && _hw_sync && _ocxo_discipliner && _ocxo_pps_initial_aligner) {
             _apply_pending_ocxo_to_reanchor(allow_freq_adjust);
             OCXODiscipliner::Observation ocxo_obs;
             ocxo_obs.allow_control = allow_freq_adjust;
             ocxo_obs.cfo_valid = ocxo_cfo_quality_valid;
             ocxo_obs.cfo_ppm = control_error_ppm;
             const double spf = static_cast<double>(cfg_.samples_per_frame());
-            const double ofdm_sfo_ppm = (spf > 0.0)
-                ? (static_cast<double>(sfo_per_frame) / spf * 1.0e6)
-                : 0.0;
+            const double ofdm_sfo_ppm =
+                (spf > 0.0) ? (static_cast<double>(sfo_per_frame) / spf * 1.0e6) : 0.0;
             ErtmToPublishSnapshot to_snap;
             bool to_ok = false;
             if (cfg_.uplink.ertm_to_enable) {
                 // Atomic same-frame TO/Alignment/identity snapshot.
                 to_snap = _load_ertm_to_publish_snapshot();
-                to_ok =
-                    to_snap.available &&
-                    to_snap.clear_gen == to_snap.request_gen &&
-                    std::isfinite(to_snap.to_ue_samples);
+                to_ok = to_snap.available && to_snap.clear_gen == to_snap.request_gen &&
+                        std::isfinite(to_snap.to_ue_samples);
                 if (to_ok) {
-                    if (!_ocxo_to_pub_known ||
-                        to_snap.pub_gen != _ocxo_to_last_pub_gen) {
+                    if (!_ocxo_to_pub_known || to_snap.pub_gen != _ocxo_to_last_pub_gen) {
                         _ocxo_to_pub_known = true;
                         _ocxo_to_last_pub_gen = to_snap.pub_gen;
                         _ocxo_to_age_frames = 0;
@@ -5922,18 +5309,14 @@ private:
                     }
                     ocxo_obs.to_valid = true;
                     ocxo_obs.to_ue_samples = to_snap.to_ue_samples;
-                    ocxo_obs.to_alignment_samples =
-                        to_snap.rx_alignment_shift_samples;
-                    ocxo_obs.to_timeline_epoch =
-                        to_snap.dl_identity.timeline_epoch;
+                    ocxo_obs.to_alignment_samples = to_snap.rx_alignment_shift_samples;
+                    ocxo_obs.to_timeline_epoch = to_snap.dl_identity.timeline_epoch;
                     ocxo_obs.to_frame_seq = to_snap.dl_identity.frame_seq;
                     ocxo_obs.to_sync_generation = to_snap.sync_generation;
                     ocxo_obs.to_report_age_frames = _ocxo_to_age_frames;
                     ocxo_obs.pps_phase_valid =
-                        to_snap.pps_phase_available &&
-                        std::isfinite(to_snap.pps_phase_error_samples);
-                    ocxo_obs.pps_phase_error_samples =
-                        to_snap.pps_phase_error_samples;
+                        to_snap.pps_phase_available && std::isfinite(to_snap.pps_phase_error_samples);
+                    ocxo_obs.pps_phase_error_samples = to_snap.pps_phase_error_samples;
                 } else {
                     _ocxo_to_pub_known = false;
                     _ocxo_to_age_frames = 0;
@@ -5943,103 +5326,87 @@ private:
                 _ocxo_to_age_frames = 0;
             }
 
-            const auto reacquisition =
-                _ocxo_discipliner->prepare_reacquisition_resume(
-                    ocxo_obs,
-                    OCXODiscipliner::kReacquisitionModeHoldS);
-            if (reacquisition.action ==
-                OCXODiscipliner::ReacquisitionAction::Waiting) {
+            const auto reacquisition = _ocxo_discipliner->prepare_reacquisition_resume(
+                ocxo_obs, OCXODiscipliner::kReacquisitionModeHoldS);
+            if (reacquisition.action == OCXODiscipliner::ReacquisitionAction::Waiting) {
                 ocxo_obs.allow_control = false;
-            } else if (reacquisition.action ==
-                       OCXODiscipliner::ReacquisitionAction::Reset) {
+            } else if (reacquisition.action == OCXODiscipliner::ReacquisitionAction::Reset) {
                 _hw_sync->rebase_frequency_control_slew();
                 if (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase) {
                     _hw_sync->rearm_pps_phase_adjust();
                     _ocxo_pps_initial_aligner->reset();
                 }
-                LOG_G_WARN_M(Ocxo)
-                    << "OCXO reacquisition exceeded mode-preserve window; tracking reset"
-                    << " previous_stage="
-                    << OCXODiscipliner::stage_name(reacquisition.previous_stage)
-                    << " elapsed_s=" << reacquisition.elapsed_s
-                    << " preserve_s="
-                    << OCXODiscipliner::kReacquisitionModeHoldS
-                    << " retained_ppm=" << _hw_sync->current_offset_ppm();
+                LOG_G_WARN_M(Ocxo) << "OCXO reacquisition exceeded mode-preserve window; tracking reset"
+                                   << " previous_stage="
+                                   << OCXODiscipliner::stage_name(reacquisition.previous_stage)
+                                   << " elapsed_s=" << reacquisition.elapsed_s
+                                   << " preserve_s=" << OCXODiscipliner::kReacquisitionModeHoldS
+                                   << " retained_ppm=" << _hw_sync->current_offset_ppm();
             } else if (reacquisition.elapsed_s > 0.0) {
-                LOG_G_INFO_M(Ocxo)
-                    << "OCXO reacquisition resumed with retained tracking mode"
-                    << " stage="
-                    << OCXODiscipliner::stage_name(reacquisition.previous_stage)
-                    << " elapsed_s=" << reacquisition.elapsed_s
-                    << " preserve_s="
-                    << OCXODiscipliner::kReacquisitionModeHoldS;
+                LOG_G_INFO_M(Ocxo) << "OCXO reacquisition resumed with retained tracking mode"
+                                   << " stage=" << OCXODiscipliner::stage_name(reacquisition.previous_stage)
+                                   << " elapsed_s=" << reacquisition.elapsed_s
+                                   << " preserve_s=" << OCXODiscipliner::kReacquisitionModeHoldS;
             }
 
-            const bool pps_phase_mode =
-                cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase;
+            const bool pps_phase_mode = cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase;
             OCXOPpsInitialAligner::UpdateResult align_out;
             align_out.state = _ocxo_pps_initial_aligner->state();
             align_out.phase_control_ready = true;
             bool align_state_changed = false;
             if (pps_phase_mode) {
-                const auto map_ap_status = [](
-                    HardwareSyncController::PpsPhaseAdjustStatus status) {
+                const auto map_ap_status = [](HardwareSyncController::PpsPhaseAdjustStatus status) {
                     using HwStatus = HardwareSyncController::PpsPhaseAdjustStatus;
                     using AlignStatus = OCXOPpsInitialAligner::CommandStatus;
                     switch (status) {
-                        case HwStatus::Idle: return AlignStatus::Idle;
-                        case HwStatus::Queued: return AlignStatus::Queued;
-                        case HwStatus::InFlight: return AlignStatus::InFlight;
-                        case HwStatus::Succeeded: return AlignStatus::Succeeded;
-                        case HwStatus::Failed: return AlignStatus::Failed;
+                    case HwStatus::Idle:
+                        return AlignStatus::Idle;
+                    case HwStatus::Queued:
+                        return AlignStatus::Queued;
+                    case HwStatus::InFlight:
+                        return AlignStatus::InFlight;
+                    case HwStatus::Succeeded:
+                        return AlignStatus::Succeeded;
+                    case HwStatus::Failed:
+                        return AlignStatus::Failed;
                     }
                     return AlignStatus::Failed;
                 };
                 OCXOPpsInitialAligner::Observation align_obs;
-                align_obs.phase_stage =
-                    _ocxo_discipliner->stage() == OCXODiscipliner::Stage::Phase;
+                align_obs.phase_stage = _ocxo_discipliner->stage() == OCXODiscipliner::Stage::Phase;
                 align_obs.phase_valid = ocxo_obs.pps_phase_valid;
                 align_obs.phase_error_samples = ocxo_obs.pps_phase_error_samples;
                 align_obs.sample_rate = cfg_.rf_sampling.sample_rate;
                 align_obs.publication_generation = to_ok ? to_snap.pub_gen : 0;
-                align_obs.command_status = map_ap_status(
-                    _hw_sync->pps_phase_adjust_status());
+                align_obs.command_status = map_ap_status(_hw_sync->pps_phase_adjust_status());
                 align_out = _ocxo_pps_initial_aligner->update(align_obs);
                 align_state_changed = align_out.state_changed;
                 if (align_out.request_hardware_rearm) {
                     _hw_sync->rearm_pps_phase_adjust();
                     if (align_out.phase_entry_rearm) {
-                        LOG_G_INFO_M(Ocxo)
-                            << "OCXO PPS AP rearmed for FllSlow-to-Phase entry";
+                        LOG_G_INFO_M(Ocxo) << "OCXO PPS AP rearmed for FllSlow-to-Phase entry";
                     } else {
-                        LOG_G_WARN_M(Ocxo)
-                            << "OCXO PPS AP settling timed out; waiting for "
-                               "a fresh PPS publication before bounded retry"
-                            << ": retry=" << align_out.retry_count;
+                        LOG_G_WARN_M(Ocxo) << "OCXO PPS AP settling timed out; waiting for "
+                                              "a fresh PPS publication before bounded retry"
+                                           << ": retry=" << align_out.retry_count;
                     }
                 }
                 if (align_out.request_adjust) {
-                    using HwQueueResult =
-                        HardwareSyncController::PpsPhaseAdjustQueueResult;
+                    using HwQueueResult = HardwareSyncController::PpsPhaseAdjustQueueResult;
                     const HwQueueResult queue_result =
-                        _hw_sync->request_pps_phase_adjust_ns(
-                        align_out.adjustment_ns);
-                    const auto align_queue_result =
-                        queue_result == HwQueueResult::Queued
-                            ? OCXOPpsInitialAligner::QueueResult::Queued
-                            : OCXOPpsInitialAligner::QueueResult::Busy;
+                        _hw_sync->request_pps_phase_adjust_ns(align_out.adjustment_ns);
+                    const auto align_queue_result = queue_result == HwQueueResult::Queued
+                                                        ? OCXOPpsInitialAligner::QueueResult::Queued
+                                                        : OCXOPpsInitialAligner::QueueResult::Busy;
                     align_state_changed |=
-                        _ocxo_pps_initial_aligner->notify_command_queue_result(
-                            align_queue_result);
+                        _ocxo_pps_initial_aligner->notify_command_queue_result(align_queue_result);
                     align_out.state = _ocxo_pps_initial_aligner->state();
-                    align_out.phase_control_ready =
-                        _ocxo_pps_initial_aligner->phase_control_ready();
+                    align_out.phase_control_ready = _ocxo_pps_initial_aligner->phase_control_ready();
                     LOG_G_INFO_M(Ocxo)
                         << "OCXO phase-entry PPS AP request"
                         << ": pps_error_samples=" << ocxo_obs.pps_phase_error_samples
                         << ", adjustment_ns=" << align_out.adjustment_ns
-                        << ", queue_result="
-                        << (queue_result == HwQueueResult::Queued ? "queued" : "busy")
+                        << ", queue_result=" << (queue_result == HwQueueResult::Queued ? "queued" : "busy")
                         << ", retry=" << align_out.retry_count
                         << " (AP changes PPSOUT only; USRP/TO anchors unchanged)";
                 }
@@ -6047,30 +5414,27 @@ private:
             }
             if (align_state_changed) {
                 if (align_out.state == OCXOPpsInitialAligner::State::Failed) {
-                    LOG_G_WARN_M(Ocxo)
-                        << "OCXO phase-entry PPS AP failed; Phase SF tracking is released"
-                        << ": pps_error_samples=" << ocxo_obs.pps_phase_error_samples
-                        << ", retry=" << align_out.retry_count
-                        << ". A large residual may remain and the slew-limited "
-                           "Phase PI may not remove it quickly.";
+                    LOG_G_WARN_M(Ocxo) << "OCXO phase-entry PPS AP failed; Phase SF tracking is released"
+                                       << ": pps_error_samples=" << ocxo_obs.pps_phase_error_samples
+                                       << ", retry=" << align_out.retry_count
+                                       << ". A large residual may remain and the slew-limited "
+                                          "Phase PI may not remove it quickly.";
                 } else {
                     LOG_G_INFO_M(Ocxo) << "OCXO phase-entry PPS AP state="
-                                 << OCXOPpsInitialAligner::state_name(align_out.state);
+                                       << OCXOPpsInitialAligner::state_name(align_out.state);
                 }
             }
             const auto ocxo_out = _ocxo_discipliner->update(ocxo_obs);
             double applied_delta_ppm = 0.0;
             if (ocxo_out.request_control) {
-                applied_delta_ppm =
-                    _hw_sync->apply_delta_ppm(ocxo_out.desired_delta_ppm);
+                applied_delta_ppm = _hw_sync->apply_delta_ppm(ocxo_out.desired_delta_ppm);
                 _ocxo_discipliner->commit_applied_delta(applied_delta_ppm);
                 _cfo_ewma.notify_control_action(applied_delta_ppm);
             }
             const auto ocxo_debug = _ocxo_discipliner->debug_state();
             if (ocxo_debug_sender_) {
-                const double alignment_event_samples = ocxo_obs.to_is_new
-                    ? ocxo_debug.alignment_feedforward_samples
-                    : 0.0;
+                const double alignment_event_samples =
+                    ocxo_obs.to_is_new ? ocxo_debug.alignment_feedforward_samples : 0.0;
                 const ocxo_debug_protocol::Channels channels{
                     static_cast<float>(normal_cfo.modulo_hz),
                     static_cast<float>(detected_cfo_hz),
@@ -6087,8 +5451,7 @@ private:
                     static_cast<float>(applied_delta_ppm),
                     static_cast<float>(ocxo_debug.command_ppm),
                     static_cast<float>(ocxo_debug.coarse_outstanding_ppm),
-                    static_cast<float>(OCXODiscipliner::stage_code(ocxo_debug.stage))
-                };
+                    static_cast<float>(OCXODiscipliner::stage_code(ocxo_debug.stage))};
                 ocxo_debug_protocol::Diagnostics diagnostics;
                 if (to_ok && to_snap.pps_phase_available) {
                     diagnostics.r_bs_samples = to_snap.r_bs_samples;
@@ -6101,41 +5464,28 @@ private:
                 }
                 const bool force_debug_event =
                     ocxo_out.request_control ||
-                    ocxo_out.transition_reason !=
-                        OCXODiscipliner::TransitionReason::None ||
-                    ocxo_out.to_jump_rejected ||
-                    align_state_changed ||
+                    ocxo_out.transition_reason != OCXODiscipliner::TransitionReason::None ||
+                    ocxo_out.to_jump_rejected || align_state_changed ||
                     std::abs(alignment_event_samples) > 1e-15;
-                ocxo_debug_sender_->send_channels(
-                    channels, diagnostics, force_debug_event);
+                ocxo_debug_sender_->send_channels(channels, diagnostics, force_debug_event);
             }
             ++_ocxo_log_counter;
             if (ocxo_out.transition_reason != OCXODiscipliner::TransitionReason::None ||
-                ocxo_out.to_jump_rejected ||
-                align_state_changed ||
-                _ocxo_log_counter % 256 == 0) {
+                ocxo_out.to_jump_rejected || align_state_changed || _ocxo_log_counter % 256 == 0) {
                 LOG_RT_INFO_M(Ocxo)
                     << "OCXO loop: mode=" << OCXODiscipliner::active_mode_name(ocxo_debug.mode)
                     << " stage=" << OCXODiscipliner::stage_name(ocxo_debug.stage)
                     << " reason=" << OCXODiscipliner::transition_reason_name(ocxo_out.transition_reason)
-                    << " cfo_mod_hz=" << normal_cfo.modulo_hz
-                    << " cfo_hz=" << detected_cfo_hz
-                    << " cfo_ppm=" << control_error_ppm
-                    << " ofdm_sfo_ppm=" << ofdm_sfo_ppm
-                    << " freq_source="
-                    << OCXODiscipliner::frequency_source_name(ocxo_debug.frequency_source)
+                    << " cfo_mod_hz=" << normal_cfo.modulo_hz << " cfo_hz=" << detected_cfo_hz
+                    << " cfo_ppm=" << control_error_ppm << " ofdm_sfo_ppm=" << ofdm_sfo_ppm
+                    << " freq_source=" << OCXODiscipliner::frequency_source_name(ocxo_debug.frequency_source)
                     << " freq_error_ppm=" << ocxo_debug.frequency_error_ppm
-                    << " cmd_ppm=" << ocxo_debug.command_ppm
-                    << " desired_ppm=" << ocxo_out.desired_delta_ppm
+                    << " cmd_ppm=" << ocxo_debug.command_ppm << " desired_ppm=" << ocxo_out.desired_delta_ppm
                     << " applied_ppm=" << applied_delta_ppm
                     << " coarse_left_ppm=" << ocxo_debug.coarse_outstanding_ppm
-                    << " to_raw=" << ocxo_debug.to_raw
-                    << " to_clock=" << ocxo_debug.to_clock
-                    << " phase_error=" << ocxo_debug.to_err
-                    << " phase_entry_ap_state="
-                    << (pps_phase_mode
-                            ? OCXOPpsInitialAligner::state_name(align_out.state)
-                            : "inactive")
+                    << " to_raw=" << ocxo_debug.to_raw << " to_clock=" << ocxo_debug.to_clock
+                    << " phase_error=" << ocxo_debug.to_err << " phase_entry_ap_state="
+                    << (pps_phase_mode ? OCXOPpsInitialAligner::state_name(align_out.state) : "inactive")
                     << " to_slope_ppm=" << ocxo_debug.to_slope_ppm
                     << " align_ff=" << ocxo_debug.alignment_feedforward_samples;
             }
@@ -6151,14 +5501,9 @@ private:
 
         int predictive_delay_samples = 0;
         if (cfg_.sync_tracking.predictive_delay) {
-            predictive_delay_samples =
-                _predictive_delay_samples_from_cfo(
-                    cfg_,
-                    frame.usrp_time_ns,
-                    result.detected_freq_offset,
-                    current_rx_tune_.actual_rf_freq,
-                    current_rx_tune_.actual_dsp_freq,
-                    time_spec_to_ns(radio_time_now()));
+            predictive_delay_samples = _predictive_delay_samples_from_cfo(
+                cfg_, frame.usrp_time_ns, result.detected_freq_offset, current_rx_tune_.actual_rf_freq,
+                current_rx_tune_.actual_dsp_freq, time_spec_to_ns(radio_time_now()));
         }
         const int delay_index_err =
             result.adjusted_delay_index - cfg_.sync_tracking.desired_peak_pos + predictive_delay_samples;
@@ -6173,92 +5518,74 @@ private:
         const int delay_reset_err_thresh = delay_adjust_step + 5;
         const int cp_length = static_cast<int>(cfg_.ofdm.cp_length);
         const bool large_delay_err = abs_delay_err > delay_reset_err_thresh;
-        const bool sync_enabled =
-            cfg_.sync_tracking.software_sync || cfg_.sync_tracking.hardware_sync;
-        const bool err_in_align_window =
-            abs_delay_err >= delay_adjust_step && abs_delay_err < cp_length;
+        const bool sync_enabled = cfg_.sync_tracking.software_sync || cfg_.sync_tracking.hardware_sync;
+        const bool err_in_align_window = abs_delay_err >= delay_adjust_step && abs_delay_err < cp_length;
         const bool err_beyond_cp = abs_delay_err >= cp_length;
         bool issued_alignment = false;
         bool issued_rx_gain_adjust = false;
         if (allow_rx_gain_adjust) {
             RxAgcAdjustment agc_adjustment;
             issued_rx_gain_adjust = _rx_agc.maybe_apply_from_delay_peak(
-                result.delay_max_mag,
-                result.delay_average_mag,
-                sync_symbol_td,
-                sync_symbol_td_count,
-                frame.usrp_time_ns,
-                _control_time_gates,
-                [this](double gain_db) {
-                    dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
-                },
+                result.delay_max_mag, result.delay_average_mag, sync_symbol_td, sync_symbol_td_count,
+                frame.usrp_time_ns, _control_time_gates,
+                [this](double gain_db) { dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel); },
                 &agc_adjustment);
             if (issued_rx_gain_adjust && log_agc) {
                 LOG_RT_INFO_M(Agc) << "RX AGC adjusted gain to " << agc_adjustment.next_gain_db
-                              << " dB (delta=" << agc_adjustment.delta_db
-                              << " dB, delay_peak=" << agc_adjustment.observed_peak
-                              << ", delay_peak_db=" << agc_adjustment.observed_peak_db
-                              << ", filtered_peak_db=" << agc_adjustment.filtered_peak_db
-                              << ", peak_ratio=" << agc_adjustment.peak_ratio
-                              << ", max_sync_component=" << agc_adjustment.max_sync_sample_component
-                              << ", near_fs_count=" << agc_adjustment.near_full_scale_count
-                              << ", hard_fs_count=" << agc_adjustment.hard_full_scale_count
-                              << ", saturation=" << agc_adjustment.saturation_detected << ")";
+                                   << " dB (delta=" << agc_adjustment.delta_db
+                                   << " dB, delay_peak=" << agc_adjustment.observed_peak
+                                   << ", delay_peak_db=" << agc_adjustment.observed_peak_db
+                                   << ", filtered_peak_db=" << agc_adjustment.filtered_peak_db
+                                   << ", peak_ratio=" << agc_adjustment.peak_ratio
+                                   << ", max_sync_component=" << agc_adjustment.max_sync_sample_component
+                                   << ", near_fs_count=" << agc_adjustment.near_full_scale_count
+                                   << ", hard_fs_count=" << agc_adjustment.hard_full_scale_count
+                                   << ", saturation=" << agc_adjustment.saturation_detected << ")";
             }
         }
-        if ((result.delay_average_mag > 0.0f) &&
-            (bad_peak || large_delay_err) &&
-            sync_enabled && allow_reset) {
+        if ((result.delay_average_mag > 0.0f) && (bad_peak || large_delay_err) && sync_enabled &&
+            allow_reset) {
             _reset_count++;
             if (log_sync &&
-                (_reset_count == 1 ||
-                 _reset_count == _reset_hold_frames ||
-                 (_reset_count % 32u) == 0u)) {
-                LOG_RT_INFO_M(Sync)
-                    << "[delay_track] reset_pending count=" << _reset_count
-                    << "/" << _reset_hold_frames
-                    << " reasons="
-                    << (bad_peak ? "bad_peak," : "")
-                    << (large_delay_err ? "large_err," : "")
-                    << " peak_ratio=" << peak_ratio
-                    << " delay_err=" << delay_index_err
-                    << " adj_idx=" << result.adjusted_delay_index
-                    << " desired=" << cfg_.sync_tracking.desired_peak_pos
-                    << " predictive=" << predictive_delay_samples
-                    << " frac_delay=" << result.fractional_delay
-                    << " align_win=" << (err_in_align_window ? 1 : 0)
-                    << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
-                    << " sync_in_progress=" << (_sync_in_progress ? 1 : 0)
-                    << " hold_frames=" << _sync_in_progress_hold_frames
-                    << " allow_align=" << (allow_alignment ? 1 : 0)
-                    << " confirm=" << _delay_adjustment_count
-                    << " frame_align=" << frame.Alignment
-                    << " sfo_per_frame=" << sfo_per_frame;
+                (_reset_count == 1 || _reset_count == _reset_hold_frames || (_reset_count % 32u) == 0u)) {
+                LOG_RT_INFO_M(Sync) << "[delay_track] reset_pending count=" << _reset_count << "/"
+                                    << _reset_hold_frames << " reasons=" << (bad_peak ? "bad_peak," : "")
+                                    << (large_delay_err ? "large_err," : "") << " peak_ratio=" << peak_ratio
+                                    << " delay_err=" << delay_index_err
+                                    << " adj_idx=" << result.adjusted_delay_index
+                                    << " desired=" << cfg_.sync_tracking.desired_peak_pos
+                                    << " predictive=" << predictive_delay_samples
+                                    << " frac_delay=" << result.fractional_delay
+                                    << " align_win=" << (err_in_align_window ? 1 : 0)
+                                    << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
+                                    << " sync_in_progress=" << (_sync_in_progress ? 1 : 0)
+                                    << " hold_frames=" << _sync_in_progress_hold_frames
+                                    << " allow_align=" << (allow_alignment ? 1 : 0)
+                                    << " confirm=" << _delay_adjustment_count
+                                    << " frame_align=" << frame.Alignment
+                                    << " sfo_per_frame=" << sfo_per_frame;
             }
             if (_reset_count >= _reset_hold_frames) {
                 _reset_count = 0;
-                LOG_RT_WARN_M(Sync)
-                    << "[delay_track] RESET No valid delay found"
-                    << " reasons="
-                    << (bad_peak ? "bad_peak," : "")
-                    << (large_delay_err ? "large_err," : "")
-                    << " peak_ratio=" << peak_ratio
-                    << " delay_err=" << delay_index_err
-                    << " thresh=" << delay_reset_err_thresh
-                    << " adj_idx=" << result.adjusted_delay_index
-                    << " desired=" << cfg_.sync_tracking.desired_peak_pos
-                    << " predictive=" << predictive_delay_samples
-                    << " frac_delay=" << result.fractional_delay
-                    << " align_win=" << (err_in_align_window ? 1 : 0)
-                    << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
-                    << " sync_in_progress=" << (_sync_in_progress ? 1 : 0)
-                    << " hold_frames=" << _sync_in_progress_hold_frames
-                    << " allow_align=" << (allow_alignment ? 1 : 0)
-                    << " confirm=" << _delay_adjustment_count
-                    << " frame_align=" << frame.Alignment
-                    << " sfo_per_frame=" << sfo_per_frame
-                    << " max_mag=" << result.delay_max_mag
-                    << " avg_mag=" << result.delay_average_mag;
+                LOG_RT_WARN_M(Sync) << "[delay_track] RESET No valid delay found"
+                                    << " reasons=" << (bad_peak ? "bad_peak," : "")
+                                    << (large_delay_err ? "large_err," : "") << " peak_ratio=" << peak_ratio
+                                    << " delay_err=" << delay_index_err
+                                    << " thresh=" << delay_reset_err_thresh
+                                    << " adj_idx=" << result.adjusted_delay_index
+                                    << " desired=" << cfg_.sync_tracking.desired_peak_pos
+                                    << " predictive=" << predictive_delay_samples
+                                    << " frac_delay=" << result.fractional_delay
+                                    << " align_win=" << (err_in_align_window ? 1 : 0)
+                                    << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
+                                    << " sync_in_progress=" << (_sync_in_progress ? 1 : 0)
+                                    << " hold_frames=" << _sync_in_progress_hold_frames
+                                    << " allow_align=" << (allow_alignment ? 1 : 0)
+                                    << " confirm=" << _delay_adjustment_count
+                                    << " frame_align=" << frame.Alignment
+                                    << " sfo_per_frame=" << sfo_per_frame
+                                    << " max_mag=" << result.delay_max_mag
+                                    << " avg_mag=" << result.delay_average_mag;
                 _reset_for_reacquisition();
                 _release_cpu_demod_result(result);
                 return false;
@@ -6268,66 +5595,49 @@ private:
         }
         // Latch clear: frame receipt and/or applied side-channel. SFO/eRTM
         // already used effective_alignment above for full semantics.
-        if (_sync_in_progress &&
-            _alignment_latch_receipt_ready(frame.Alignment)) {
-            const uint64_t applied_id =
-                _alignment_applied_id.load(std::memory_order_acquire);
-            const int32_t applied_samples =
-                _alignment_applied_samples.load(std::memory_order_relaxed);
+        if (_sync_in_progress && _alignment_latch_receipt_ready(frame.Alignment)) {
+            const uint64_t applied_id = _alignment_applied_id.load(std::memory_order_acquire);
+            const int32_t applied_samples = _alignment_applied_samples.load(std::memory_order_relaxed);
             const bool receipt_frame = (frame.Alignment != 0);
             const bool receipt_sidechannel =
-                (_sync_in_progress_expect_id != 0) &&
-                (applied_id == _sync_in_progress_expect_id);
+                (_sync_in_progress_expect_id != 0) && (applied_id == _sync_in_progress_expect_id);
             _sync_in_progress = false;
             _sync_in_progress_hold_frames = 0;
             _sync_in_progress_expect_id = 0;
             if (log_sync) {
                 LOG_RT_INFO_M(Sync)
                     << "[delay_track] alignment_feedback_clear"
-                    << " frame_align=" << frame.Alignment
-                    << " effective_align=" << effective_alignment
-                    << " applied_id=" << applied_id
-                    << " applied_samples=" << applied_samples
-                    << " via="
-                    << (receipt_frame
-                            ? (receipt_sidechannel ? "frame+sidechannel" : "frame")
-                            : "sidechannel")
-                    << " delay_err=" << delay_index_err
-                    << " adj_idx=" << result.adjusted_delay_index
-                    << " peak_ratio=" << peak_ratio
-                    << " predictive=" << predictive_delay_samples
+                    << " frame_align=" << frame.Alignment << " effective_align=" << effective_alignment
+                    << " applied_id=" << applied_id << " applied_samples=" << applied_samples << " via="
+                    << (receipt_frame ? (receipt_sidechannel ? "frame+sidechannel" : "frame") : "sidechannel")
+                    << " delay_err=" << delay_index_err << " adj_idx=" << result.adjusted_delay_index
+                    << " peak_ratio=" << peak_ratio << " predictive=" << predictive_delay_samples
                     << " allow_align=" << (allow_alignment ? 1 : 0)
                     << (allow_alignment ? "" : " (cleared despite allow_align=0)");
             }
         }
         if (_sync_in_progress) {
             ++_sync_in_progress_hold_frames;
-            if (_sync_in_progress_hold_frames == 8u ||
-                _sync_in_progress_hold_frames == 32u ||
+            if (_sync_in_progress_hold_frames == 8u || _sync_in_progress_hold_frames == 32u ||
                 (_sync_in_progress_hold_frames % 64u) == 0u) {
-                const uint64_t applied_id =
-                    _alignment_applied_id.load(std::memory_order_acquire);
-                LOG_RT_WARN_M(Sync)
-                    << "[delay_track] sync_in_progress_held"
-                    << " hold_frames=" << _sync_in_progress_hold_frames
-                    << " delay_err=" << delay_index_err
-                    << " frame_align=" << frame.Alignment
-                    << " effective_align=" << effective_alignment
-                    << " expect_id=" << _sync_in_progress_expect_id
-                    << " applied_id=" << applied_id
-                    << " allow_align=" << (allow_alignment ? 1 : 0)
-                    << " peak_ratio=" << peak_ratio
-                    << " (no alignment receipt yet; small align blocked)";
+                const uint64_t applied_id = _alignment_applied_id.load(std::memory_order_acquire);
+                LOG_RT_WARN_M(Sync) << "[delay_track] sync_in_progress_held"
+                                    << " hold_frames=" << _sync_in_progress_hold_frames
+                                    << " delay_err=" << delay_index_err << " frame_align=" << frame.Alignment
+                                    << " effective_align=" << effective_alignment
+                                    << " expect_id=" << _sync_in_progress_expect_id
+                                    << " applied_id=" << applied_id
+                                    << " allow_align=" << (allow_alignment ? 1 : 0)
+                                    << " peak_ratio=" << peak_ratio
+                                    << " (no alignment receipt yet; small align blocked)";
             }
         } else {
             _sync_in_progress_hold_frames = 0;
         }
         if (err_beyond_cp && sync_enabled) {
             LOG_RT_WARN_HZ_M(Sync, 2)
-                << "[delay_track] err_beyond_cp delay_err=" << delay_index_err
-                << " cp=" << cp_length
-                << " adj_idx=" << result.adjusted_delay_index
-                << " peak_ratio=" << peak_ratio
+                << "[delay_track] err_beyond_cp delay_err=" << delay_index_err << " cp=" << cp_length
+                << " adj_idx=" << result.adjusted_delay_index << " peak_ratio=" << peak_ratio
                 << " (tracking alignment disabled; only hard reset can recover)";
         }
         if (delay_peak_valid && err_in_align_window && sync_enabled) {
@@ -6338,8 +5648,7 @@ private:
                     _schedule_receive_alignment(static_cast<int32_t>(delay_index_err));
                     _sync_in_progress = true;
                     _sync_in_progress_hold_frames = 0;
-                    _sync_in_progress_expect_id =
-                        _pending_alignment_id.load(std::memory_order_relaxed);
+                    _sync_in_progress_expect_id = _pending_alignment_id.load(std::memory_order_relaxed);
                     issued_alignment = true;
                     if (log_sync) {
                         LOG_RT_INFO_M(Sync)
@@ -6349,25 +5658,21 @@ private:
                             << " adj_idx=" << result.adjusted_delay_index
                             << " desired=" << cfg_.sync_tracking.desired_peak_pos
                             << " predictive=" << predictive_delay_samples
-                            << " frac_delay=" << result.fractional_delay
-                            << " peak_ratio=" << peak_ratio
+                            << " frac_delay=" << result.fractional_delay << " peak_ratio=" << peak_ratio
                             << " confirm_was=" << confirm_before;
                     }
                 } else if (log_sync) {
                     LOG_RT_INFO_HZ_M(Sync, 10)
                         << "[delay_track] confirm_wait"
-                        << " delay_err=" << delay_index_err
-                        << " confirm=" << _delay_adjustment_count
+                        << " delay_err=" << delay_index_err << " confirm=" << _delay_adjustment_count
                         << " need=2"
-                        << " adj_idx=" << result.adjusted_delay_index
-                        << " peak_ratio=" << peak_ratio;
+                        << " adj_idx=" << result.adjusted_delay_index << " peak_ratio=" << peak_ratio;
                 }
                 if (delay_index_err * _last_delay_index_err < 0) {
                     if (log_sync && _delay_adjustment_count != 0) {
                         LOG_RT_INFO_HZ_M(Sync, 5)
                             << "[delay_track] confirm_reset sign_flip"
-                            << " prev_err=" << _last_delay_index_err
-                            << " err=" << delay_index_err;
+                            << " prev_err=" << _last_delay_index_err << " err=" << delay_index_err;
                     }
                     _delay_adjustment_count = 0;
                 }
@@ -6377,12 +5682,10 @@ private:
                     LOG_RT_INFO_HZ_M(Sync, 5)
                         << "[delay_track] align_blocked"
                         << " delay_err=" << delay_index_err
-                        << " reasons="
-                        << (_sync_in_progress ? "sync_in_progress," : "")
+                        << " reasons=" << (_sync_in_progress ? "sync_in_progress," : "")
                         << (!allow_alignment ? "allow_align=0," : "")
                         << " hold_frames=" << _sync_in_progress_hold_frames
-                        << " frame_align=" << frame.Alignment
-                        << " peak_ratio=" << peak_ratio
+                        << " frame_align=" << frame.Alignment << " peak_ratio=" << peak_ratio
                         << " adj_idx=" << result.adjusted_delay_index;
                 }
             }
@@ -6390,49 +5693,33 @@ private:
             if (log_sync && err_in_align_window && sync_enabled && !delay_peak_valid) {
                 LOG_RT_INFO_HZ_M(Sync, 5)
                     << "[delay_track] align_blocked"
-                    << " delay_err=" << delay_index_err
-                    << " reasons=invalid_peak,"
-                    << " frame_align=" << frame.Alignment
-                    << " peak_ratio=" << peak_ratio
-                    << " max_mag=" << result.delay_max_mag
-                    << " avg_mag=" << result.delay_average_mag
+                    << " delay_err=" << delay_index_err << " reasons=invalid_peak,"
+                    << " frame_align=" << frame.Alignment << " peak_ratio=" << peak_ratio
+                    << " max_mag=" << result.delay_max_mag << " avg_mag=" << result.delay_average_mag
                     << " adj_idx=" << result.adjusted_delay_index;
-            } else if (log_sync &&
-                abs_delay_err > 0 &&
-                abs_delay_err < delay_adjust_step &&
-                sync_enabled) {
+            } else if (log_sync && abs_delay_err > 0 && abs_delay_err < delay_adjust_step && sync_enabled) {
                 LOG_RT_INFO_HZ_M(Sync, 2)
                     << "[delay_track] dead_zone"
-                    << " delay_err=" << delay_index_err
-                    << " step=" << delay_adjust_step
-                    << " adj_idx=" << result.adjusted_delay_index
-                    << " peak_ratio=" << peak_ratio
+                    << " delay_err=" << delay_index_err << " step=" << delay_adjust_step
+                    << " adj_idx=" << result.adjusted_delay_index << " peak_ratio=" << peak_ratio
                     << " (no sample alignment below step)";
             }
             _delay_adjustment_count = 0;
         }
-        if (log_sync_debug &&
-            (abs_delay_err > 0 || _sync_in_progress || _reset_count > 0)) {
+        if (log_sync_debug && (abs_delay_err > 0 || _sync_in_progress || _reset_count > 0)) {
             LOG_RT_DEBUG_HZ_M(Sync, 5)
                 << "[delay_track] heartbeat"
-                << " delay_err=" << delay_index_err
-                << " adj_idx=" << result.adjusted_delay_index
+                << " delay_err=" << delay_index_err << " adj_idx=" << result.adjusted_delay_index
                 << " desired=" << cfg_.sync_tracking.desired_peak_pos
-                << " predictive=" << predictive_delay_samples
-                << " frac_delay=" << result.fractional_delay
-                << " peak_ratio=" << peak_ratio
-                << " bad_peak=" << (bad_peak ? 1 : 0)
+                << " predictive=" << predictive_delay_samples << " frac_delay=" << result.fractional_delay
+                << " peak_ratio=" << peak_ratio << " bad_peak=" << (bad_peak ? 1 : 0)
                 << " large_err=" << (large_delay_err ? 1 : 0)
-                << " align_win=" << (err_in_align_window ? 1 : 0)
-                << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
+                << " align_win=" << (err_in_align_window ? 1 : 0) << " beyond_cp=" << (err_beyond_cp ? 1 : 0)
                 << " sync_in_progress=" << (_sync_in_progress ? 1 : 0)
                 << " hold_frames=" << _sync_in_progress_hold_frames
-                << " allow_align=" << (allow_alignment ? 1 : 0)
-                << " allow_reset=" << (allow_reset ? 1 : 0)
-                << " confirm=" << _delay_adjustment_count
-                << " reset_count=" << _reset_count
-                << " frame_align=" << frame.Alignment
-                << " sfo_per_frame=" << sfo_per_frame;
+                << " allow_align=" << (allow_alignment ? 1 : 0) << " allow_reset=" << (allow_reset ? 1 : 0)
+                << " confirm=" << _delay_adjustment_count << " reset_count=" << _reset_count
+                << " frame_align=" << frame.Alignment << " sfo_per_frame=" << sfo_per_frame;
         }
         _last_delay_index_err = delay_peak_valid ? delay_index_err : 0;
         if (issued_alignment) {
@@ -6442,8 +5729,8 @@ private:
             _control_time_gates.mark_rx_gain_adjust_now(radio_time_now());
         }
         prof_step_end = ProfileClock::now();
-        result.profile.timing_sync_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.timing_sync_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         // Without the bistatic sensing pipeline, keep eRTM/debug functionality
@@ -6454,13 +5741,9 @@ private:
         const int32_t a_n_samples = frame.ertm_rx_alignment_shift_samples;
         const bool force_ertm_from_align = (effective_alignment != 0);
         if (!_bistatic_sensing_channel) {
-            _update_ertm_measurement_for_downlink_frame(
-                result.h_est,
-                force_ertm_from_align,
-                effective_alignment,
-                frame.identity,
-                a_n_samples,
-                frame.generation);
+            _update_ertm_measurement_for_downlink_frame(result.h_est, force_ertm_from_align,
+                                                        effective_alignment, frame.identity, a_n_samples,
+                                                        frame.generation);
         }
         if (result.has_sensing) {
             result.sense_frame.CFO = result.alpha;
@@ -6475,22 +5758,16 @@ private:
             result.sense_frame.identity = frame.identity;
             result.sense_frame.ertm_rx_alignment_shift_samples = a_n_samples;
             result.sense_frame.force_ertm_remeasure =
-                force_ertm_from_align ||
-                _ertm_remeasure_deferred_after_sensing_drop;
+                force_ertm_from_align || _ertm_remeasure_deferred_after_sensing_drop;
             if (cfg_.uplink.ertm_to_enable) {
-                if (result.sense_frame.ertm_downlink_channel_freq.size() !=
-                    result.h_est.size()) {
-                    result.sense_frame.ertm_downlink_channel_freq.resize(
-                        result.h_est.size());
+                if (result.sense_frame.ertm_downlink_channel_freq.size() != result.h_est.size()) {
+                    result.sense_frame.ertm_downlink_channel_freq.resize(result.h_est.size());
                 }
-                std::copy(
-                    result.h_est.begin(),
-                    result.h_est.end(),
-                    result.sense_frame.ertm_downlink_channel_freq.begin());
+                std::copy(result.h_est.begin(), result.h_est.end(),
+                          result.sense_frame.ertm_downlink_channel_freq.begin());
             }
             result.sense_frame.generation = frame.generation;
-            const bool force_ertm_remeasure =
-                result.sense_frame.force_ertm_remeasure;
+            const bool force_ertm_remeasure = result.sense_frame.force_ertm_remeasure;
             if (sensing_queue_.try_push(std::move(result.sense_frame))) {
                 if (force_ertm_remeasure) {
                     _ertm_remeasure_deferred_after_sensing_drop = false;
@@ -6507,8 +5784,8 @@ private:
             result.has_sensing = false;
         }
         prof_step_end = ProfileClock::now();
-        result.profile.sensing_queue_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.sensing_queue_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         if (result.debug_frame) {
@@ -6526,36 +5803,38 @@ private:
         }
         _publish_uplink_self_channel_debug(frame);
         prof_step_end = ProfileClock::now();
-        result.profile.udp_send_total += std::chrono::duration<double, std::micro>(
-            prof_step_end - prof_step_start).count();
+        result.profile.udp_send_total +=
+            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         const int64_t demod_done_time_ns = do_latency_profile ? host_now_ns() : 0;
         if (result.has_llr_i16) {
-            if (spsc_wait_push(_data_llr_buffer_i16, LlrFrameI16{
-                    std::move(result.llr_i16),
-                    frame.generation,
-                    frame.host_enqueue_time_ns,
-                    result.frame_dequeue_time_ns,
-                    demod_done_time_ns,
-                    frame.identity,
-                    result.iq_scale,
-                }, [this]() {
-                    return !_bit_processing_running.load(std::memory_order_acquire);
-                })) {
+            if (spsc_wait_push(
+                    _data_llr_buffer_i16,
+                    LlrFrameI16{
+                        std::move(result.llr_i16),
+                        frame.generation,
+                        frame.host_enqueue_time_ns,
+                        result.frame_dequeue_time_ns,
+                        demod_done_time_ns,
+                        frame.identity,
+                        result.iq_scale,
+                    },
+                    [this]() { return !_bit_processing_running.load(std::memory_order_acquire); })) {
                 result.has_llr_i16 = false;
             }
         } else if (result.has_llr_float) {
-            if (spsc_wait_push(_data_llr_buffer, LlrFrame{
-                    std::move(result.llr),
-                    frame.generation,
-                    frame.host_enqueue_time_ns,
-                    result.frame_dequeue_time_ns,
-                    demod_done_time_ns,
-                    frame.identity,
-                    result.iq_scale,
-                }, [this]() {
-                    return !_bit_processing_running.load(std::memory_order_acquire);
-                })) {
+            if (spsc_wait_push(
+                    _data_llr_buffer,
+                    LlrFrame{
+                        std::move(result.llr),
+                        frame.generation,
+                        frame.host_enqueue_time_ns,
+                        result.frame_dequeue_time_ns,
+                        demod_done_time_ns,
+                        frame.identity,
+                        result.iq_scale,
+                    },
+                    [this]() { return !_bit_processing_running.load(std::memory_order_acquire); })) {
                 result.has_llr_float = false;
             }
         }
@@ -6652,16 +5931,14 @@ private:
                         p >= ctx.midframe_symbol_freqs.size()) {
                         continue;
                     }
-                    const auto insert_at = std::lower_bound(
-                        ctx.channel_anchor_symbols.begin(),
-                        ctx.channel_anchor_symbols.end(),
-                        actual_sym);
-                    const size_t offset = static_cast<size_t>(
-                        std::distance(ctx.channel_anchor_symbols.begin(), insert_at));
+                    const auto insert_at = std::lower_bound(ctx.channel_anchor_symbols.begin(),
+                                                            ctx.channel_anchor_symbols.end(), actual_sym);
+                    const size_t offset =
+                        static_cast<size_t>(std::distance(ctx.channel_anchor_symbols.begin(), insert_at));
                     ctx.channel_anchor_symbols.insert(insert_at, actual_sym);
-                    ctx.channel_anchor_source.insert(
-                        ctx.channel_anchor_source.begin() + static_cast<std::ptrdiff_t>(offset),
-                        static_cast<int>(p));
+                    ctx.channel_anchor_source.insert(ctx.channel_anchor_source.begin() +
+                                                         static_cast<std::ptrdiff_t>(offset),
+                                                     static_cast<int>(p));
                 }
             }
             ctx.channel_anchor_h.resize(ctx.channel_anchor_symbols.size());
@@ -6677,12 +5954,11 @@ private:
         }
         if (cfg_.cpu_cores.demod_worker_cpu_cores.empty()) {
             LOG_G_WARN_M(Demod) << "[UE CPU demod] cpu_cores.demod_worker_cpu_cores is empty; "
-                         << "running 1 unbound demod worker. Configure dedicated cores "
-                         << "for stable real-time performance.";
+                                << "running 1 unbound demod worker. Configure dedicated cores "
+                                << "for stable real-time performance.";
         }
         LOG_G_INFO_M(Demod) << "[UE CPU demod] started " << _cpu_demod_slots.size()
-                     << " OFDM/LLR worker thread(s), pipeline depth "
-                     << CpuDemodSlot::kPipelineDepth;
+                            << " OFDM/LLR worker thread(s), pipeline depth " << CpuDemodSlot::kPipelineDepth;
     }
 
     void _stop_cpu_demod_workers() {
@@ -6718,19 +5994,16 @@ private:
             return;
         }
         const double total = prof.fft_total + prof.channel_est_total + prof.cfo_sfo_est_total +
-            prof.equalization_total + prof.noise_est_total + prof.remodulate_total +
-            prof.delay_spectrum_total + prof.timing_sync_total + prof.sensing_queue_total +
-            prof.udp_send_total + prof.llr_total;
+                             prof.equalization_total + prof.noise_est_total + prof.remodulate_total +
+                             prof.delay_spectrum_total + prof.timing_sync_total + prof.sensing_queue_total +
+                             prof.udp_send_total + prof.llr_total;
         const double n = static_cast<double>(prof.frame_count);
         const double avg_eq_symbols = static_cast<double>(prof.eq_data_symbols_total) / n;
         const double avg_eq_midframe_symbols =
             static_cast<double>(prof.eq_midframe_channel_symbols_total) / n;
-        const double avg_eq_symbol_inv_count =
-            static_cast<double>(prof.eq_symbol_inv_count_total) / n;
-        const double avg_eq_pilot_phase_attempt =
-            static_cast<double>(prof.eq_pilot_phase_attempt_total) / n;
-        const double avg_eq_pilot_phase_success =
-            static_cast<double>(prof.eq_pilot_phase_success_total) / n;
+        const double avg_eq_symbol_inv_count = static_cast<double>(prof.eq_symbol_inv_count_total) / n;
+        const double avg_eq_pilot_phase_attempt = static_cast<double>(prof.eq_pilot_phase_attempt_total) / n;
+        const double avg_eq_pilot_phase_success = static_cast<double>(prof.eq_pilot_phase_success_total) / n;
         std::ostringstream oss;
         oss << "\n========== CPU demod worker profiling (avg per frame, us) ==========\n"
             << "FFT (all symbols):    " << prof.fft_total / n << " us\n"
@@ -6782,35 +6055,29 @@ private:
                 LOG_RT_WARN_HZ_M(Recovery, 5)
                     << "[UE recovery] dropping stale sensing frame"
                     << ": frame_generation=" << frame.generation
-                    << ", current_generation="
-                    << _sync_generation.load(std::memory_order_relaxed);
+                    << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 _sensing_frame_pool.release(std::move(frame));
                 continue;
             }
             if (_bistatic_sensing_channel) {
                 _update_ertm_measurement_for_downlink_frame(
-                    frame.ertm_downlink_channel_freq,
-                    frame.force_ertm_remeasure,
-                    frame.alignment_samples,
-                    frame.identity,
-                    frame.ertm_rx_alignment_shift_samples,
-                    frame.generation);
+                    frame.ertm_downlink_channel_freq, frame.force_ertm_remeasure, frame.alignment_samples,
+                    frame.identity, frame.ertm_rx_alignment_shift_samples, frame.generation);
                 // One snapshot ties the reference coordinate to the applied display shift.
                 frame.user_delay_offset = _user_delay_offset.load(std::memory_order_relaxed);
-                frame.delay_offset = _select_sensing_delay_offset(frame.delay_offset, frame.user_delay_offset);
+                frame.delay_offset =
+                    _select_sensing_delay_offset(frame.delay_offset, frame.user_delay_offset);
                 const uint64_t frame_symbol_count = static_cast<uint64_t>(frame.rx_symbols.size());
                 // Prefer absolute air-frame identity when locked; otherwise fall
                 // back to the local monotonic symbol counter.
                 uint64_t frame_start_symbol = 0;
                 if (frame.identity.valid) {
                     frame_start_symbol = frame.identity.frame_start_symbol;
-                    _next_bistatic_frame_start_symbol.store(
-                        frame_start_symbol + frame_symbol_count,
-                        std::memory_order_relaxed);
+                    _next_bistatic_frame_start_symbol.store(frame_start_symbol + frame_symbol_count,
+                                                            std::memory_order_relaxed);
                 } else {
                     frame_start_symbol = _next_bistatic_frame_start_symbol.fetch_add(
-                        frame_symbol_count,
-                        std::memory_order_relaxed);
+                        frame_symbol_count, std::memory_order_relaxed);
                 }
                 _bistatic_sensing_channel->process_bistatic_frame(frame, frame_start_symbol);
             }
@@ -6821,7 +6088,7 @@ private:
             _sensing_frame_pool.release(std::move(frame));
         }
     }
-    
+
     /**
      * @brief Bit Processing Thread.
      * 
@@ -6837,12 +6104,8 @@ private:
     // interleaver and scrambler are const and shared. Templated on the LLR
     // sample type so the float and int16 (Q16) paths share one body.
     template <typename LlrVec, typename ScratchVec>
-    void _decode_llr_frame(const LlrVec& llr,
-                           ScratchVec& deint_scratch,
-                           LlrVec& payload_scratch,
-                           CpuLdpcWorkerContext& ctx,
-                           CpuLdpcResult& result,
-                           float iq_scale) {
+    void _decode_llr_frame(const LlrVec& llr, ScratchVec& deint_scratch, LlrVec& payload_scratch,
+                           CpuLdpcWorkerContext& ctx, CpuLdpcResult& result, float iq_scale) {
         const size_t bits_per_block = ctx.decoder.get_N();
         const size_t bytes_per_ldpc_block = (ctx.decoder.get_K() + 7) / 8;
         if (bits_per_block != LdpcPacketFraming::kLdpcCodeBitsPerBlock ||
@@ -6855,19 +6118,16 @@ private:
         while ((symbol_offset + LdpcPacketFraming::kControlSymbols) * 2 <= llr.size()) {
             const size_t control_llr_offset = symbol_offset * 2;
             float marker_metric = 0.0f;
-            if (!LdpcPacketFraming::detect_marker_llrs(
-                    llr.data() + control_llr_offset, &marker_metric)) {
+            if (!LdpcPacketFraming::detect_marker_llrs(llr.data() + control_llr_offset, &marker_metric)) {
                 break;
             }
 
             // Expanded Identity SIB: marker + 2 BCH words (may exceed one
             // standard control header). Prefer identity decode when enough LLRs.
-            if ((symbol_offset + LdpcPacketFraming::kIdentityControlSymbols) * 2 <=
-                llr.size()) {
+            if ((symbol_offset + LdpcPacketFraming::kIdentityControlSymbols) * 2 <= llr.size()) {
                 LdpcMiniHeader identity_hdr{};
                 if (LdpcPacketFraming::decode_identity_control_llrs(
-                        llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits,
-                        identity_hdr)) {
+                        llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits, identity_hdr)) {
                     CpuLdpcPacketRef ref;
                     ref.mini_header = identity_hdr;
                     ref.payload_offset = 0;
@@ -6880,9 +6140,9 @@ private:
 
             LdpcMiniHeader mini_header;
             if (!LdpcPacketFraming::decode_mini_header_llrs(
-                    llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits,
-                    mini_header)) {
-                LOG_G_WARN_M(Demod) << "[Demod] Mini-header CRC/version check failed; dropping remainder of frame.";
+                    llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits, mini_header)) {
+                LOG_G_WARN_M(Demod)
+                    << "[Demod] Mini-header CRC/version check failed; dropping remainder of frame.";
                 break;
             }
             // Standalone IdentityHi without Identity word0 is invalid.
@@ -6891,17 +6151,16 @@ private:
                 break;
             }
 
-            const size_t payload_blocks =
-                LdpcPacketFraming::payload_blocks_for_len(mini_header.payload_len);
+            const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(mini_header.payload_len);
             const size_t required_llr = payload_blocks * _payload_rate.code_bits();
-            const size_t payload_llr_offset =
-                control_llr_offset + LdpcPacketFraming::kControlBits;
+            const size_t payload_llr_offset = control_llr_offset + LdpcPacketFraming::kControlBits;
             const size_t next_symbol_offset =
-                symbol_offset + LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation, _payload_rate.code_bits());
+                symbol_offset + LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation,
+                                                                  _payload_rate.code_bits());
 
             if (next_symbol_offset > llr.size() / 2) {
                 LOG_G_WARN_M(Demod) << "[Demod] Mini-header requested payload beyond frame: blocks="
-                             << payload_blocks << ", seq=" << mini_header.seq;
+                                    << payload_blocks << ", seq=" << mini_header.seq;
                 break;
             }
 
@@ -6912,8 +6171,8 @@ private:
             }
 
             payload_scratch.resize(required_llr);
-            _payload_modulation.demap_scaled_pairs(
-                llr.data() + payload_llr_offset, required_llr, iq_scale, payload_scratch.data(), _payload_rate.code_bits());
+            _payload_modulation.demap_scaled_pairs(llr.data() + payload_llr_offset, required_llr, iq_scale,
+                                                   payload_scratch.data(), _payload_rate.code_bits());
             _payload_rate.recover_inplace(payload_scratch, deint_scratch);
 
             _bit_interleaver->deinterleave_inplace(payload_scratch, deint_scratch);
@@ -6928,11 +6187,9 @@ private:
                     ref.mini_header = mini_header;
                     ref.payload_offset = result.payload_bytes.size();
                     ref.payload_len = mini_header.payload_len;
-                    result.payload_bytes.insert(
-                        result.payload_bytes.end(),
-                        ctx.decoded_payload.begin(),
-                        ctx.decoded_payload.begin() +
-                            static_cast<std::ptrdiff_t>(mini_header.payload_len));
+                    result.payload_bytes.insert(result.payload_bytes.end(), ctx.decoded_payload.begin(),
+                                                ctx.decoded_payload.begin() +
+                                                    static_cast<std::ptrdiff_t>(mini_header.payload_len));
                     result.packets.push_back(ref);
                 }
             } catch (const std::exception& e) {
@@ -6953,14 +6210,9 @@ private:
      *        apply_identity_sib_anchor() cannot detect a BS restart by itself.
      * @return true if the event was accepted into the queue under a live generation.
      */
-    bool _publish_identity_sib_event(
-        uint64_t result_generation,
-        uint32_t ota_epoch32,
-        uint32_t ota_frame_seq32,
-        int64_t ue_boundary_time_ns = -1,
-        int64_t ue_mid_time_ns = -1,
-        bool epoch_changed = false)
-    {
+    bool _publish_identity_sib_event(uint64_t result_generation, uint32_t ota_epoch32,
+                                     uint32_t ota_frame_seq32, int64_t ue_boundary_time_ns = -1,
+                                     int64_t ue_mid_time_ns = -1, bool epoch_changed = false) {
         const uint64_t live_gen = _sync_generation.load(std::memory_order_acquire);
         if (result_generation != live_gen) {
             return false;
@@ -6977,8 +6229,7 @@ private:
         if (!_sib_event_queue.try_push(ev)) {
             LOG_RT_WARN_HZ_M(AirFrame, 2)
                 << "[AirFrame] SIB event queue full; dropping identity update"
-                << " epoch32=0x" << std::hex << ota_epoch32 << std::dec
-                << " seq32=" << ota_frame_seq32
+                << " epoch32=0x" << std::hex << ota_epoch32 << std::dec << " seq32=" << ota_frame_seq32
                 << " epoch_changed=" << epoch_changed;
             return false;
         }
@@ -6989,17 +6240,14 @@ private:
         const AirFrameIdentity snap = _ue_air_timeline.snapshot();
         if (snap.valid || LOG_MOD_ON(AirFrame)) {
             LOG_RT_WARN_M(AirFrame) << "[AirFrame] identity cleared"
-                          << ": reason=" << reason
-                          << ", had_valid=" << snap.valid
-                          << ", epoch=" << snap.timeline_epoch
-                          << ", seq=" << snap.frame_seq
-                          << ", ue_frame_start_ns=" << snap.ue_frame_start_time_ns
-                          << ", ue_frame_mid_ns=" << snap.ue_frame_mid_time_ns
-                          << ", last_seen_ota_epoch=0x" << std::hex
-                          << _last_seen_ota_epoch.load(std::memory_order_relaxed)
-                          << std::dec
-                          << ", has_seen_ota_epoch="
-                          << _has_seen_ota_epoch.load(std::memory_order_relaxed);
+                                    << ": reason=" << reason << ", had_valid=" << snap.valid
+                                    << ", epoch=" << snap.timeline_epoch << ", seq=" << snap.frame_seq
+                                    << ", ue_frame_start_ns=" << snap.ue_frame_start_time_ns
+                                    << ", ue_frame_mid_ns=" << snap.ue_frame_mid_time_ns
+                                    << ", last_seen_ota_epoch=0x" << std::hex
+                                    << _last_seen_ota_epoch.load(std::memory_order_relaxed) << std::dec
+                                    << ", has_seen_ota_epoch="
+                                    << _has_seen_ota_epoch.load(std::memory_order_relaxed);
         }
         // RF/sync anchor clear only — last_seen_ota_epoch survives for BS restart
         // detection after a period of sync loss.
@@ -7027,8 +6275,7 @@ private:
      * @return true if still generation-live after the reset (caller may commit last_seen).
      */
     bool _reset_arq_on_timeline_change(uint64_t result_generation) {
-        if (result_generation !=
-            _sync_generation.load(std::memory_order_acquire)) {
+        if (result_generation != _sync_generation.load(std::memory_order_acquire)) {
             return false;
         }
         if (_arq_enabled) {
@@ -7038,8 +6285,7 @@ private:
         if (_uplink_tx && _uplink_tx->arq_enabled()) {
             _uplink_tx->arq_tx_window().reset(cfg_.uplink_arq, /*direction=*/1);
         }
-        return result_generation ==
-               _sync_generation.load(std::memory_order_acquire);
+        return result_generation == _sync_generation.load(std::memory_order_acquire);
     }
 
     /**
@@ -7047,25 +6293,22 @@ private:
      */
     void _apply_bs_air_timeline_reset_on_process_thread() {
         // Only apply if pending generation still matches live sync generation.
-        uint64_t pending_gen =
-            _pending_sfo_reset_generation.load(std::memory_order_acquire);
+        uint64_t pending_gen = _pending_sfo_reset_generation.load(std::memory_order_acquire);
         if (pending_gen == 0) {
             return;
         }
-        const uint64_t live =
-            _sync_generation.load(std::memory_order_acquire);
+        const uint64_t live = _sync_generation.load(std::memory_order_acquire);
         if (pending_gen != live) {
             // Stale request from a previous generation — drop it.
-            _pending_sfo_reset_generation.compare_exchange_strong(
-                pending_gen, 0, std::memory_order_acq_rel);
+            _pending_sfo_reset_generation.compare_exchange_strong(pending_gen, 0, std::memory_order_acq_rel);
             return;
         }
-        if (!_pending_sfo_reset_generation.compare_exchange_strong(
-                pending_gen, 0, std::memory_order_acq_rel)) {
+        if (!_pending_sfo_reset_generation.compare_exchange_strong(pending_gen, 0,
+                                                                   std::memory_order_acq_rel)) {
             return; // another consumer took it
         }
         LOG_G_WARN_M(AirFrame) << "[AirFrame] applying BS timeline SFO/sync reset"
-                     << " on process thread gen=" << live;
+                               << " on process thread gen=" << live;
         sfo_estimator.reset();
         _sync_in_progress = false;
         _sync_in_progress_hold_frames = 0;
@@ -7078,8 +6321,7 @@ private:
         _air_timeline_reset_count.fetch_add(1, std::memory_order_relaxed);
     }
 
-    void _process_decoded_packets(const CpuLdpcResult& result,
-                                  bool do_latency_profile,
+    void _process_decoded_packets(const CpuLdpcResult& result, bool do_latency_profile,
                                   std::vector<uint8_t>& expected_measurement_payload) {
         const int64_t rx_enqueue_time_ns = result.rx_enqueue_time_ns;
         const int64_t process_dequeue_time_ns = result.process_dequeue_time_ns;
@@ -7090,41 +6332,30 @@ private:
         // protocol actions so a resync cannot mark an epoch "seen" without reset.
         for (const CpuLdpcPacketRef& pkt : result.packets) {
             if (LdpcPacketFraming::is_air_frame_identity(pkt.mini_header)) {
-                if (result.generation !=
-                    _sync_generation.load(std::memory_order_acquire)) {
+                if (result.generation != _sync_generation.load(std::memory_order_acquire)) {
                     break;
                 }
                 const uint32_t ota_epoch = pkt.mini_header.timeline_epoch;
                 const uint32_t ota_seq = pkt.mini_header.air_frame_seq;
                 // Survives sync-clear: detect BS restart after SYNC_SEARCH.
-                const bool had_seen =
-                    _has_seen_ota_epoch.load(std::memory_order_acquire);
-                const uint32_t prev_ota =
-                    _last_seen_ota_epoch.load(std::memory_order_relaxed);
+                const bool had_seen = _has_seen_ota_epoch.load(std::memory_order_acquire);
+                const uint32_t prev_ota = _last_seen_ota_epoch.load(std::memory_order_relaxed);
                 const bool epoch_changed = had_seen && (prev_ota != ota_epoch);
 
                 const bool published = _publish_identity_sib_event(
-                    result.generation,
-                    ota_epoch,
-                    ota_seq,
-                    result.identity.ue_frame_start_time_ns,
-                    result.identity.ue_frame_mid_time_ns,
-                    epoch_changed);
+                    result.generation, ota_epoch, ota_seq, result.identity.ue_frame_start_time_ns,
+                    result.identity.ue_frame_mid_time_ns, epoch_changed);
                 if (!published) {
                     break; // stale or queue full — do not advance last_seen
                 }
-                const uint64_t pub_n =
-                    _air_sib_publish_count.fetch_add(1, std::memory_order_relaxed) + 1;
+                const uint64_t pub_n = _air_sib_publish_count.fetch_add(1, std::memory_order_relaxed) + 1;
                 // Decode-path heartbeat (default Info): first 16 + every 512.
                 if (pub_n <= 16 || (pub_n % 512) == 0 || epoch_changed) {
                     LOG_G_INFO_M(AirFrame)
                         << "[AirFrame] Identity SIB decoded (bit)"
-                        << ": n=" << pub_n
-                        << ", ota_epoch=0x" << std::hex << ota_epoch
-                        << ", prev_seen=0x" << prev_ota << std::dec
-                        << ", ota_seq=" << ota_seq
-                        << ", epoch_changed=" << epoch_changed
-                        << ", gen=" << result.generation
+                        << ": n=" << pub_n << ", ota_epoch=0x" << std::hex << ota_epoch << ", prev_seen=0x"
+                        << prev_ota << std::dec << ", ota_seq=" << ota_seq
+                        << ", epoch_changed=" << epoch_changed << ", gen=" << result.generation
                         << ", rx_boundary_ns=" << result.identity.ue_frame_start_time_ns
                         << ", rx_mid_ns=" << result.identity.ue_frame_mid_time_ns;
                 }
@@ -7136,29 +6367,23 @@ private:
                     // Bit thread only resets ARQ. SFO is requested by RX after
                     // the next successful anchor install (sticky flag below).
                     if (!_reset_arq_on_timeline_change(result.generation)) {
-                        LOG_G_WARN_M(AirFrame)
-                            << "[AirFrame] epoch-change ARQ reset aborted (generation)"
-                            << ": prev=0x" << std::hex << prev_ota
-                            << ", new=0x" << ota_epoch << std::dec
-                            << " (eRTM already cleared)";
+                        LOG_G_WARN_M(AirFrame) << "[AirFrame] epoch-change ARQ reset aborted (generation)"
+                                               << ": prev=0x" << std::hex << prev_ota << ", new=0x"
+                                               << ota_epoch << std::dec << " (eRTM already cleared)";
                         break;
                     }
                     // Sticky: even if this SIB event is lost/stale before RX
                     // drains it, the next successful install still requests SFO.
                     _ota_epoch_sfo_needed.store(true, std::memory_order_release);
-                    LOG_G_WARN_M(AirFrame)
-                        << "[AirFrame] OTA epoch change ARQ reset (bit thread)"
-                        << ": prev=0x" << std::hex << prev_ota
-                        << ", new=0x" << ota_epoch << std::dec
-                        << ", seq=" << ota_seq
-                        << ", sfo_sticky=1"
-                        << ", ertm_clear_requested=1";
+                    LOG_G_WARN_M(AirFrame) << "[AirFrame] OTA epoch change ARQ reset (bit thread)"
+                                           << ": prev=0x" << std::hex << prev_ota << ", new=0x" << ota_epoch
+                                           << std::dec << ", seq=" << ota_seq << ", sfo_sticky=1"
+                                           << ", ertm_clear_requested=1";
                 }
 
                 // Commit last_seen only after publish (+ optional reset) succeeded
                 // under a live generation.
-                if (result.generation ==
-                    _sync_generation.load(std::memory_order_acquire)) {
+                if (result.generation == _sync_generation.load(std::memory_order_acquire)) {
                     _last_seen_ota_epoch.store(ota_epoch, std::memory_order_release);
                     _has_seen_ota_epoch.store(true, std::memory_order_release);
                 }
@@ -7186,34 +6411,29 @@ private:
                         handled_measurement_payload = true;
                         const uint32_t active_epoch =
                             _measurement_active_epoch_id.load(std::memory_order_relaxed);
-                        if (meta.epoch_id != 0 &&
-                            active_epoch != 0 &&
-                            meta.epoch_id == active_epoch) {
+                        if (meta.epoch_id != 0 && active_epoch != 0 && meta.epoch_id == active_epoch) {
                             if (build_measurement_payload(expected_measurement_payload, meta)) {
                                 const auto compare = compare_measurement_payload(
-                                    expected_measurement_payload,
-                                    udp_data.data(),
-                                    udp_data.size());
-                                _measurement_compared_bits.fetch_add(
-                                    compare.compared_bits, std::memory_order_relaxed);
-                                _measurement_bit_errors.fetch_add(
-                                    compare.bit_errors, std::memory_order_relaxed);
+                                    expected_measurement_payload, udp_data.data(), udp_data.size());
+                                _measurement_compared_bits.fetch_add(compare.compared_bits,
+                                                                     std::memory_order_relaxed);
+                                _measurement_bit_errors.fetch_add(compare.bit_errors,
+                                                                  std::memory_order_relaxed);
                                 if (compare.exact_match) {
-                                    _measurement_successful_packets.fetch_add(
-                                        1, std::memory_order_relaxed);
+                                    _measurement_successful_packets.fetch_add(1, std::memory_order_relaxed);
                                 }
-                                _measurement_epoch_tx_gain_x10.store(
-                                    meta.tx_gain_x10, std::memory_order_relaxed);
+                                _measurement_epoch_tx_gain_x10.store(meta.tx_gain_x10,
+                                                                     std::memory_order_relaxed);
                             } else {
-                                LOG_G_WARN_M(Demod) << "[Demod] Failed to rebuild expected measurement payload; dropping packet"
-                                             << " for epoch " << meta.epoch_id
-                                             << " seq " << meta.seq_in_epoch;
+                                LOG_G_WARN_M(Demod)
+                                    << "[Demod] Failed to rebuild expected measurement payload; dropping "
+                                       "packet"
+                                    << " for epoch " << meta.epoch_id << " seq " << meta.seq_in_epoch;
                             }
                         } else {
                             LOG_RT_WARN_HZ_M(Demod, 5)
                                 << "[Demod] measurement epoch is inactive or stale; dropping packet"
-                                << ": packet_epoch=" << meta.epoch_id
-                                << ", active_epoch=" << active_epoch
+                                << ": packet_epoch=" << meta.epoch_id << ", active_epoch=" << active_epoch
                                 << ", seq=" << meta.seq_in_epoch;
                         }
                     }
@@ -7229,16 +6449,14 @@ private:
                             ArqFeedback ack;
                             if (ArqFeedback::try_unpack(udp_data.data(), udp_data.size(), ack)) {
                                 _arq_dl_feedback_valid.fetch_add(1, std::memory_order_relaxed);
-                                _apply_uplink_arq_feedback(
-                                    ack, "decoded downlink payload");
+                                _apply_uplink_arq_feedback(ack, "decoded downlink payload");
                             } else {
                                 const uint64_t dropped =
-                                    _arq_dl_feedback_invalid.fetch_add(
-                                        1, std::memory_order_relaxed) + 1;
+                                    _arq_dl_feedback_invalid.fetch_add(1, std::memory_order_relaxed) + 1;
                                 if (dropped <= 20 || (dropped % 100) == 0) {
-                                    LOG_G_WARN_M(ArqDl) << "[UE ARQ DL] invalid ACK feedback; dropping packet"
-                                                 << ": payload_bytes=" << udp_data.size()
-                                                 << ", dropped=" << dropped;
+                                    LOG_G_WARN_M(ArqDl)
+                                        << "[UE ARQ DL] invalid ACK feedback; dropping packet"
+                                        << ": payload_bytes=" << udp_data.size() << ", dropped=" << dropped;
                                 }
                             }
                             _log_arq_profile_if_due("dl_feedback", arq_now_ms());
@@ -7247,31 +6465,29 @@ private:
                             // Data packet; process through DL RX ARQ window.
                             _arq_dl_data_seen.fetch_add(1, std::memory_order_relaxed);
                             const uint64_t skip_before = _dl_arq_rx.skip_count();
-                            const uint64_t outside_before =
-                                _dl_arq_rx.outside_window_drop_count();
+                            const uint64_t outside_before = _dl_arq_rx.outside_window_drop_count();
                             const uint64_t reorder_before = _dl_arq_rx.reorder_drop_count();
-                            const uint64_t skip_buffer_before =
-                                _dl_arq_rx.skip_buffer_drop_count();
+                            const uint64_t skip_buffer_before = _dl_arq_rx.skip_buffer_drop_count();
                             const bool accepted = _dl_arq_rx.process_received(
                                 mini_header.seq, udp_data.data(), udp_data.size());
                             if (_dl_arq_rx.skip_count() != skip_before) {
-                                LOG_G_WARN_M(ArqDl) << "[UE ARQ DL] advanced receive window past missing packets"
-                                             << ": seq=" << mini_header.seq
-                                             << ", skip_count=" << _dl_arq_rx.skip_count();
+                                LOG_G_WARN_M(ArqDl)
+                                    << "[UE ARQ DL] advanced receive window past missing packets"
+                                    << ": seq=" << mini_header.seq
+                                    << ", skip_count=" << _dl_arq_rx.skip_count();
                             }
                             if (_dl_arq_rx.outside_window_drop_count() != outside_before) {
-                                LOG_G_WARN_M(ArqDl) << "[UE ARQ DL] packet remained outside receive window; dropping"
-                                             << ": seq=" << mini_header.seq
-                                             << ", dropped="
-                                             << _dl_arq_rx.outside_window_drop_count();
+                                LOG_G_WARN_M(ArqDl)
+                                    << "[UE ARQ DL] packet remained outside receive window; dropping"
+                                    << ": seq=" << mini_header.seq
+                                    << ", dropped=" << _dl_arq_rx.outside_window_drop_count();
                             }
                             if (_dl_arq_rx.reorder_drop_count() != reorder_before ||
                                 _dl_arq_rx.skip_buffer_drop_count() != skip_buffer_before) {
-                                LOG_G_WARN_M(ArqDl) << "[UE ARQ DL] ordered-delivery buffer discarded packets"
-                                             << ": capacity_drops="
-                                             << _dl_arq_rx.reorder_drop_count()
-                                             << ", window_skip_drops="
-                                             << _dl_arq_rx.skip_buffer_drop_count();
+                                LOG_G_WARN_M(ArqDl)
+                                    << "[UE ARQ DL] ordered-delivery buffer discarded packets"
+                                    << ": capacity_drops=" << _dl_arq_rx.reorder_drop_count()
+                                    << ", window_skip_drops=" << _dl_arq_rx.skip_buffer_drop_count();
                             }
                             if (!accepted) {
                                 _arq_dl_data_duplicates.fetch_add(1, std::memory_order_relaxed);
@@ -7292,22 +6508,21 @@ private:
                                 _arq_dl_ack_generated.fetch_add(1, std::memory_order_relaxed);
                                 if (!_uplink_tx) {
                                     const uint64_t dropped =
-                                        _arq_dl_ack_no_uplink_tx.fetch_add(
-                                            1, std::memory_order_relaxed) + 1;
+                                        _arq_dl_ack_no_uplink_tx.fetch_add(1, std::memory_order_relaxed) + 1;
                                     if (dropped <= 20 || (dropped % 100) == 0) {
                                         LOG_G_WARN_M(Arq) << "[UE ARQ] no uplink TX; dropping ACK feedback"
-                                                     << ": dropped=" << dropped;
+                                                          << ": dropped=" << dropped;
                                     }
                                     _log_arq_profile_if_due("ack_no_uplink_tx", now);
                                 } else if (_uplink_tx->inject_arq_feedback(fb)) {
                                     _arq_dl_ack_injected.fetch_add(1, std::memory_order_relaxed);
                                 } else {
                                     const uint64_t dropped =
-                                        _arq_dl_ack_inject_failed.fetch_add(
-                                            1, std::memory_order_relaxed) + 1;
+                                        _arq_dl_ack_inject_failed.fetch_add(1, std::memory_order_relaxed) + 1;
                                     if (dropped <= 20 || (dropped % 100) == 0) {
-                                        LOG_G_WARN_M(Arq) << "[UE ARQ] failed to enqueue ACK feedback; dropping it"
-                                                     << ": dropped=" << dropped;
+                                        LOG_G_WARN_M(Arq)
+                                            << "[UE ARQ] failed to enqueue ACK feedback; dropping it"
+                                            << ": dropped=" << dropped;
                                     }
                                     _log_arq_profile_if_due("ack_inject_failed", now);
                                 }
@@ -7318,8 +6533,7 @@ private:
                     }
 
                     if (!arq_consumed) {
-                        _send_udp_output_packet(
-                            udp_data.data(), udp_data.size(), "decoded downlink payload");
+                        _send_udp_output_packet(udp_data.data(), udp_data.size(), "decoded downlink payload");
                     }
 
                     // For ordered delivery, flush any contiguous deliverable packets
@@ -7327,33 +6541,24 @@ private:
                         std::vector<std::vector<uint8_t>> deliverable;
                         _dl_arq_rx.get_deliverable(deliverable);
                         for (auto& pkt : deliverable) {
-                            _send_udp_output_packet(
-                                pkt.data(), pkt.size(), "ordered ARQ downlink payload");
+                            _send_udp_output_packet(pkt.data(), pkt.size(), "ordered ARQ downlink payload");
                         }
                     }
-                    if (!latency_recorded &&
-                        do_latency_profile &&
-                        rx_enqueue_time_ns > 0 &&
-                        process_dequeue_time_ns > 0 &&
-                        demod_done_time_ns > 0) {
+                    if (!latency_recorded && do_latency_profile && rx_enqueue_time_ns > 0 &&
+                        process_dequeue_time_ns > 0 && demod_done_time_ns > 0) {
                         const int64_t udp_done_time_ns = host_now_ns();
                         _latency_accumulator.rx_queue_total_ns.fetch_add(
-                            process_dequeue_time_ns - rx_enqueue_time_ns,
-                            std::memory_order_relaxed);
+                            process_dequeue_time_ns - rx_enqueue_time_ns, std::memory_order_relaxed);
                         _latency_accumulator.demod_total_ns.fetch_add(
-                            demod_done_time_ns - process_dequeue_time_ns,
-                            std::memory_order_relaxed);
-                        _latency_accumulator.bit_total_ns.fetch_add(
-                            udp_done_time_ns - demod_done_time_ns,
-                            std::memory_order_relaxed);
+                            demod_done_time_ns - process_dequeue_time_ns, std::memory_order_relaxed);
+                        _latency_accumulator.bit_total_ns.fetch_add(udp_done_time_ns - demod_done_time_ns,
+                                                                    std::memory_order_relaxed);
                         _latency_accumulator.e2e_total_ns.fetch_add(
-                            udp_done_time_ns - process_dequeue_time_ns,
-                            std::memory_order_relaxed);
+                            udp_done_time_ns - process_dequeue_time_ns, std::memory_order_relaxed);
                         _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                         latency_recorded = true;
                     }
                 }
-
             }
         }
     }
@@ -7373,8 +6578,7 @@ private:
         _cpu_ldpc_contexts.reserve(worker_count);
         for (size_t i = 0; i < worker_count; ++i) {
             _cpu_ldpc_slots.push_back(std::make_unique<CpuLdpcSlot>());
-            _cpu_ldpc_contexts.push_back(
-                std::make_unique<CpuLdpcWorkerContext>(ldpc_cfg_from_config(cfg_)));
+            _cpu_ldpc_contexts.push_back(std::make_unique<CpuLdpcWorkerContext>(ldpc_cfg_from_config(cfg_)));
         }
     }
 
@@ -7385,25 +6589,21 @@ private:
     // moves those allocations to startup. Runs at the end of the constructor
     // (after worker init and init_sensing, whose outcomes set the targets).
     void _prefill_pools_for_topology() {
-        const size_t demod_inflight =
-            _cpu_demod_slots.size() * CpuDemodSlot::kPipelineDepth;
-        const size_t ldpc_inflight =
-            _cpu_ldpc_slots.size() * CpuLdpcSlot::kPipelineDepth;
+        const size_t demod_inflight = _cpu_demod_slots.size() * CpuDemodSlot::kPipelineDepth;
+        const size_t ldpc_inflight = _cpu_ldpc_slots.size() * CpuLdpcSlot::kPipelineDepth;
         constexpr size_t kPoolMargin = 2;
 
         const auto top_up = [](auto& pool, size_t target, const char* name) {
             const size_t available = pool.available();
             if (target > available) {
                 pool.prefill(target - available);
-                LOG_G_INFO_M(Config) << "[UE pools] prefilled " << name << " to "
-                             << target << " buffers";
+                LOG_G_INFO_M(Config) << "[UE pools] prefilled " << name << " to " << target << " buffers";
             }
         };
 
         // frame_queue_ + one task and one result per pipeline stage per worker
         // + the frame in the dispatcher's hand.
-        top_up(_rx_frame_pool,
-               cfg_.ofdm.frame_queue_size + demod_inflight + 1 + kPoolMargin,
+        top_up(_rx_frame_pool, cfg_.ofdm.frame_queue_size + demod_inflight + 1 + kPoolMargin,
                "rx_frame_pool");
 
         // LLR buffers: hand-off queue + demod results in flight + LDPC tasks
@@ -7419,8 +6619,7 @@ private:
 
         // Sensing frames flow only when bistatic sensing is enabled.
         if (_bistatic_sensing_channel) {
-            top_up(_sensing_frame_pool,
-                   sensing_queue_.capacity() + demod_inflight + 1 + kPoolMargin,
+            top_up(_sensing_frame_pool, sensing_queue_.capacity() + demod_inflight + 1 + kPoolMargin,
                    "sensing_frame_pool");
         }
     }
@@ -7476,15 +6675,13 @@ private:
                 LOG_RT_WARN_HZ_M(Recovery, 5)
                     << "[UE recovery] dropping stale LDPC task before decode"
                     << ": frame_generation=" << task.generation
-                    << ", current_generation="
-                    << _sync_generation.load(std::memory_order_relaxed);
+                    << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 result->dropped = true; // stale after resync; token keeps order
             } else if (task.is_i16) {
-                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16,
-                                  ctx.payload_llr_i16, ctx, *result, task.iq_scale);
+                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16, ctx.payload_llr_i16, ctx, *result,
+                                  task.iq_scale);
             } else {
-                _decode_llr_frame(task.llr, ctx.deint_scratch,
-                                  ctx.payload_llr, ctx, *result, task.iq_scale);
+                _decode_llr_frame(task.llr, ctx.deint_scratch, ctx.payload_llr, ctx, *result, task.iq_scale);
             }
             _release_cpu_ldpc_task(task);
             slot.result_queue.producer_commit();
@@ -7497,11 +6694,11 @@ private:
         }
         if (cfg_.cpu_cores.ldpc_worker_cpu_cores.empty()) {
             LOG_G_INFO_M(DemodLdpc) << "[UE CPU LDPC] cpu_cores.ldpc_worker_cpu_cores is empty; "
-                         << "running 1 unbound LDPC decode worker.";
+                                    << "running 1 unbound LDPC decode worker.";
         }
         LOG_G_INFO_M(DemodLdpc) << "[UE CPU LDPC] started " << _cpu_ldpc_slots.size()
-                     << " LDPC decode worker thread(s), pipeline depth "
-                     << CpuLdpcSlot::kPipelineDepth;
+                                << " LDPC decode worker thread(s), pipeline depth "
+                                << CpuLdpcSlot::kPipelineDepth;
     }
 
     void _stop_cpu_ldpc_workers() {
@@ -7530,8 +6727,7 @@ private:
         radio::set_thread_priority();
         bind_current_thread_from_ue_downlink_role(cfg_, 2);
         SPSCBackoff llr_backoff;
-        const bool do_latency_profile =
-            LOG_MOD_ON(DemodProfiling);
+        const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
         const bool log_snr = LOG_MOD_ON(DemodSnr);
         std::vector<uint8_t> expected_measurement_payload;
         size_t snr_print_counter = 0;
@@ -7539,10 +6735,8 @@ private:
         auto maybe_log_snr = [&]() {
             if (log_snr && ((snr_print_counter++ & 0x3F) == 0)) {
                 const double llr_snr_db = 10.0 * std::log10(std::max(1.0 / _noise_var, 1e-6));
-                LOG_G_INFO_M(DemodLlr) << "[LLR] SNR(dB): " << _snr_db
-                             << " llr_snr(dB): " << llr_snr_db
-                             << " noise_var: " << _noise_var
-                             << " llr_scale: " << _llr_scale;
+                LOG_G_INFO_M(DemodLlr) << "[LLR] SNR(dB): " << _snr_db << " llr_snr(dB): " << llr_snr_db
+                                       << " noise_var: " << _noise_var << " llr_scale: " << _llr_scale;
             }
         };
 
@@ -7574,14 +6768,12 @@ private:
                 if (!result->dropped &&
                     result->generation == _sync_generation.load(std::memory_order_acquire)) {
                     maybe_log_snr();
-                    _process_decoded_packets(*result, do_latency_profile,
-                                             expected_measurement_payload);
+                    _process_decoded_packets(*result, do_latency_profile, expected_measurement_payload);
                 } else if (!result->dropped) {
                     LOG_RT_WARN_HZ_M(Recovery, 5)
                         << "[UE recovery] dropping decoded LDPC result after generation change"
                         << ": frame_generation=" << result->generation
-                        << ", current_generation="
-                        << _sync_generation.load(std::memory_order_relaxed);
+                        << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 }
                 slot.result_queue.consumer_pop();
                 --slot.pending;
@@ -7628,13 +6820,13 @@ private:
                     continue;
                 }
                 llr_backoff.reset();
-                if (frame_llr.llr.empty()) continue;
+                if (frame_llr.llr.empty())
+                    continue;
                 if (frame_llr.generation != _sync_generation.load(std::memory_order_acquire)) {
                     LOG_RT_WARN_HZ_M(Recovery, 5)
                         << "[UE recovery] dropping stale fixed-point LLR frame"
                         << ": frame_generation=" << frame_llr.generation
-                        << ", current_generation="
-                        << _sync_generation.load(std::memory_order_relaxed);
+                        << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                     _llr_pool_i16.release(std::move(frame_llr.llr));
                     continue;
                 }
@@ -7657,13 +6849,13 @@ private:
                     continue;
                 }
                 llr_backoff.reset();
-                if (frame_llr.llr.empty()) continue;
+                if (frame_llr.llr.empty())
+                    continue;
                 if (frame_llr.generation != _sync_generation.load(std::memory_order_acquire)) {
                     LOG_RT_WARN_HZ_M(Recovery, 5)
                         << "[UE recovery] dropping stale floating-point LLR frame"
                         << ": frame_generation=" << frame_llr.generation
-                        << ", current_generation="
-                        << _sync_generation.load(std::memory_order_relaxed);
+                        << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                     _llr_pool.release(std::move(frame_llr.llr));
                     continue;
                 }
@@ -7715,15 +6907,15 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
 
     if (argc > 1) {
         LOG_G_ERROR_M(Config) << "CLI parameters are no longer supported. Please configure UE via "
-                      << default_config_file << ".";
+                              << default_config_file << ".";
         return 1;
     }
 
     if (!path_exists(default_config_file)) {
         LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
-                      << "' not found. Copy a sample file from the repository config directory, "
-                      << "such as 'UE_X310.yaml' or 'UE_B210.yaml', to '" << default_config_file
-                      << "' and edit it before starting UE.";
+                              << "' not found. Copy a sample file from the repository config directory, "
+                              << "such as 'UE_X310.yaml' or 'UE_B210.yaml', to '" << default_config_file
+                              << "' and edit it before starting UE.";
         return 1;
     }
 
@@ -7746,15 +6938,15 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
     // Keep construction on the process-wide affinity and SCHED_OTHER policy so
     // UHD/ZMQ helpers do not inherit the main thread's dedicated CPU.
     bind_current_thread_to_main_core(cfg);
-    
+
     while (!stop_signal.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
-    
+
     receiver.stop();
-    
+
     // Save FFTW wisdom
     FFTWManager::export_wisdom();
-    
+
     return 0;
 }

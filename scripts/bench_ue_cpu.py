@@ -116,7 +116,9 @@ def build_isolated_cpu_spec(*cfgs: dict) -> str:
                 if cpu >= 0:
                     cpus.add(cpu)
     if not cpus:
-        raise RuntimeError("Benchmark configs must define at least one non-negative module CPU entry for isolate_cpus.py")
+        raise RuntimeError(
+            "Benchmark configs must define at least one non-negative module CPU entry for isolate_cpus.py"
+        )
     return ",".join(str(cpu) for cpu in sorted(cpus))
 
 
@@ -440,12 +442,32 @@ def main() -> None:
 
             write_csv(
                 run_dir / "thread_cpu_summary.csv",
-                ["run_id", "pid", "tid", "comm", "allowed_cpus", "last_processor", "role", "avg_cpu_pct", "peak_cpu_pct", "samples"],
+                [
+                    "run_id",
+                    "pid",
+                    "tid",
+                    "comm",
+                    "allowed_cpus",
+                    "last_processor",
+                    "role",
+                    "avg_cpu_pct",
+                    "peak_cpu_pct",
+                    "samples",
+                ],
                 thread_rows,
             )
             write_csv(
                 run_dir / "thread_role_cpu_summary.csv",
-                ["run_id", "pid", "allowed_cpus", "role", "avg_cpu_pct", "peak_cpu_pct", "thread_count", "threads"],
+                [
+                    "run_id",
+                    "pid",
+                    "allowed_cpus",
+                    "role",
+                    "avg_cpu_pct",
+                    "peak_cpu_pct",
+                    "thread_count",
+                    "threads",
+                ],
                 role_rows,
             )
 
@@ -492,7 +514,9 @@ def main() -> None:
         "isolated_cpu_spec",
         "run_dir",
     ]
-    write_csv(args.output_dir / "debs_cpu_summary.csv", base_fields + sorted(dynamic_role_fields), summary_rows)
+    write_csv(
+        args.output_dir / "debs_cpu_summary.csv", base_fields + sorted(dynamic_role_fields), summary_rows
+    )
 
 
 if __name__ == "__main__":

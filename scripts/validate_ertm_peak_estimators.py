@@ -135,7 +135,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--outlier-threshold-samples", type=float, default=0.25)
     parser.add_argument("--csv", type=Path, default=None, help="Optional CSV path for per-shift statistics.")
     parser.add_argument("--plot", action="store_true", help="Show matplotlib comparison plots.")
-    parser.add_argument("--plot-output", type=Path, default=None, help="Optional path to save plots instead of showing them.")
+    parser.add_argument(
+        "--plot-output", type=Path, default=None, help="Optional path to save plots instead of showing them."
+    )
     parser.add_argument(
         "--print-detail",
         action="store_true",
@@ -146,9 +148,7 @@ def parse_args() -> argparse.Namespace:
 
 def signed_subcarrier_indices(fft_size: int) -> np.ndarray:
     half = fft_size // 2
-    return np.concatenate(
-        (np.arange(0, half, dtype=np.float64), np.arange(-half, 0, dtype=np.float64))
-    )
+    return np.concatenate((np.arange(0, half, dtype=np.float64), np.arange(-half, 0, dtype=np.float64)))
 
 
 def signed_bin_from_index(index: int, size: int) -> int:
@@ -260,8 +260,7 @@ def correlate_delay_complex(
 ) -> np.ndarray:
     """Phase-aware complex circular correlation of two delay spectra."""
     denom = math.sqrt(
-        float(np.sum(np.abs(bs_uplink_delay) ** 2)) *
-        float(np.sum(np.abs(ue_downlink_delay) ** 2))
+        float(np.sum(np.abs(bs_uplink_delay) ** 2)) * float(np.sum(np.abs(ue_downlink_delay) ** 2))
     )
     if not math.isfinite(denom) or denom <= 0.0:
         raise RuntimeError("Cannot normalize zero-energy delay spectra")
@@ -469,8 +468,7 @@ def run_simulation(args: argparse.Namespace) -> tuple[list[SummaryRow], list[Sum
                 ue_delay = compute_oversampled_delay_spectrum(noisy_ue, args.oversample)
                 corr, complex_corr = profile_correlation(bs_delay, ue_delay, args.profile)
                 estimates = {
-                    name: estimate_peak(corr, args.oversample, name, complex_corr)
-                    for name in args.estimators
+                    name: estimate_peak(corr, args.oversample, name, complex_corr) for name in args.estimators
                 }
                 if example is None:
                     example = ExamplePeak(
@@ -590,7 +588,9 @@ def plot_results(
     fig, axes = plt.subplots(3, 1, figsize=(10, 13))
     for estimator in estimators:
         rmse = [
-            next(row.rmse_samples for row in aggregate_rows if row.snr_db == snr and row.estimator == estimator)
+            next(
+                row.rmse_samples for row in aggregate_rows if row.snr_db == snr and row.estimator == estimator
+            )
             for snr in snrs
         ]
         axes[0].plot(snrs, rmse, marker="o", label=estimator)

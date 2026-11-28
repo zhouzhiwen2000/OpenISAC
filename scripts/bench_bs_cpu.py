@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=Path("measurement/bs_cpu_bench"))
     return parser.parse_args()
 
+
 def build_mod_role_map(mod_cfg: dict, pid: int) -> dict[tuple[int, str], str]:
     role_map: dict[tuple[int, str], str] = {}
     mod_cores = [int(core) for core in mod_cfg.get("downlink_cpu_cores", [])]
@@ -87,7 +88,9 @@ def build_isolated_cpu_spec(mod_cfg: dict) -> str:
             if cpu >= 0:
                 cpus.add(cpu)
     if not cpus:
-        raise RuntimeError("BS config must define at least one non-negative module CPU entry for isolate_cpus.py")
+        raise RuntimeError(
+            "BS config must define at least one non-negative module CPU entry for isolate_cpus.py"
+        )
     return ",".join(str(cpu) for cpu in sorted(cpus))
 
 
@@ -266,12 +269,32 @@ def main() -> None:
 
             write_csv(
                 run_dir / "thread_cpu_summary.csv",
-                ["run_id", "pid", "tid", "comm", "allowed_cpus", "last_processor", "role", "avg_cpu_pct", "peak_cpu_pct", "samples"],
+                [
+                    "run_id",
+                    "pid",
+                    "tid",
+                    "comm",
+                    "allowed_cpus",
+                    "last_processor",
+                    "role",
+                    "avg_cpu_pct",
+                    "peak_cpu_pct",
+                    "samples",
+                ],
                 thread_rows,
             )
             write_csv(
                 run_dir / "thread_role_cpu_summary.csv",
-                ["run_id", "pid", "allowed_cpus", "role", "avg_cpu_pct", "peak_cpu_pct", "thread_count", "threads"],
+                [
+                    "run_id",
+                    "pid",
+                    "allowed_cpus",
+                    "role",
+                    "avg_cpu_pct",
+                    "peak_cpu_pct",
+                    "thread_count",
+                    "threads",
+                ],
                 role_rows,
             )
 

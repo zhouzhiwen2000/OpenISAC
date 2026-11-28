@@ -98,7 +98,7 @@ def default_config_path():
 
 def qpsk_symbols(rng, shape):
     bits = rng.integers(0, 4, size=shape)
-    mapping = np.array([1+1j, 1-1j, -1+1j, -1-1j]) / math.sqrt(2)
+    mapping = np.array([1 + 1j, 1 - 1j, -1 + 1j, -1 - 1j]) / math.sqrt(2)
     return mapping[bits]
 
 
@@ -108,8 +108,20 @@ def steering_vector(num_antennas, angle_deg, spacing_lambda):
     return np.exp(1j * 2.0 * np.pi * spacing_lambda * m * np.sin(theta))
 
 
-def build_frame(rng, fft_size, cp_length, sample_rate, center_freq, num_symbols,
-                pilot_positions, targets, frame_idx, strd, num_antennas, spacing_lambda):
+def build_frame(
+    rng,
+    fft_size,
+    cp_length,
+    sample_rate,
+    center_freq,
+    num_symbols,
+    pilot_positions,
+    targets,
+    frame_idx,
+    strd,
+    num_antennas,
+    spacing_lambda,
+):
     c = 299792458.0
     lam = c / center_freq
 
@@ -156,8 +168,7 @@ def add_awgn(rng, Y, snr_db):
     sig_power = np.mean(np.abs(Y) ** 2)
     snr_lin = 10.0 ** (snr_db / 10.0)
     noise_power = sig_power / snr_lin
-    noise = (np.sqrt(noise_power / 2.0) *
-             (rng.standard_normal(Y.shape) + 1j * rng.standard_normal(Y.shape)))
+    noise = np.sqrt(noise_power / 2.0) * (rng.standard_normal(Y.shape) + 1j * rng.standard_normal(Y.shape))
     return Y + noise
 
 
@@ -165,30 +176,45 @@ def main():
     parser = argparse.ArgumentParser(description="OFDM sensing simulation using system YAML parameters")
     parser.add_argument("--config", type=str, default=None, help="Path to BS/UE YAML")
     parser.add_argument("--snr", type=float, default=30.0, help="SNR in dB")
-    parser.add_argument("--targets", type=str, default=None,
-                        help='Targets: "range_m,vel_mps,amp,angle_deg;..."')
+    parser.add_argument(
+        "--targets", type=str, default=None, help='Targets: "range_m,vel_mps,amp,angle_deg;..."'
+    )
     parser.add_argument("--seed", type=int, default=0, help="Random seed")
     parser.add_argument("--frames", type=int, default=1, help="Number of frames to simulate")
     parser.add_argument("--strd", type=int, default=20, help="Sensing symbol stride (STRD)")
     parser.add_argument("--rx_ant", type=int, default=1, help="Number of sensing RX antennas (M)")
-    parser.add_argument("--array_spacing", type=float, default=0.5,
-                        help="Inter-element spacing in wavelengths (d/lambda)")
-    parser.add_argument("--look_angle", type=float, default=0.0,
-                        help="Beamforming look angle in degrees (used when M>1)")
+    parser.add_argument(
+        "--array_spacing", type=float, default=0.5, help="Inter-element spacing in wavelengths (d/lambda)"
+    )
+    parser.add_argument(
+        "--look_angle", type=float, default=0.0, help="Beamforming look angle in degrees (used when M>1)"
+    )
     parser.add_argument("--angle_min", type=float, default=-60.0, help="Angle scan min (deg)")
     parser.add_argument("--angle_max", type=float, default=60.0, help="Angle scan max (deg)")
     parser.add_argument("--angle_bins", type=int, default=121, help="Angle scan bins")
     parser.add_argument("--delay_offset", type=int, default=2, help="Manual delay bin offset")
     parser.add_argument("--doppler_offset", type=int, default=2, help="Manual Doppler bin offset")
-    parser.add_argument("--display_range_window", type=float, default=80.0,
-                        help="Display range window beyond first target (m), starting from 0")
-    parser.add_argument("--display_vel_window", type=float, default=12.0,
-                        help="Display velocity window around target (m/s), symmetric")
+    parser.add_argument(
+        "--display_range_window",
+        type=float,
+        default=80.0,
+        help="Display range window beyond first target (m), starting from 0",
+    )
+    parser.add_argument(
+        "--display_vel_window",
+        type=float,
+        default=12.0,
+        help="Display velocity window around target (m/s), symmetric",
+    )
     parser.add_argument("--plot", action="store_true", help="Show plots (no files saved)")
-    parser.add_argument("--plot_ad_phase", action="store_true",
-                        help="Show per-antenna angle-Doppler phase maps (off by default)")
-    parser.add_argument("--unwrap_phase", action="store_true",
-                        help="Unwrap phase across antennas for phase-antenna plot")
+    parser.add_argument(
+        "--plot_ad_phase",
+        action="store_true",
+        help="Show per-antenna angle-Doppler phase maps (off by default)",
+    )
+    parser.add_argument(
+        "--unwrap_phase", action="store_true", help="Unwrap phase across antennas for phase-antenna plot"
+    )
     args = parser.parse_args()
 
     cfg_path = args.config or default_config_path()
@@ -242,9 +268,18 @@ def main():
 
     for i in range(total_frames):
         X, Y, t_sym, subcarrier_freq = build_frame(
-            rng, fft_size, cp_length, sample_rate, center_freq, num_symbols,
-            pilot_positions, targets, frame_idx=i, strd=strd,
-            num_antennas=num_antennas, spacing_lambda=spacing_lambda
+            rng,
+            fft_size,
+            cp_length,
+            sample_rate,
+            center_freq,
+            num_symbols,
+            pilot_positions,
+            targets,
+            frame_idx=i,
+            strd=strd,
+            num_antennas=num_antennas,
+            spacing_lambda=spacing_lambda,
         )
         Y_noisy = add_awgn(rng, Y, args.snr)
 
@@ -316,8 +351,12 @@ def main():
             est_v = last_vel_mps[last_doppler_bin_est]
             adj_r = last_range_m[last_range_bin_adj]
             adj_v = last_vel_mps[last_doppler_bin_adj]
-            print(f"Est bin (r,d): ({last_range_bin_est}, {last_doppler_bin_est}) -> ({est_r:.3f} m, {est_v:.3f} m/s)")
-            print(f"Adj bin (r,d): ({last_range_bin_adj}, {last_doppler_bin_adj}) -> ({adj_r:.3f} m, {adj_v:.3f} m/s)")
+            print(
+                f"Est bin (r,d): ({last_range_bin_est}, {last_doppler_bin_est}) -> ({est_r:.3f} m, {est_v:.3f} m/s)"
+            )
+            print(
+                f"Adj bin (r,d): ({last_range_bin_adj}, {last_doppler_bin_adj}) -> ({adj_r:.3f} m, {adj_v:.3f} m/s)"
+            )
 
     if args.plot and last_rd_mag is not None:
         if targets:
@@ -383,12 +422,14 @@ def main():
             nrows = int(np.ceil(num_antennas / ncols))
             fig_ad, axes = plt.subplots(nrows, ncols, figsize=(4 * ncols, 3 * nrows), squeeze=False)
             for m in range(num_antennas):
-                phase_map = np.angle(np.conj(steer[:, m])[:, None] *
-                                     last_rd_m[m, :, last_range_bin_adj][None, :])
+                phase_map = np.angle(
+                    np.conj(steer[:, m])[:, None] * last_rd_m[m, :, last_range_bin_adj][None, :]
+                )
                 axm = axes[m // ncols][m % ncols]
                 extent_ad = [angles[0], angles[-1], last_vel_mps[0], last_vel_mps[-1]]
-                im_ad = axm.imshow(phase_map.T, aspect="auto", origin="lower", extent=extent_ad,
-                                   cmap="twilight")
+                im_ad = axm.imshow(
+                    phase_map.T, aspect="auto", origin="lower", extent=extent_ad, cmap="twilight"
+                )
                 axm.set_title(f"Antenna {m} phase")
                 axm.set_xlabel("Angle (deg)")
                 axm.set_ylabel("Velocity (m/s)")
@@ -410,8 +451,8 @@ def main():
 
             fig_pa, ax_phase = plt.subplots(figsize=(7, 4))
             ant_idx = np.arange(num_antennas)
-            line_phase, = ax_phase.plot([], [], marker="o", label="Measured phase")
-            line_ref, = ax_phase.plot(ant_idx, ref_phi, marker="x", linestyle="--", label="Steering phase")
+            (line_phase,) = ax_phase.plot([], [], marker="o", label="Measured phase")
+            (line_ref,) = ax_phase.plot(ant_idx, ref_phi, marker="x", linestyle="--", label="Steering phase")
             ax_phase.set_xlabel("Antenna Index")
             ax_phase.set_ylabel("Phase (rad, unwrapped)" if args.unwrap_phase else "Phase (rad)")
             ax_phase.set_title("Phase vs Antenna Index (click RD map)")
@@ -419,8 +460,9 @@ def main():
             ax_phase.legend(loc="upper left")
 
             ax_amp = ax_phase.twinx()
-            line_amp, = ax_amp.plot([], [], color="tab:orange", marker="s", linestyle="-",
-                                    label="Measured magnitude")
+            (line_amp,) = ax_amp.plot(
+                [], [], color="tab:orange", marker="s", linestyle="-", label="Measured magnitude"
+            )
             ax_amp.set_ylabel("Magnitude")
             ax_amp.legend(loc="upper right")
 
@@ -461,33 +503,41 @@ def main():
                 phi_m = np.unwrap(np.angle(last_rd_m), axis=0)
                 m_idx = np.arange(num_antennas, dtype=np.float64)
                 m_centered = m_idx - np.mean(m_idx)
-                denom = np.sum(m_centered ** 2)
+                denom = np.sum(m_centered**2)
                 slope = np.sum(m_centered[:, None, None] * phi_m, axis=0) / denom
 
                 plt.figure(figsize=(10, 6))
                 ax_pd = plt.gca()
                 slope_disp = slope[np.ix_(vel_mask, range_mask)]
                 extent_pd = [range_disp[0], range_disp[-1], vel_disp[0], vel_disp[-1]]
-                im_pd = ax_pd.imshow(slope_disp, aspect="auto", origin="lower",
-                                     extent=extent_pd, cmap="coolwarm", alpha=1.0)
+                im_pd = ax_pd.imshow(
+                    slope_disp, aspect="auto", origin="lower", extent=extent_pd, cmap="coolwarm", alpha=1.0
+                )
                 ax_pd.set_xlabel("Range (m)")
                 ax_pd.set_ylabel("Velocity (m/s)")
                 ax_pd.set_title("Phase Slope vs Antenna Index")
-                plt.colorbar(im_pd, ax=ax_pd,
-                             label="Phase slope (rad/index)" + (" (unwrapped)" if args.unwrap_phase else ""))
+                plt.colorbar(
+                    im_pd,
+                    ax=ax_pd,
+                    label="Phase slope (rad/index)" + (" (unwrapped)" if args.unwrap_phase else ""),
+                )
 
                 # Phase difference between antenna 2 and 1 (2D over range & Doppler)
                 phi_diff = np.angle(last_rd_m[1, :, :] * np.conj(last_rd_m[0, :, :]))
                 phi_diff_disp = phi_diff[np.ix_(vel_mask, range_mask)]
                 plt.figure(figsize=(10, 6))
                 ax_pd2 = plt.gca()
-                im_pd2 = ax_pd2.imshow(phi_diff_disp, aspect="auto", origin="lower",
-                                       extent=extent_pd, cmap="twilight", alpha=1.0)
+                im_pd2 = ax_pd2.imshow(
+                    phi_diff_disp, aspect="auto", origin="lower", extent=extent_pd, cmap="twilight", alpha=1.0
+                )
                 ax_pd2.set_xlabel("Range (m)")
                 ax_pd2.set_ylabel("Velocity (m/s)")
                 ax_pd2.set_title("Phase Difference: Antenna 2 - Antenna 1")
-                plt.colorbar(im_pd2, ax=ax_pd2,
-                             label="Phase diff (rad, unwrapped)" if args.unwrap_phase else "Phase diff (rad)")
+                plt.colorbar(
+                    im_pd2,
+                    ax=ax_pd2,
+                    label="Phase diff (rad, unwrapped)" if args.unwrap_phase else "Phase diff (rad)",
+                )
         plt.show()
 
 

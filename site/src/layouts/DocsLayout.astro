@@ -4,28 +4,14 @@ import SiteFooter from "../components/SiteFooter.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import "../styles/global.css";
 
-const {
-  title,
-  description,
-  lang = "en",
-  pageKey,
-  navItems = [],
-  langSwitch,
-  math = false,
-} = Astro.props;
+const { title, description, lang = "en", pageKey, navItems = [], langSwitch, math = false } = Astro.props;
 const isZh = String(lang).startsWith("zh");
 const pageTitle = title ?? "OpenISAC";
-const pageDescription =
-  description ??
-  (isZh ? "OpenISAC 文档站点" : "OpenISAC documentation site");
+const pageDescription = description ?? (isZh ? "OpenISAC 文档站点" : "OpenISAC documentation site");
 const iconHref = `${import.meta.env.BASE_URL}images/icon.svg`;
 const year = 2025;
 const bodyClass =
-  pageKey === "home"
-    ? "home-page"
-    : pageKey === "documentation"
-      ? "docs-page"
-      : "article-page";
+  pageKey === "home" ? "home-page" : pageKey === "documentation" ? "docs-page" : "article-page";
 ---
 
 <!doctype html>
@@ -43,28 +29,19 @@ const bodyClass =
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
-    {math && (
-      <>
-        <link
-          rel="stylesheet"
-          href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css"
-        />
-        <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-        <script
-          defer
-          src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
-        ></script>
-        <MathAutoRender />
-      </>
-    )}
+    {
+      math && (
+        <>
+          <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
+          <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" />
+          <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" />
+          <MathAutoRender />
+        </>
+      )
+    }
   </head>
   <body class:list={[bodyClass, { "lang-zh": isZh }]}>
-    <SiteHeader
-      navItems={navItems}
-      pageKey={pageKey}
-      langSwitch={langSwitch}
-      lang={lang}
-    />
+    <SiteHeader navItems={navItems} pageKey={pageKey} langSwitch={langSwitch} lang={lang} />
     <slot />
     <SiteFooter lang={lang} year={year} />
   </body>

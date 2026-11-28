@@ -113,23 +113,17 @@ public:
 
     bool enqueue(std::vector<uint8_t>&& payload) {
         QueuedPayload queued;
-        queued.clear_generation =
-            _clear_request_generation.load(std::memory_order_acquire);
+        queued.clear_generation = _clear_request_generation.load(std::memory_order_acquire);
         queued.raw = std::move(payload);
         return _payload_queue.try_push(std::move(queued));
     }
 
-    bool try_pop(QueuedPayload& payload) {
-        return _payload_queue.try_pop(payload);
-    }
+    bool try_pop(QueuedPayload& payload) { return _payload_queue.try_pop(payload); }
 
     /** Immediately invalidate TO and publish a new queue/cache generation. */
     uint64_t request_clear() {
         std::lock_guard<std::mutex> lock(_publish_mutex);
-        const uint64_t generation =
-            _clear_request_generation.fetch_add(
-                1, std::memory_order_acq_rel) +
-            1;
+        const uint64_t generation = _clear_request_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
         _published_available = false;
         return generation;
     }
@@ -137,8 +131,7 @@ public:
     /** Consumer-only: apply a requested cache clear while retaining capacity. */
     ClearResult apply_pending_clear() {
         ClearResult result;
-        const uint64_t requested =
-            _clear_request_generation.load(std::memory_order_acquire);
+        const uint64_t requested = _clear_request_generation.load(std::memory_order_acquire);
         if (requested == _clear_applied_generation) {
             return result;
         }
@@ -160,17 +153,12 @@ public:
         return result;
     }
 
-    uint64_t applied_clear_generation() const {
-        return _clear_applied_generation;
-    }
+    uint64_t applied_clear_generation() const { return _clear_applied_generation; }
 
     size_t cache_size() const { return _cache_count; }
 
-    IngestResult ingest(
-        std::vector<uint8_t>&& payload,
-        const AirFrameIdentity& dl_identity,
-        uint32_t expected_fft_size)
-    {
+    IngestResult ingest(std::vector<uint8_t>&& payload, const AirFrameIdentity& dl_identity,
+                        uint32_t expected_fft_size) {
         IngestResult result;
         if (payload.empty()) {
             result.status = IngestStatus::Empty;
@@ -193,12 +181,8 @@ public:
         }
 
         ErtmTimingPayloadView header;
-        if (!ErtmTimingPayload::peek(
-                payload.data(),
-                payload.size(),
-                expected_fft_size,
-                header,
-                &result.error)) {
+        if (!ErtmTimingPayload::peek(payload.data(), payload.size(), expected_fft_size, header,
+                                     &result.error)) {
             result.status = IngestStatus::InvalidPayload;
             return result;
         }
@@ -215,12 +199,8 @@ public:
         }
 
         CachedReport& slot = _cache[replace_idx];
-        if (!ErtmTimingPayload::unpack(
-                payload.data(),
-                payload.size(),
-                expected_fft_size,
-                slot.view,
-                &result.error)) {
+        if (!ErtmTimingPayload::unpack(payload.data(), payload.size(), expected_fft_size, slot.view,
+                                       &result.error)) {
             slot.valid = false;
             result.status = IngestStatus::InvalidPayload;
             return result;
@@ -230,17 +210,13 @@ public:
         return result;
     }
 
-    CachedReport* select_for_downlink(
-        const AirFrameIdentity& dl_identity,
-        size_t& future_count)
-    {
+    CachedReport* select_for_downlink(const AirFrameIdentity& dl_identity, size_t& future_count) {
         CachedReport* selected = nullptr;
         future_count = 0;
         if (!dl_identity.valid || dl_identity.timeline_epoch == 0) {
             return nullptr;
         }
-        const uint32_t epoch =
-            AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
+        const uint32_t epoch = AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
         for (size_t i = 0; i < _cache_count; ++i) {
             CachedReport& slot = _cache[i];
             if (!slot.valid || slot.view.timeline_epoch != epoch) {
@@ -250,9 +226,7 @@ public:
                 ++future_count;
                 continue;
             }
-            if (selected == nullptr ||
-                slot.view.ul_measure_frame_seq >
-                    selected->view.ul_measure_frame_seq) {
+            if (selected == nullptr || slot.view.ul_measure_frame_seq > selected->view.ul_measure_frame_seq) {
                 selected = &slot;
             }
         }
@@ -267,18 +241,12 @@ public:
      * caller through the two lightweight callbacks.
      */
     template <typename QueryStateM, typename OnHistoryMiss>
-    StateMSelection select_with_state_m(
-        const AirFrameIdentity& dl_identity,
-        QueryStateM&& query_state_m,
-        OnHistoryMiss&& on_history_miss)
-    {
+    StateMSelection select_with_state_m(const AirFrameIdentity& dl_identity, QueryStateM&& query_state_m,
+                                        OnHistoryMiss&& on_history_miss) {
         StateMSelection selection;
-        while ((selection.report = select_for_downlink(
-                    dl_identity, selection.future_count)) != nullptr) {
-            if (query_state_m(
-                    selection.report->view.timeline_epoch,
-                    selection.report->view.ul_measure_frame_seq,
-                    selection.state_m)) {
+        while ((selection.report = select_for_downlink(dl_identity, selection.future_count)) != nullptr) {
+            if (query_state_m(selection.report->view.timeline_epoch,
+                              selection.report->view.ul_measure_frame_seq, selection.state_m)) {
                 return selection;
             }
             on_history_miss(selection.report->view);
@@ -296,38 +264,25 @@ public:
 
     bool is_unused(const CachedReport& report) const {
         return report.view.timeline_epoch != _last_used_measure_epoch ||
-            report.view.ul_measure_frame_seq != _last_used_measure_frame;
+               report.view.ul_measure_frame_seq != _last_used_measure_frame;
     }
 
     /** Consumer-only: freeze the clear generation used by a TO computation. */
     bool begin_compute(uint64_t& clear_generation) const {
-        clear_generation =
-            _clear_request_generation.load(std::memory_order_acquire);
+        clear_generation = _clear_request_generation.load(std::memory_order_acquire);
         return clear_generation == _clear_applied_generation;
     }
 
-    PublishResult publish(
-        uint64_t compute_clear_generation,
-        double to_ue_samples,
-        uint32_t measure_epoch,
-        uint64_t measure_frame,
-        const AirFrameIdentity& dl_identity,
-        int32_t rx_alignment_shift_samples,
-        uint64_t sync_generation,
-        bool pps_phase_available = false,
-        double pps_phase_error_samples = 0.0,
-        double r_bs_samples = 0.0,
-        double r_ue_samples = 0.0,
-        int64_t bs_last_pps_ticks = -1,
-        int64_t bs_t0_to_pps_ticks = -1,
-        int64_t ue_last_pps_ns = -1,
-        double bs_tick_rate = 0.0,
-        double sample_rate = 0.0)
-    {
+    PublishResult publish(uint64_t compute_clear_generation, double to_ue_samples, uint32_t measure_epoch,
+                          uint64_t measure_frame, const AirFrameIdentity& dl_identity,
+                          int32_t rx_alignment_shift_samples, uint64_t sync_generation,
+                          bool pps_phase_available = false, double pps_phase_error_samples = 0.0,
+                          double r_bs_samples = 0.0, double r_ue_samples = 0.0,
+                          int64_t bs_last_pps_ticks = -1, int64_t bs_t0_to_pps_ticks = -1,
+                          int64_t ue_last_pps_ns = -1, double bs_tick_rate = 0.0, double sample_rate = 0.0) {
         std::lock_guard<std::mutex> lock(_publish_mutex);
         PublishResult result;
-        result.request_generation =
-            _clear_request_generation.load(std::memory_order_acquire);
+        result.request_generation = _clear_request_generation.load(std::memory_order_acquire);
         result.applied_generation = _clear_applied_generation;
         if (result.request_generation != compute_clear_generation ||
             compute_clear_generation != _clear_applied_generation) {
@@ -336,8 +291,7 @@ public:
 
         result.had_previous = _published_available;
         result.previous_to_ue_samples = _published_to_ue_samples;
-        result.previous_rx_alignment_shift_samples =
-            _published_rx_alignment_shift_samples;
+        result.previous_rx_alignment_shift_samples = _published_rx_alignment_shift_samples;
         _published_to_ue_samples = to_ue_samples;
         _published_pps_phase_available = pps_phase_available;
         _published_pps_phase_error_samples = pps_phase_error_samples;
@@ -371,8 +325,7 @@ public:
         PublishSnapshot snapshot;
         snapshot.available = _published_available;
         snapshot.to_ue_samples = _published_to_ue_samples;
-        snapshot.pps_phase_available =
-            _published_available && _published_pps_phase_available;
+        snapshot.pps_phase_available = _published_available && _published_pps_phase_available;
         snapshot.pps_phase_error_samples = _published_pps_phase_error_samples;
         snapshot.r_bs_samples = _published_r_bs_samples;
         snapshot.r_ue_samples = _published_r_ue_samples;
@@ -381,23 +334,17 @@ public:
         snapshot.ue_last_pps_ns = _published_ue_last_pps_ns;
         snapshot.bs_tick_rate = _published_bs_tick_rate;
         snapshot.sample_rate = _published_sample_rate;
-        snapshot.rx_alignment_shift_samples =
-            _published_rx_alignment_shift_samples;
+        snapshot.rx_alignment_shift_samples = _published_rx_alignment_shift_samples;
         snapshot.dl_identity = _published_dl_identity;
         snapshot.sync_generation = _published_sync_generation;
-        snapshot.pub_gen =
-            _published_publication_generation;
+        snapshot.pub_gen = _published_publication_generation;
         snapshot.clear_gen = _published_clear_generation;
-        snapshot.request_gen =
-            _clear_request_generation.load(std::memory_order_relaxed);
+        snapshot.request_gen = _clear_request_generation.load(std::memory_order_relaxed);
         return snapshot;
     }
 
 private:
-    size_t choose_replacement(
-        const ErtmTimingPayloadView& header,
-        const AirFrameIdentity& dl_identity)
-    {
+    size_t choose_replacement(const ErtmTimingPayloadView& header, const AirFrameIdentity& dl_identity) {
         size_t first_invalid = kReportCacheCapacity;
         for (size_t i = 0; i < _cache_count; ++i) {
             CachedReport& slot = _cache[i];
@@ -408,8 +355,7 @@ private:
                 continue;
             }
             if (slot.view.timeline_epoch == header.timeline_epoch &&
-                slot.view.ul_measure_frame_seq ==
-                    header.ul_measure_frame_seq) {
+                slot.view.ul_measure_frame_seq == header.ul_measure_frame_seq) {
                 return i;
             }
         }
@@ -423,8 +369,7 @@ private:
         uint32_t current_epoch = 0;
         uint64_t current_frame = 0;
         if (dl_identity.valid && dl_identity.timeline_epoch != 0) {
-            current_epoch =
-                AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
+            current_epoch = AirFrameClock::ota_epoch32(dl_identity.timeline_epoch);
             current_frame = dl_identity.frame_seq;
         }
 
@@ -432,14 +377,12 @@ private:
         if (current_epoch != 0) {
             for (size_t i = 0; i < kReportCacheCapacity; ++i) {
                 const CachedReport& cached = _cache[i];
-                if (!cached.valid ||
-                    cached.view.timeline_epoch != current_epoch ||
+                if (!cached.valid || cached.view.timeline_epoch != current_epoch ||
                     cached.view.ul_measure_frame_seq > current_frame) {
                     continue;
                 }
                 if (protected_idx == kReportCacheCapacity ||
-                    cached.view.ul_measure_frame_seq >
-                        _cache[protected_idx].view.ul_measure_frame_seq) {
+                    cached.view.ul_measure_frame_seq > _cache[protected_idx].view.ul_measure_frame_seq) {
                     protected_idx = i;
                 }
             }
@@ -448,8 +391,7 @@ private:
         size_t replacement = kReportCacheCapacity;
         if (current_epoch != 0) {
             for (size_t i = 0; i < kReportCacheCapacity; ++i) {
-                if (_cache[i].valid &&
-                    _cache[i].view.timeline_epoch != current_epoch) {
+                if (_cache[i].valid && _cache[i].view.timeline_epoch != current_epoch) {
                     replacement = i;
                     break;
                 }
@@ -459,15 +401,13 @@ private:
         if (replacement == kReportCacheCapacity) {
             for (size_t i = 0; i < kReportCacheCapacity; ++i) {
                 const CachedReport& cached = _cache[i];
-                if (!cached.valid || i == protected_idx ||
-                    current_epoch == 0 ||
+                if (!cached.valid || i == protected_idx || current_epoch == 0 ||
                     cached.view.timeline_epoch != current_epoch ||
                     cached.view.ul_measure_frame_seq > current_frame) {
                     continue;
                 }
                 if (replacement == kReportCacheCapacity ||
-                    cached.view.ul_measure_frame_seq <
-                        _cache[replacement].view.ul_measure_frame_seq) {
+                    cached.view.ul_measure_frame_seq < _cache[replacement].view.ul_measure_frame_seq) {
                     replacement = i;
                 }
             }
@@ -476,14 +416,12 @@ private:
         if (replacement == kReportCacheCapacity) {
             for (size_t i = 0; i < kReportCacheCapacity; ++i) {
                 const CachedReport& cached = _cache[i];
-                if (!cached.valid || current_epoch == 0 ||
-                    cached.view.timeline_epoch != current_epoch ||
+                if (!cached.valid || current_epoch == 0 || cached.view.timeline_epoch != current_epoch ||
                     cached.view.ul_measure_frame_seq <= current_frame) {
                     continue;
                 }
                 if (replacement == kReportCacheCapacity ||
-                    cached.view.ul_measure_frame_seq >
-                        _cache[replacement].view.ul_measure_frame_seq) {
+                    cached.view.ul_measure_frame_seq > _cache[replacement].view.ul_measure_frame_seq) {
                     replacement = i;
                 }
             }
@@ -492,8 +430,7 @@ private:
         if (replacement == kReportCacheCapacity && current_epoch == 0) {
             for (size_t i = 0; i < kReportCacheCapacity; ++i) {
                 if (replacement == kReportCacheCapacity ||
-                    _cache[i].view.ul_measure_frame_seq <
-                        _cache[replacement].view.ul_measure_frame_seq) {
+                    _cache[i].view.ul_measure_frame_seq < _cache[replacement].view.ul_measure_frame_seq) {
                     replacement = i;
                 }
             }
@@ -503,12 +440,10 @@ private:
         }
 
         const ErtmTimingPayloadView& victim = _cache[replacement].view;
-        const bool incoming_is_future =
-            current_epoch != 0 && header.timeline_epoch == current_epoch &&
-            header.ul_measure_frame_seq > current_frame;
-        const bool victim_is_future =
-            current_epoch != 0 && victim.timeline_epoch == current_epoch &&
-            victim.ul_measure_frame_seq > current_frame;
+        const bool incoming_is_future = current_epoch != 0 && header.timeline_epoch == current_epoch &&
+                                        header.ul_measure_frame_seq > current_frame;
+        const bool victim_is_future = current_epoch != 0 && victim.timeline_epoch == current_epoch &&
+                                      victim.ul_measure_frame_seq > current_frame;
         if (incoming_is_future && victim_is_future &&
             header.ul_measure_frame_seq >= victim.ul_measure_frame_seq) {
             return kReportCacheCapacity;
@@ -520,10 +455,9 @@ private:
     std::array<CachedReport, kReportCacheCapacity> _cache{};
     size_t _cache_count = 0;
     std::atomic<uint64_t> _clear_request_generation{0};
-    uint64_t _clear_applied_generation = 0;  // consumer-only
-    uint32_t _last_used_measure_epoch = 0;   // consumer-only
-    uint64_t _last_used_measure_frame =
-        std::numeric_limits<uint64_t>::max();
+    uint64_t _clear_applied_generation = 0; // consumer-only
+    uint32_t _last_used_measure_epoch = 0;  // consumer-only
+    uint64_t _last_used_measure_frame = std::numeric_limits<uint64_t>::max();
 
     mutable std::mutex _publish_mutex;
     bool _published_available = false;

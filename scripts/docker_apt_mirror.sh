@@ -7,7 +7,10 @@ case "$mirror" in
     official) exit 0 ;;
     ustc) host=mirrors.ustc.edu.cn ;;
     tuna) host=mirrors.tuna.tsinghua.edu.cn ;;
-    *) echo "APT_MIRROR must be official, ustc or tuna: $mirror" >&2; exit 2 ;;
+    *)
+        echo "APT_MIRROR must be official, ustc or tuna: $mirror" >&2
+        exit 2
+        ;;
 esac
 
 # HTTP supports minimal base images before ca-certificates is installed.

@@ -4,6 +4,7 @@
 Uses only uniquely named local IPC, ephemeral ports and temporary YAML files.
 Run after building BS, UE and Xr1710gBsBridge; no hardware is accessed.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -63,30 +64,35 @@ def main() -> None:
     logs = []
     result = {"directory": str(work), "cfo_hz": 5000, "uplink": False, "phases": {}}
     try:
+
         def start(name: str, argv: list[str]) -> None:
             log = (work / (name + ".log")).open("w")
             logs.append(log)
             processes.append(subprocess.Popen(argv, cwd=work, stdout=log, stderr=subprocess.STDOUT))
-        start("bridge", [str(build / "Xr1710gBsBridge"), session, "/"+session, str(work)])
-        time.sleep(.2)
+
+        start("bridge", [str(build / "Xr1710gBsBridge"), session, "/" + session, str(work)])
+        time.sleep(0.2)
         start("bs", [str(build / "BS")])
         start("ue", [str(build / "UE")])
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tx, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as rx:
+        with (
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as tx,
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as rx,
+        ):
             rx.bind(("127.0.0.1", ue["network_output"]["udp_output_port"]))
-            rx.settimeout(.1)
+            rx.settimeout(0.1)
             for phase in ("initial", "loss", "restart"):
                 if phase != "initial":
                     (work / phase).touch()
-                    deadline = time.monotonic()+5
-                    while not (work / (phase+".done")).exists():
+                    deadline = time.monotonic() + 5
+                    while not (work / (phase + ".done")).exists():
                         if time.monotonic() > deadline:
                             raise RuntimeError("fixture did not inject " + phase)
-                        time.sleep(.02)
-                    time.sleep(.3)
+                        time.sleep(0.02)
+                    time.sleep(0.3)
                 payload = (session + ":" + phase + ":").encode() + bytes(range(256))
                 received = 0
                 began = time.monotonic()
-                while time.monotonic()-began < 35 and received < 5:
+                while time.monotonic() - began < 35 and received < 5:
                     for process in processes:
                         if process.poll() is not None:
                             raise RuntimeError(f"child exited {process.returncode}; inspect {work}")
@@ -99,7 +105,7 @@ def main() -> None:
                         received += 1
                 if received < 5:
                     raise RuntimeError(f"{phase}: only {received} matching decoded payloads; inspect {work}")
-                result["phases"][phase] = {"matching_payloads": received, "seconds": time.monotonic()-began}
+                result["phases"][phase] = {"matching_payloads": received, "seconds": time.monotonic() - began}
                 print(json.dumps({phase: result["phases"][phase]}), flush=True)
         log_text = (work / "ue.log").read_text()
         if "uplink DISABLED" not in log_text or log_text.count("Sync found at pos:") < 3:
@@ -120,7 +126,7 @@ def main() -> None:
                 process.wait()
         for log in logs:
             log.close()
-        (work / "result.json").write_text(json.dumps(result, indent=2)+"\n")
+        (work / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         print("Evidence:", work, flush=True)
 
 

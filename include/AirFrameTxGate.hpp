@@ -89,13 +89,11 @@ public:
 
         StampUpdate update;
         update.valid = new_valid;
-        update.epoch_changed =
-            new_valid && _claim_valid && _claim_epoch != id.timeline_epoch;
+        update.epoch_changed = new_valid && _claim_valid && _claim_epoch != id.timeline_epoch;
         update.validity_changed = new_valid != _claim_valid;
         update.generation_bumped = update.epoch_changed || update.validity_changed;
         if (update.generation_bumped) {
-            update.generation =
-                _generation.fetch_add(1, std::memory_order_release) + 1;
+            update.generation = _generation.fetch_add(1, std::memory_order_release) + 1;
             _claim_valid = new_valid;
             _claim_epoch = new_valid ? id.timeline_epoch : 0;
             // A completed RX stamp S arrives after period S is already past.
@@ -116,12 +114,9 @@ public:
             StampSnapshot snapshot;
             snapshot.timeline_epoch = _stamp_epoch.load(std::memory_order_relaxed);
             snapshot.frame_seq = _stamp_seq.load(std::memory_order_relaxed);
-            snapshot.frame_start_symbol =
-                _stamp_start_symbol.load(std::memory_order_relaxed);
-            snapshot.ue_frame_start_time_ns =
-                _stamp_start_time_ns.load(std::memory_order_relaxed);
-            snapshot.ue_frame_mid_time_ns =
-                _stamp_mid_time_ns.load(std::memory_order_relaxed);
+            snapshot.frame_start_symbol = _stamp_start_symbol.load(std::memory_order_relaxed);
+            snapshot.ue_frame_start_time_ns = _stamp_start_time_ns.load(std::memory_order_relaxed);
+            snapshot.ue_frame_mid_time_ns = _stamp_mid_time_ns.load(std::memory_order_relaxed);
             snapshot.valid = _stamp_valid.load(std::memory_order_relaxed);
             const uint64_t after = _stamp_version.load(std::memory_order_acquire);
             if (before == after) {
@@ -130,9 +125,7 @@ public:
         }
     }
 
-    uint64_t generation() const {
-        return _generation.load(std::memory_order_acquire);
-    }
+    uint64_t generation() const { return _generation.load(std::memory_order_acquire); }
 
     Claim claim_period() {
         std::lock_guard<std::mutex> lock(_claim_mutex);
@@ -144,27 +137,20 @@ public:
         }
         claim.identity.timeline_epoch = _claim_epoch;
         claim.identity.frame_seq = _next_claim_seq++;
-        claim.identity.frame_start_symbol =
-            claim.identity.frame_seq * static_cast<uint64_t>(_num_symbols);
+        claim.identity.frame_start_symbol = claim.identity.frame_seq * static_cast<uint64_t>(_num_symbols);
         claim.identity.valid = true;
         return claim;
     }
 
-    AirFrameIdentity identity_for_grid_ticks(
-        long long nominal_grid_ticks,
-        int32_t rx_alignment_shift_samples) const
-    {
-        return identity_for_grid_ticks_impl(
-            nominal_grid_ticks, rx_alignment_shift_samples);
+    AirFrameIdentity identity_for_grid_ticks(long long nominal_grid_ticks,
+                                             int32_t rx_alignment_shift_samples) const {
+        return identity_for_grid_ticks_impl(nominal_grid_ticks, rx_alignment_shift_samples);
     }
 
-    AirFrameIdentity cancel_and_reanchor(
-        long long nominal_grid_ticks,
-        int32_t rx_alignment_shift_samples)
-    {
+    AirFrameIdentity cancel_and_reanchor(long long nominal_grid_ticks, int32_t rx_alignment_shift_samples) {
         std::lock_guard<std::mutex> lock(_claim_mutex);
-        const AirFrameIdentity identity = identity_for_grid_ticks_impl(
-            nominal_grid_ticks, rx_alignment_shift_samples);
+        const AirFrameIdentity identity =
+            identity_for_grid_ticks_impl(nominal_grid_ticks, rx_alignment_shift_samples);
         _generation.fetch_add(1, std::memory_order_acq_rel);
         _claim_valid = identity.valid;
         _claim_epoch = identity.valid ? identity.timeline_epoch : 0;
@@ -177,8 +163,8 @@ public:
             return;
         }
         std::lock_guard<std::mutex> lock(_claim_mutex);
-        if (_generation.load(std::memory_order_relaxed) != generation ||
-            !_claim_valid || _claim_epoch != identity.timeline_epoch) {
+        if (_generation.load(std::memory_order_relaxed) != generation || !_claim_valid ||
+            _claim_epoch != identity.timeline_epoch) {
             return;
         }
         if (_next_claim_seq <= identity.frame_seq) {
@@ -186,39 +172,25 @@ public:
         }
     }
 
-    GateSnapshot validate_for_send(
-        const AirFrameIdentity& queued,
-        uint64_t queued_generation,
-        long long nominal_grid_ticks,
-        int32_t rx_alignment_shift_samples,
-        bool require_timed_identity) const
-    {
+    GateSnapshot validate_for_send(const AirFrameIdentity& queued, uint64_t queued_generation,
+                                   long long nominal_grid_ticks, int32_t rx_alignment_shift_samples,
+                                   bool require_timed_identity) const {
         std::lock_guard<std::mutex> lock(_claim_mutex);
         GateSnapshot snapshot;
         snapshot.generation = _generation.load(std::memory_order_acquire);
         snapshot.expected = require_timed_identity
-            ? identity_for_grid_ticks_impl(
-                  nominal_grid_ticks, rx_alignment_shift_samples)
-            : AirFrameIdentity{};
-        snapshot.decision = classify(
-            queued,
-            queued_generation,
-            snapshot.expected,
-            snapshot.generation,
-            require_timed_identity);
+                                ? identity_for_grid_ticks_impl(nominal_grid_ticks, rx_alignment_shift_samples)
+                                : AirFrameIdentity{};
+        snapshot.decision = classify(queued, queued_generation, snapshot.expected, snapshot.generation,
+                                     require_timed_identity);
         return snapshot;
     }
 
-    static Decision classify(
-        const AirFrameIdentity& queued,
-        uint64_t queued_generation,
-        const AirFrameIdentity& expected,
-        uint64_t live_generation,
-        bool require_identity)
-    {
+    static Decision classify(const AirFrameIdentity& queued, uint64_t queued_generation,
+                             const AirFrameIdentity& expected, uint64_t live_generation,
+                             bool require_identity) {
         if (queued_generation != live_generation ||
-            (queued.mod_generation != 0 &&
-             queued.mod_generation != live_generation)) {
+            (queued.mod_generation != 0 && queued.mod_generation != live_generation)) {
             return Decision::CancelledGeneration;
         }
         if (!require_identity) {
@@ -244,12 +216,18 @@ public:
 
     static const char* decision_name(Decision decision) {
         switch (decision) {
-        case Decision::Match: return "match";
-        case Decision::CancelledGeneration: return "cancelled_generation";
-        case Decision::InvalidIdentity: return "invalid_identity";
-        case Decision::EpochMismatch: return "epoch_mismatch";
-        case Decision::Stale: return "stale";
-        case Decision::Future: return "future";
+        case Decision::Match:
+            return "match";
+        case Decision::CancelledGeneration:
+            return "cancelled_generation";
+        case Decision::InvalidIdentity:
+            return "invalid_identity";
+        case Decision::EpochMismatch:
+            return "epoch_mismatch";
+        case Decision::Stale:
+            return "stale";
+        case Decision::Future:
+            return "future";
         }
         return "unknown";
     }
@@ -267,109 +245,83 @@ private:
         _stamp_epoch.store(id.timeline_epoch, std::memory_order_relaxed);
         _stamp_start_symbol.store(id.frame_start_symbol, std::memory_order_relaxed);
         _stamp_start_time_ns.store(id.ue_frame_start_time_ns, std::memory_order_relaxed);
-        _stamp_mid_time_ns.store(
-            id.ue_frame_mid_time_ns >= 0
-                ? id.ue_frame_mid_time_ns
-                : id.ue_frame_start_time_ns,
-            std::memory_order_relaxed);
+        _stamp_mid_time_ns.store(id.ue_frame_mid_time_ns >= 0 ? id.ue_frame_mid_time_ns
+                                                              : id.ue_frame_start_time_ns,
+                                 std::memory_order_relaxed);
         _stamp_valid.store(valid, std::memory_order_relaxed);
         _stamp_version.fetch_add(1, std::memory_order_release);
     }
 
     TimingSnapshot timing() const {
         for (;;) {
-            const uint64_t before =
-                _timing_version.load(std::memory_order_acquire);
+            const uint64_t before = _timing_version.load(std::memory_order_acquire);
             if ((before & 1u) != 0u) {
                 continue;
             }
             TimingSnapshot snapshot;
-            snapshot.use_timed_tx =
-                _use_timed_tx.load(std::memory_order_relaxed);
+            snapshot.use_timed_tx = _use_timed_tx.load(std::memory_order_relaxed);
             snapshot.tick_rate = _tick_rate.load(std::memory_order_relaxed);
-            snapshot.tx_sample_rate =
-                _tx_sample_rate.load(std::memory_order_relaxed);
-            const uint64_t after =
-                _timing_version.load(std::memory_order_acquire);
+            snapshot.tx_sample_rate = _tx_sample_rate.load(std::memory_order_relaxed);
+            const uint64_t after = _timing_version.load(std::memory_order_acquire);
             if (before == after) {
                 return snapshot;
             }
         }
     }
 
-    static long long samples_to_ticks(
-        int64_t samples,
-        const TimingSnapshot& timing)
-    {
-        if (!timing.use_timed_tx || !(timing.tick_rate > 0.0) ||
-            !(timing.tx_sample_rate > 0.0)) {
+    static long long samples_to_ticks(int64_t samples, const TimingSnapshot& timing) {
+        if (!timing.use_timed_tx || !(timing.tick_rate > 0.0) || !(timing.tx_sample_rate > 0.0)) {
             return samples;
         }
-        return static_cast<long long>(std::llround(
-            static_cast<long double>(samples) *
-            static_cast<long double>(timing.tick_rate) /
-            static_cast<long double>(timing.tx_sample_rate)));
+        return static_cast<long long>(
+            std::llround(static_cast<long double>(samples) * static_cast<long double>(timing.tick_rate) /
+                         static_cast<long double>(timing.tx_sample_rate)));
     }
 
-    AirFrameIdentity identity_for_grid_ticks_impl(
-        long long nominal_grid_ticks,
-        int32_t rx_alignment_shift_samples) const
-    {
+    AirFrameIdentity identity_for_grid_ticks_impl(long long nominal_grid_ticks,
+                                                  int32_t rx_alignment_shift_samples) const {
         AirFrameIdentity identity;
         const TimingSnapshot timing_snapshot = timing();
-        if (!timing_snapshot.use_timed_tx ||
-            !(timing_snapshot.tick_rate > 0.0) ||
+        if (!timing_snapshot.use_timed_tx || !(timing_snapshot.tick_rate > 0.0) ||
             !(timing_snapshot.tx_sample_rate > 0.0)) {
             return identity;
         }
         const StampSnapshot snapshot = stamp();
-        if (!snapshot.valid || snapshot.timeline_epoch == 0 ||
-            snapshot.ue_frame_start_time_ns < 0) {
+        if (!snapshot.valid || snapshot.timeline_epoch == 0 || snapshot.ue_frame_start_time_ns < 0) {
             return identity;
         }
 
-        const long long identity_ticks = nominal_grid_ticks -
-            samples_to_ticks(
-                static_cast<int64_t>(rx_alignment_shift_samples),
-                timing_snapshot);
+        const long long identity_ticks =
+            nominal_grid_ticks -
+            samples_to_ticks(static_cast<int64_t>(rx_alignment_shift_samples), timing_snapshot);
         const radio::TimeSpec grid_time =
             radio::TimeSpec::from_ticks(identity_ticks, timing_snapshot.tick_rate);
-        const int64_t grid_time_ns =
-            grid_time.get_full_secs() * 1'000'000'000ll +
-            static_cast<int64_t>(std::llround(
-                grid_time.get_frac_secs() * 1.0e9));
-        const long double frame_duration_ns =
-            static_cast<long double>(_period_samples) * 1.0e9L /
-            static_cast<long double>(timing_snapshot.tx_sample_rate);
+        const int64_t grid_time_ns = grid_time.get_full_secs() * 1'000'000'000ll +
+                                     static_cast<int64_t>(std::llround(grid_time.get_frac_secs() * 1.0e9));
+        const long double frame_duration_ns = static_cast<long double>(_period_samples) * 1.0e9L /
+                                              static_cast<long double>(timing_snapshot.tx_sample_rate);
         if (!(frame_duration_ns > 0.0L)) {
             return identity;
         }
 
         const long double frame_delta =
-            static_cast<long double>(
-                grid_time_ns - snapshot.ue_frame_start_time_ns) /
-            frame_duration_ns;
-        const int64_t rounded_delta =
-            static_cast<int64_t>(std::llround(frame_delta));
+            static_cast<long double>(grid_time_ns - snapshot.ue_frame_start_time_ns) / frame_duration_ns;
+        const int64_t rounded_delta = static_cast<int64_t>(std::llround(frame_delta));
         uint64_t target_seq = 0;
         if (rounded_delta >= 0) {
-            target_seq =
-                snapshot.frame_seq + static_cast<uint64_t>(rounded_delta);
+            target_seq = snapshot.frame_seq + static_cast<uint64_t>(rounded_delta);
         } else {
             const uint64_t backwards = static_cast<uint64_t>(-rounded_delta);
-            target_seq = backwards > snapshot.frame_seq
-                ? 0
-                : snapshot.frame_seq - backwards;
+            target_seq = backwards > snapshot.frame_seq ? 0 : snapshot.frame_seq - backwards;
         }
 
         identity.timeline_epoch = snapshot.timeline_epoch;
         identity.frame_seq = target_seq;
-        identity.frame_start_symbol =
-            target_seq * static_cast<uint64_t>(_num_symbols);
+        identity.frame_start_symbol = target_seq * static_cast<uint64_t>(_num_symbols);
         identity.scheduled_time_ns = grid_time_ns;
         identity.ue_frame_start_time_ns = grid_time_ns;
-        identity.ue_frame_mid_time_ns = grid_time_ns +
-            static_cast<int64_t>(std::llround(frame_duration_ns / 2.0L));
+        identity.ue_frame_mid_time_ns =
+            grid_time_ns + static_cast<int64_t>(std::llround(frame_duration_ns / 2.0L));
         identity.valid = true;
         return identity;
     }

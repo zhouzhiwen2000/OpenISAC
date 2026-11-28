@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the effective container CPU mask, FIFO scheduling and locked memory."""
+
 from __future__ import annotations
 
 import argparse
@@ -46,9 +47,13 @@ def main() -> int:
             raise ValueError("YAML must contain a configuration mapping")
         assignments = configured_cpus(data)
     invalid = {name: cpu for name, cpu in assignments.items() if cpu not in allowed}
-    report = {"allowed_cpus": allowed, "configured_cpus": assignments,
-              "invalid_cpus": invalid, "rtprio_limit": resource.getrlimit(resource.RLIMIT_RTPRIO)[0],
-              "memlock_limit": resource.getrlimit(resource.RLIMIT_MEMLOCK)[0]}
+    report = {
+        "allowed_cpus": allowed,
+        "configured_cpus": assignments,
+        "invalid_cpus": invalid,
+        "rtprio_limit": resource.getrlimit(resource.RLIMIT_RTPRIO)[0],
+        "memlock_limit": resource.getrlimit(resource.RLIMIT_MEMLOCK)[0],
+    }
     policy, param = os.sched_getscheduler(0), os.sched_getparam(0)
     try:
         os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(99))
@@ -65,15 +70,25 @@ def main() -> int:
         report["mlock_page"] = locked
         if locked:
             libc.munlock(ctypes.c_void_p(address), ctypes.c_size_t(mmap.PAGESIZE))
-    rt_ready = report["fifo_priority_99"] and report["mlock_page"] and report["memlock_limit"] == resource.RLIM_INFINITY
+    rt_ready = (
+        report["fifo_priority_99"]
+        and report["mlock_page"]
+        and report["memlock_limit"] == resource.RLIM_INFINITY
+    )
     report["realtime_ready"] = bool(rt_ready)
     print("OpenISAC preflight: " + json.dumps(report, sort_keys=True), flush=True)
     if invalid:
-        print("Configured CPU IDs are outside the container CPU set. Adjust YAML or --cpuset-cpus.", file=sys.stderr)
+        print(
+            "Configured CPU IDs are outside the container CPU set. Adjust YAML or --cpuset-cpus.",
+            file=sys.stderr,
+        )
         return 2
     if not rt_ready:
-        print("Real-time prerequisites unavailable: use --cap-add SYS_NICE --cap-add IPC_LOCK "
-              "--ulimit rtprio=99 --ulimit memlock=-1 and a host that permits FIFO scheduling.", file=sys.stderr)
+        print(
+            "Real-time prerequisites unavailable: use --cap-add SYS_NICE --cap-add IPC_LOCK "
+            "--ulimit rtprio=99 --ulimit memlock=-1 and a host that permits FIFO scheduling.",
+            file=sys.stderr,
+        )
         if os.environ.get("OPENISAC_REQUIRE_RT", "1") == "1":
             return 2
     return 0

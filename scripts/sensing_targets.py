@@ -48,17 +48,17 @@ def run_os_cfar_2d(
     outer_h = td + gd
     outer_w = tr + gr
     empty_stats = {
-        'noise_min': 0.0,
-        'noise_max': 0.0,
-        'thresh_min': 0.0,
-        'thresh_max': 0.0,
-        'power_min_db': min_power_db,
-        'invalid_cells': 0,
-        'nonfinite_cells': 0,
-        'nonpositive_cells': 0,
-        'os_rank_index': 0,
-        'training_cells': 0,
-        'rank_percent': rank_percent,
+        "noise_min": 0.0,
+        "noise_max": 0.0,
+        "thresh_min": 0.0,
+        "thresh_max": 0.0,
+        "power_min_db": min_power_db,
+        "invalid_cells": 0,
+        "nonfinite_cells": 0,
+        "nonpositive_cells": 0,
+        "os_rank_index": 0,
+        "training_cells": 0,
+        "rank_percent": rank_percent,
     }
     if rows == 0 or cols == 0 or rows <= 2 * outer_h or cols <= 2 * outer_w:
         return np.empty((0, 2), dtype=np.int32), 0, 0, "off", empty_stats
@@ -72,7 +72,7 @@ def run_os_cfar_2d(
 
     power = np.power(np.float64(10.0), rd_db.astype(np.float64) / np.float64(10.0), dtype=np.float64)
     footprint = np.ones((2 * outer_h + 1, 2 * outer_w + 1), dtype=bool)
-    footprint[outer_h - gd:outer_h + gd + 1, outer_w - gr:outer_w + gr + 1] = False
+    footprint[outer_h - gd : outer_h + gd + 1, outer_w - gr : outer_w + gr + 1] = False
     training_cells = int(np.count_nonzero(footprint))
     if training_cells <= 0:
         return np.empty((0, 2), dtype=np.int32), 0, 0, "os-cfar", empty_stats
@@ -85,7 +85,7 @@ def run_os_cfar_2d(
 
     candidate_valid = np.ones((active_rows, active_cols), dtype=bool)
     if min_range > 0:
-        candidate_valid[:, :min(active_cols, min_range)] = False
+        candidate_valid[:, : min(active_cols, min_range)] = False
 
     center_row = (rows // 2) if dc_center_row is None else int(dc_center_row)
     center_row_local = center_row - row_start
@@ -96,23 +96,29 @@ def run_os_cfar_2d(
 
     if not np.any(candidate_valid):
         stats = dict(empty_stats)
-        stats.update({
-            'os_rank_index': int(rank_index),
-            'training_cells': int(training_cells),
-            'evaluated_candidates': 0,
-        })
+        stats.update(
+            {
+                "os_rank_index": int(rank_index),
+                "training_cells": int(training_cells),
+                "evaluated_candidates": 0,
+            }
+        )
         return np.empty((0, 2), dtype=np.int32), 0, 0, "os-cfar", stats
 
-    candidate_scores = np.where(candidate_valid, active_rd, np.float32(-np.inf)).astype(np.float32, copy=False)
+    candidate_scores = np.where(candidate_valid, active_rd, np.float32(-np.inf)).astype(
+        np.float32, copy=False
+    )
     candidate_total = int(np.count_nonzero(np.isfinite(candidate_scores)))
     candidate_limit = min(candidate_total, max(max_points * 32, 1024))
     if candidate_limit <= 0:
         stats = dict(empty_stats)
-        stats.update({
-            'os_rank_index': int(rank_index),
-            'training_cells': int(training_cells),
-            'evaluated_candidates': 0,
-        })
+        stats.update(
+            {
+                "os_rank_index": int(rank_index),
+                "training_cells": int(training_cells),
+                "evaluated_candidates": 0,
+            }
+        )
         return np.empty((0, 2), dtype=np.int32), 0, 0, "os-cfar", stats
 
     flat_scores = candidate_scores.reshape(-1)
@@ -142,7 +148,7 @@ def run_os_cfar_2d(
 
         row = row_start + local_row
         col = col_start + local_col
-        window = power[row - outer_h:row + outer_h + 1, col - outer_w:col + outer_w + 1]
+        window = power[row - outer_h : row + outer_h + 1, col - outer_w : col + outer_w + 1]
         values = window[footprint]
         values = values[np.isfinite(values)]
         if values.size == 0:
@@ -174,7 +180,9 @@ def run_os_cfar_2d(
         hi_c = min(active_cols, local_col + suppression_r + 1)
         suppressed[lo_r:hi_r, lo_c:hi_c] = True
 
-    points = np.asarray(accepted_points, dtype=np.int32) if accepted_points else np.empty((0, 2), dtype=np.int32)
+    points = (
+        np.asarray(accepted_points, dtype=np.int32) if accepted_points else np.empty((0, 2), dtype=np.int32)
+    )
     raw_hits = int(points.shape[0])
     if points.shape[0] > max_points:
         values = rd_db[points[:, 0], points[:, 1]]
@@ -183,20 +191,20 @@ def run_os_cfar_2d(
     shown_hits = int(points.shape[0])
 
     stats = {
-        'noise_min': float(np.min(noise_vals)) if noise_vals else 0.0,
-        'noise_max': float(np.max(noise_vals)) if noise_vals else 0.0,
-        'thresh_min': float(np.min(thresh_vals)) if thresh_vals else 0.0,
-        'thresh_max': float(np.max(thresh_vals)) if thresh_vals else 0.0,
-        'power_min_db': min_power_db,
-        'invalid_cells': invalid_cells,
-        'nonfinite_cells': nonfinite_cells,
-        'nonpositive_cells': nonpositive_cells,
-        'os_rank_index': int(rank_index),
-        'training_cells': int(training_cells),
-        'rank_percent': rank_percent,
-        'suppress_d': int(params.suppress_doppler),
-        'suppress_r': int(params.suppress_range),
-        'evaluated_candidates': int(candidate_limit),
+        "noise_min": float(np.min(noise_vals)) if noise_vals else 0.0,
+        "noise_max": float(np.max(noise_vals)) if noise_vals else 0.0,
+        "thresh_min": float(np.min(thresh_vals)) if thresh_vals else 0.0,
+        "thresh_max": float(np.max(thresh_vals)) if thresh_vals else 0.0,
+        "power_min_db": min_power_db,
+        "invalid_cells": invalid_cells,
+        "nonfinite_cells": nonfinite_cells,
+        "nonpositive_cells": nonpositive_cells,
+        "os_rank_index": int(rank_index),
+        "training_cells": int(training_cells),
+        "rank_percent": rank_percent,
+        "suppress_d": int(params.suppress_doppler),
+        "suppress_r": int(params.suppress_range),
+        "evaluated_candidates": int(candidate_limit),
     }
     return points, raw_hits, shown_hits, "os-cfar", stats
 
@@ -219,12 +227,7 @@ def cluster_detected_targets(
 
     rd_data = np.asarray(rd_data)
     rows, cols = rd_data.shape
-    in_bounds = (
-        (points[:, 0] >= 0)
-        & (points[:, 0] < rows)
-        & (points[:, 1] >= 0)
-        & (points[:, 1] < cols)
-    )
+    in_bounds = (points[:, 0] >= 0) & (points[:, 0] < rows) & (points[:, 1] >= 0) & (points[:, 1] < cols)
     points = points[in_bounds]
     if point_strengths_db is not None:
         point_strengths_db = np.asarray(point_strengths_db, dtype=np.float32)
@@ -280,7 +283,7 @@ def cluster_detected_targets(
             continue
         clusters.append(_build_cluster_summary(points, rd_data, point_strengths_db, cluster_indices))
 
-    clusters.sort(key=lambda item: item['peak_strength_db'], reverse=True)
+    clusters.sort(key=lambda item: item["peak_strength_db"], reverse=True)
     return clusters
 
 
@@ -294,12 +297,7 @@ def build_direct_targets(points, rd_data, point_strengths_db=None):
 
     rd_data = np.asarray(rd_data)
     rows, cols = rd_data.shape
-    in_bounds = (
-        (points[:, 0] >= 0)
-        & (points[:, 0] < rows)
-        & (points[:, 1] >= 0)
-        & (points[:, 1] < cols)
-    )
+    in_bounds = (points[:, 0] >= 0) & (points[:, 0] < rows) & (points[:, 1] >= 0) & (points[:, 1] < cols)
     points = points[in_bounds]
     if point_strengths_db is not None:
         point_strengths_db = np.asarray(point_strengths_db, dtype=np.float32)
@@ -316,16 +314,18 @@ def build_direct_targets(points, rd_data, point_strengths_db=None):
             strength_db = float(point_strengths_db[idx])
         else:
             strength_db = float(rd_data[int(point[0]), int(point[1])])
-        targets.append({
-            'peak_doppler_idx': int(point[0]),
-            'peak_range_idx': int(point[1]),
-            'peak_strength_db': strength_db,
-            'cluster_size': 1,
-            'centroid_doppler_idx': float(point[0]),
-            'centroid_range_idx': float(point[1]),
-        })
+        targets.append(
+            {
+                "peak_doppler_idx": int(point[0]),
+                "peak_range_idx": int(point[1]),
+                "peak_strength_db": strength_db,
+                "cluster_size": 1,
+                "centroid_doppler_idx": float(point[0]),
+                "centroid_range_idx": float(point[1]),
+            }
+        )
 
-    targets.sort(key=lambda item: item['peak_strength_db'], reverse=True)
+    targets.sort(key=lambda item: item["peak_strength_db"], reverse=True)
     return targets
 
 
@@ -333,10 +333,7 @@ def cluster_peak_points(clusters):
     if not clusters:
         return np.empty((0, 2), dtype=np.int32)
     return np.asarray(
-        [
-            (int(cluster['peak_doppler_idx']), int(cluster['peak_range_idx']))
-            for cluster in clusters
-        ],
+        [(int(cluster["peak_doppler_idx"]), int(cluster["peak_range_idx"])) for cluster in clusters],
         dtype=np.int32,
     )
 
@@ -360,10 +357,10 @@ def _build_cluster_summary(points, rd_data, point_strengths_db, cluster_indices)
         centroid_r = float(np.mean(cluster_points[:, 1]))
 
     return {
-        'peak_doppler_idx': int(peak_point[0]),
-        'peak_range_idx': int(peak_point[1]),
-        'peak_strength_db': peak_strength_db,
-        'cluster_size': int(cluster_points.shape[0]),
-        'centroid_doppler_idx': centroid_d,
-        'centroid_range_idx': centroid_r,
+        "peak_doppler_idx": int(peak_point[0]),
+        "peak_range_idx": int(peak_point[1]),
+        "peak_strength_db": peak_strength_db,
+        "cluster_size": int(cluster_points.shape[0]),
+        "centroid_doppler_idx": centroid_d,
+        "centroid_range_idx": centroid_r,
     }

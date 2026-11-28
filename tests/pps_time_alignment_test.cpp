@@ -12,14 +12,15 @@
 static int passed = 0;
 static int failed = 0;
 
-#define CHECK(condition, message) do { \
-    if (!(condition)) { \
-        std::fprintf(stderr, "FAIL: %s\n", message); \
-        ++failed; \
-    } else { \
-        ++passed; \
-    } \
-} while (0)
+#define CHECK(condition, message)                                                                            \
+    do {                                                                                                     \
+        if (!(condition)) {                                                                                  \
+            std::fprintf(stderr, "FAIL: %s\n", message);                                                     \
+            ++failed;                                                                                        \
+        } else {                                                                                             \
+            ++passed;                                                                                        \
+        }                                                                                                    \
+    } while (0)
 
 class FakeDevice final : public radio::IDevice {
 public:
@@ -72,29 +73,15 @@ public:
         return radio::TimeSpec::from_ticks(last_pps_ticks, tick_rate);
     }
 
-    void set_time_next_pps(const radio::TimeSpec&) override {
-        ++set_next_pps_calls;
-    }
+    void set_time_next_pps(const radio::TimeSpec&) override { ++set_next_pps_calls; }
 
     double master_clock_rate() const override { return tick_rate; }
     double get_tx_rate(size_t = 0) const override { return 50.0e6; }
 
-    radio::TuneResult set_tx_freq(
-        const radio::TuneRequest&, size_t = 0) override {
-        return {};
-    }
-    radio::TuneResult set_rx_freq(
-        const radio::TuneRequest&, size_t = 0) override {
-        return {};
-    }
-    radio::ITxStreamPtr get_tx_stream(
-        const radio::StreamArgs&) override {
-        return {};
-    }
-    radio::IRxStreamPtr get_rx_stream(
-        const radio::StreamArgs&) override {
-        return {};
-    }
+    radio::TuneResult set_tx_freq(const radio::TuneRequest&, size_t = 0) override { return {}; }
+    radio::TuneResult set_rx_freq(const radio::TuneRequest&, size_t = 0) override { return {}; }
+    radio::ITxStreamPtr get_tx_stream(const radio::StreamArgs&) override { return {}; }
+    radio::IRxStreamPtr get_rx_stream(const radio::StreamArgs&) override { return {}; }
 };
 
 static radio::PpsTimeAlignmentOptions fast_options() {
@@ -117,17 +104,14 @@ static void test_same_edge_alignment_and_dedup() {
         },
         fast_options());
 
-    CHECK(result.devices.size() == 2,
-          "duplicate device pointers are armed only once");
+    CHECK(result.devices.size() == 2, "duplicate device pointers are armed only once");
     CHECK(first->set_next_pps_calls == 1 && second->set_next_pps_calls == 1,
           "all distinct devices receive one next-PPS command");
     CHECK(first->now_reads_after_arm >= 2 && second->now_reads_after_arm >= 2,
           "alignment is accepted only after the armed PPS edge resets device time");
-    CHECK(result.devices[0].last_pps_ticks == 0 &&
-              result.devices[1].last_pps_ticks == 0,
+    CHECK(result.devices[0].last_pps_ticks == 0 && result.devices[1].last_pps_ticks == 0,
           "all aligned devices verify target PPS at time zero");
-    CHECK(result.devices[0].now_ticks == 25 &&
-              result.devices[0].tick_rate == 200.0e6,
+    CHECK(result.devices[0].now_ticks == 25 && result.devices[0].tick_rate == 200.0e6,
           "post-alignment diagnostics preserve native tick units");
 }
 
@@ -136,8 +120,7 @@ static void test_missing_capability_rejected() {
     device->pps_supported = false;
     bool rejected = false;
     try {
-        radio::align_device_times_to_next_pps(
-            {{"unsupported", device, "internal"}}, fast_options());
+        radio::align_device_times_to_next_pps({{"unsupported", device, "internal"}}, fast_options());
     } catch (const std::runtime_error& e) {
         rejected = std::string(e.what()).find("unsupported") != std::string::npos;
     }
@@ -149,8 +132,7 @@ static void test_missing_edge_rejected() {
     device->advance_edge = false;
     bool rejected = false;
     try {
-        radio::align_device_times_to_next_pps(
-            {{"no PPS", device, "internal"}}, fast_options());
+        radio::align_device_times_to_next_pps({{"no PPS", device, "internal"}}, fast_options());
     } catch (const std::runtime_error& e) {
         rejected = std::string(e.what()).find("timed out") != std::string::npos;
     }
@@ -162,17 +144,14 @@ static void test_failed_zero_verification_rejected() {
     device->apply_alignment = false;
     bool rejected = false;
     try {
-        radio::align_device_times_to_next_pps(
-            {{"missed target", device, "internal"}}, fast_options());
+        radio::align_device_times_to_next_pps({{"missed target", device, "internal"}}, fast_options());
     } catch (const std::runtime_error& e) {
-        rejected = std::string(e.what()).find("timed out verifying") !=
-            std::string::npos;
+        rejected = std::string(e.what()).find("timed out verifying") != std::string::npos;
     }
     CHECK(rejected, "nonzero target PPS timestamp fails verification");
 }
 
-static std::shared_ptr<FakeDevice> scripted_device(
-    double rate, std::vector<FakeDevice::Reading> readings) {
+static std::shared_ptr<FakeDevice> scripted_device(double rate, std::vector<FakeDevice::Reading> readings) {
     auto device = std::make_shared<FakeDevice>();
     device->tick_rate = rate;
     device->after_arm = std::move(readings);
@@ -189,8 +168,8 @@ static void test_pre_load_latches() {
 
     auto x310 = scripted_device(2000, {{50, 0}, {2050, 2000}, {4050, 4000}});
     n210 = scripted_device(1000, {{25, 999}, {1025, 999}, {2025, 1999}});
-    result = radio::align_device_times_to_next_pps(
-        {{"X310", x310, "external"}, {"N210", n210, "external"}}, fast_options());
+    result = radio::align_device_times_to_next_pps({{"X310", x310, "external"}, {"N210", n210, "external"}},
+                                                   fast_options());
     CHECK(result.devices[0].last_pps_ticks == 4000 && result.devices[1].last_pps_ticks == 1999,
           "mixed devices wait through an identical first post-load latch at native clock rates");
 
@@ -217,13 +196,13 @@ static void test_post_load_failures() {
     auto stuck = scripted_device(1000, {{450, 100}, {25, 500}, {1025, 500}});
     ready->now_ticks = 4900;
     stuck->now_ticks = 400;
-    expect_alignment_failure({{"ready", ready, "external"}, {"stale", stuck, "external"}},
-                             "post-load PPS", "one stuck latch prevents mixed-device success");
+    expect_alignment_failure({{"ready", ready, "external"}, {"stale", stuck, "external"}}, "post-load PPS",
+                             "one stuck latch prevents mixed-device success");
 
     auto ahead = scripted_device(1000, {{25, 5000}, {1150, 999}});
     auto behind = scripted_device(1000, {{25, 6000}, {1025, 999}});
-    expect_alignment_failure({{"ahead", ahead, "external"}, {"behind", behind, "external"}},
-                             "post-load PPS", "post-load device skew is rechecked before return");
+    expect_alignment_failure({{"ahead", ahead, "external"}, {"behind", behind, "external"}}, "post-load PPS",
+                             "post-load device skew is rechecked before return");
 
     auto late_pps = scripted_device(1000, {{25, 4000}, {1150, 1140}});
     auto on_time = scripted_device(1000, {{25, 5000}, {1150, 999}});
@@ -247,12 +226,9 @@ static void test_cross_device_epoch_mismatch_rejected() {
     bool rejected = false;
     try {
         radio::align_device_times_to_next_pps(
-            {{"epoch zero", first, "external"},
-             {"epoch one", second, "external"}},
-            fast_options());
+            {{"epoch zero", first, "external"}, {"epoch one", second, "external"}}, fast_options());
     } catch (const std::runtime_error& e) {
-        rejected = std::string(e.what()).find("timed out verifying") !=
-            std::string::npos;
+        rejected = std::string(e.what()).find("timed out verifying") != std::string::npos;
     }
     CHECK(rejected, "devices one second apart fail time_now consistency check");
 }
@@ -263,15 +239,11 @@ static void test_multi_device_internal_time_source_rejected() {
     bool rejected = false;
     try {
         radio::align_device_times_to_next_pps(
-            {{"internal TX", first, "internal"},
-             {"external RX", second, "external"}},
-            fast_options());
+            {{"internal TX", first, "internal"}, {"external RX", second, "external"}}, fast_options());
     } catch (const std::runtime_error& e) {
-        rejected = std::string(e.what()).find("shared time_source") !=
-            std::string::npos;
+        rejected = std::string(e.what()).find("shared time_source") != std::string::npos;
     }
-    CHECK(rejected,
-          "distinct devices reject internal PPS before alignment is armed");
+    CHECK(rejected, "distinct devices reject internal PPS before alignment is armed");
     CHECK(first->set_next_pps_calls == 0 && second->set_next_pps_calls == 0,
           "multi-device time-source validation runs before PPS device I/O");
 }
@@ -281,16 +253,14 @@ static void test_clock_source_alignment_enable() {
           "internal clock enables startup PPS alignment");
     CHECK(radio::clock_source_enables_pps_alignment("external"),
           "external clock enables startup PPS alignment");
-    CHECK(radio::clock_source_enables_pps_alignment("gpsdo"),
-          "gpsdo clock enables startup PPS alignment");
+    CHECK(radio::clock_source_enables_pps_alignment("gpsdo"), "gpsdo clock enables startup PPS alignment");
     CHECK(!radio::clock_source_enables_pps_alignment(""),
           "empty clock source does not enable startup PPS alignment");
     bool rejected = false;
     try {
         (void)radio::clock_source_enables_pps_alignment("externl");
     } catch (const std::runtime_error& e) {
-        rejected = std::string(e.what()).find("Invalid clock_source") !=
-            std::string::npos;
+        rejected = std::string(e.what()).find("Invalid clock_source") != std::string::npos;
     }
     CHECK(rejected, "misspelled clock source is rejected with a clear error");
 }

@@ -2,10 +2,10 @@
 % Calculates pilot positions based on FFT size and desired number of pilots.
 % Output is formatted for C++ vector initialization.
 
-N_pilot=16; % Number of pilots
-i=1:N_pilot;
+N_pilot = 16; % Number of pilots
+i = 1:N_pilot;
 % Calculate pilot positions before IFFT shift (uniform spacing)
-pilots_before_ifftshift = 1024/(N_pilot+1)*i-1;
+pilots_before_ifftshift = 1024 / (N_pilot + 1) * i - 1;
 pilots_before_ifftshift = round(pilots_before_ifftshift);
 
 % Apply IFFT shift to get actual subcarrier indices

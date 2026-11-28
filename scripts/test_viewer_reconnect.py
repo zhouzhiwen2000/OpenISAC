@@ -1,4 +1,5 @@
 """Exercise the fast viewer's actual control loop across a ZeroMQ server restart."""
+
 import ast
 import logging
 from pathlib import Path
@@ -12,9 +13,15 @@ import zmq
 from zmq.utils.monitor import recv_monitor_message
 
 from sensing_runtime_protocol import (
-    CTRL_HEADER, PARAMS_COMMAND, READY_COMMAND, PARAMS_PACKET_STRUCT,
-    ViewerRuntimeParams, build_control_command, build_params_request,
-    make_control_dealer, parse_params_packet,
+    CTRL_HEADER,
+    PARAMS_COMMAND,
+    READY_COMMAND,
+    PARAMS_PACKET_STRUCT,
+    ViewerRuntimeParams,
+    build_control_command,
+    build_params_request,
+    make_control_dealer,
+    parse_params_packet,
 )
 
 
@@ -22,11 +29,21 @@ def load_control_functions(namespace):
     # Importing fast_viewer creates the Qt application. Execute its unchanged
     # control functions so this transport regression can run without a display.
     path = Path(__file__).parent / "sensing_viewer/fast_viewer.py"
-    names = {"_clear_queue", "_clear_control_tx_queue", "queue_startup_backend_sync",
-             "_reset_backend_viewer_state", "_invalidate_backend_session",
-             "_flush_control_tx_queue", "control_receiver", "send_startup_backend_sync"}
-    functions = [node for node in ast.parse(path.read_text()).body
-                 if isinstance(node, ast.FunctionDef) and node.name in names]
+    names = {
+        "_clear_queue",
+        "_clear_control_tx_queue",
+        "queue_startup_backend_sync",
+        "_reset_backend_viewer_state",
+        "_invalidate_backend_session",
+        "_flush_control_tx_queue",
+        "control_receiver",
+        "send_startup_backend_sync",
+    }
+    functions = [
+        node
+        for node in ast.parse(path.read_text()).body
+        if isinstance(node, ast.FunctionDef) and node.name in names
+    ]
     assert len(functions) == len(names)
     exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"), namespace)
 
@@ -37,32 +54,59 @@ class ViewerReconnectTest(unittest.TestCase):
         port = self.router.bind_to_random_port("tcp://127.0.0.1")
         self.endpoint = f"tcp://127.0.0.1:{port}"
         self.channel = SimpleNamespace(
-            viewer_params=ViewerRuntimeParams(version=0), last_frame_id=123,
-            current_display_data={"old": 1}, last_param_error=None,
-            display_queue=Queue(), range_time_lock=threading.Lock(), range_time_data=1,
-            micro_lock=threading.Lock(), micro_doppler_buffer=[1])
-        self.ns = dict(zmq=zmq, recv_monitor_message=recv_monitor_message,
-                       threading=threading, time=time, Full=Full, Empty=Empty,
-                       LOGGER=logging.getLogger(__name__), CHANNELS=[self.channel],
-                       CONTROL_ENDPOINT=self.endpoint,
-                       control_socket=make_control_dealer(self.endpoint),
-                       control_socket_lock=threading.Lock(), running=True,
-                       connection_generation=0, backend_session_generation=0,
-                       startup_sync_queued_generation=None, startup_sync_lock=threading.Lock(),
-                       startup_sync_queue=Queue(8), control_tx_queue=Queue(256),
-                       aggregate_frame_queue=Queue(), radio_params_queue=Queue(),
-                       PENDING_VIEWER_PARAMS=ViewerRuntimeParams(version=0),
-                       CTRL_HEADER=CTRL_HEADER, PARAMS_COMMAND=PARAMS_COMMAND,
-                       READY_COMMAND=READY_COMMAND, parse_params_packet=parse_params_packet,
-                       IS_BI_MODE=True, _warn_drop=lambda *args: None)
+            viewer_params=ViewerRuntimeParams(version=0),
+            last_frame_id=123,
+            current_display_data={"old": 1},
+            last_param_error=None,
+            display_queue=Queue(),
+            range_time_lock=threading.Lock(),
+            range_time_data=1,
+            micro_lock=threading.Lock(),
+            micro_doppler_buffer=[1],
+        )
+        self.ns = dict(
+            zmq=zmq,
+            recv_monitor_message=recv_monitor_message,
+            threading=threading,
+            time=time,
+            Full=Full,
+            Empty=Empty,
+            LOGGER=logging.getLogger(__name__),
+            CHANNELS=[self.channel],
+            CONTROL_ENDPOINT=self.endpoint,
+            control_socket=make_control_dealer(self.endpoint),
+            control_socket_lock=threading.Lock(),
+            running=True,
+            connection_generation=0,
+            backend_session_generation=0,
+            startup_sync_queued_generation=None,
+            startup_sync_lock=threading.Lock(),
+            startup_sync_queue=Queue(8),
+            control_tx_queue=Queue(256),
+            aggregate_frame_queue=Queue(),
+            radio_params_queue=Queue(),
+            PENDING_VIEWER_PARAMS=ViewerRuntimeParams(version=0),
+            CTRL_HEADER=CTRL_HEADER,
+            PARAMS_COMMAND=PARAMS_COMMAND,
+            READY_COMMAND=READY_COMMAND,
+            parse_params_packet=parse_params_packet,
+            IS_BI_MODE=True,
+            _warn_drop=lambda *args: None,
+        )
         self.ns["get_viewer_params"] = lambda ch: ch.viewer_params
         self.ns["set_viewer_params"] = lambda ch, params: setattr(ch, "viewer_params", params)
         self.ns["_handle_viewer_params"] = lambda channels, params, prefix: [
-            setattr(ch, "viewer_params", params) for ch in channels]
+            setattr(ch, "viewer_params", params) for ch in channels
+        ]
         self.ns["request_viewer_params"] = lambda value=0: self.enqueue(build_params_request(value or 0))
-        for name, command in [("send_skip_command", b"SKIP"), ("send_mti_command", b"MTI "),
-                              ("send_strd_command", b"STRD")]:
-            self.ns[name] = lambda value=1, command=command: self.enqueue(build_control_command(command, int(value)))
+        for name, command in [
+            ("send_skip_command", b"SKIP"),
+            ("send_mti_command", b"MTI "),
+            ("send_strd_command", b"STRD"),
+        ]:
+            self.ns[name] = lambda value=1, command=command: self.enqueue(
+                build_control_command(command, int(value))
+            )
         load_control_functions(self.ns)
         self.controls = []
         self.last_peer = None
@@ -84,14 +128,39 @@ class ViewerReconnectTest(unittest.TestCase):
                 self.last_peer, payload = parts[0], parts[-1]
                 if payload[:4] == b"REQ ":
                     packet = PARAMS_PACKET_STRUCT.pack(
-                        b"CTRL", b"PARM", 10, 16, 0, 100, 1024, 100, 1024,
-                        100, 1024, 100, 0, 0, 1, 1, 7500, 2, 2,
-                        31000000, 1000000, 0, 1024, 128, 100, 1, 1)
+                        b"CTRL",
+                        b"PARM",
+                        10,
+                        16,
+                        0,
+                        100,
+                        1024,
+                        100,
+                        1024,
+                        100,
+                        1024,
+                        100,
+                        0,
+                        0,
+                        1,
+                        1,
+                        7500,
+                        2,
+                        2,
+                        31000000,
+                        1000000,
+                        0,
+                        1024,
+                        128,
+                        100,
+                        1,
+                        1,
+                    )
                     self.router.send_multipart([self.last_peer, packet])
                 elif payload[:4] == b"CMD ":
                     self.controls.append((payload[4:8], int.from_bytes(payload[8:12], "big", signed=True)))
             else:
-                time.sleep(.005)
+                time.sleep(0.005)
             if predicate():
                 return
         self.fail("control loop did not reach expected state")
@@ -124,7 +193,7 @@ class ViewerReconnectTest(unittest.TestCase):
         self.assertEqual(self.controls, [(b"SKIP", 1), (b"MTI ", 0), (b"STRD", 100)])
         for _ in range(5):
             self.router.send_multipart([self.last_peer, b"CTRL" + READY_COMMAND])
-            time.sleep(.025)
+            time.sleep(0.025)
         self.assertTrue(self.ns["startup_sync_queue"].empty())
 
     def test_full_startup_queue_can_retry_and_disconnect_drops_old_controls(self):

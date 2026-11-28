@@ -31,8 +31,7 @@ using sample_t = std::complex<float>;
 // "sc16" CPU format.  Keeping this distinct from sample_t prevents an FC32
 // buffer from being submitted to a streamer whose converter expects SC16.
 using sc16_t = std::complex<int16_t>;
-static_assert(sizeof(sc16_t) == 2 * sizeof(int16_t),
-              "sc16_t must be an interleaved I/Q pair");
+static_assert(sizeof(sc16_t) == 2 * sizeof(int16_t), "sc16_t must be an interleaved I/Q pair");
 
 // ---------------------------------------------------------------------------
 // TimeSpec — sample-precise time, mirroring uhd::time_spec_t semantics.
@@ -52,8 +51,7 @@ public:
 
     // Construct from explicit full + fractional seconds (used by the UHD backend
     // translation, which preserves UHD's internal representation exactly).
-    TimeSpec(int64_t full_secs, double frac_secs)
-        : _full_secs(full_secs), _frac_secs(frac_secs) {
+    TimeSpec(int64_t full_secs, double frac_secs) : _full_secs(full_secs), _frac_secs(frac_secs) {
         _normalize();
     }
 
@@ -66,8 +64,7 @@ public:
         }
         const long long secs_full = ticks / rate_i;
         const long long ticks_error = ticks - (secs_full * rate_i);
-        const double ticks_frac = static_cast<double>(ticks_error) -
-                                  static_cast<double>(secs_full) * rate_f;
+        const double ticks_frac = static_cast<double>(ticks_error) - static_cast<double>(secs_full) * rate_f;
         return TimeSpec(static_cast<int64_t>(secs_full), ticks_frac / tick_rate);
     }
 
@@ -102,21 +99,33 @@ private:
     void _normalize() {
         const double frac_int = std::floor(_frac_secs);
         _full_secs += static_cast<int64_t>(frac_int);
-        _frac_secs -= frac_int;  // now in [0, 1)
+        _frac_secs -= frac_int; // now in [0, 1)
     }
 
     int64_t _full_secs = 0;
     double _frac_secs = 0.0;
 };
 
-inline TimeSpec operator+(TimeSpec lhs, const TimeSpec& rhs) { lhs += rhs; return lhs; }
-inline TimeSpec operator-(TimeSpec lhs, const TimeSpec& rhs) { lhs -= rhs; return lhs; }
+inline TimeSpec operator+(TimeSpec lhs, const TimeSpec& rhs) {
+    lhs += rhs;
+    return lhs;
+}
+inline TimeSpec operator-(TimeSpec lhs, const TimeSpec& rhs) {
+    lhs -= rhs;
+    return lhs;
+}
 inline bool operator<(const TimeSpec& a, const TimeSpec& b) {
     return a.get_real_secs() < b.get_real_secs();
 }
-inline bool operator>(const TimeSpec& a, const TimeSpec& b) { return b < a; }
-inline bool operator<=(const TimeSpec& a, const TimeSpec& b) { return !(b < a); }
-inline bool operator>=(const TimeSpec& a, const TimeSpec& b) { return !(a < b); }
+inline bool operator>(const TimeSpec& a, const TimeSpec& b) {
+    return b < a;
+}
+inline bool operator<=(const TimeSpec& a, const TimeSpec& b) {
+    return !(b < a);
+}
+inline bool operator>=(const TimeSpec& a, const TimeSpec& b) {
+    return !(a < b);
+}
 
 // ---------------------------------------------------------------------------
 // Stream metadata
@@ -153,13 +162,20 @@ struct RxMetadata {
 
     const char* strerror() const {
         switch (error_code) {
-            case RxError::None: return "no error";
-            case RxError::Timeout: return "timeout";
-            case RxError::LateCommand: return "late command";
-            case RxError::BrokenChain: return "broken chain";
-            case RxError::Overflow: return "overflow";
-            case RxError::Alignment: return "alignment";
-            case RxError::BadPacket: return "bad packet";
+        case RxError::None:
+            return "no error";
+        case RxError::Timeout:
+            return "timeout";
+        case RxError::LateCommand:
+            return "late command";
+        case RxError::BrokenChain:
+            return "broken chain";
+        case RxError::Overflow:
+            return "overflow";
+        case RxError::Alignment:
+            return "alignment";
+        case RxError::BadPacket:
+            return "bad packet";
         }
         return "unknown";
     }
@@ -253,6 +269,6 @@ struct StreamArgs {
         : cpu_format(std::move(cpu)), wire_format(std::move(wire)) {}
 };
 
-}  // namespace radio
+} // namespace radio
 
-#endif  // RADIO_TYPES_HPP
+#endif // RADIO_TYPES_HPP

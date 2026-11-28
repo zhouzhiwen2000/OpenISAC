@@ -1,4 +1,5 @@
 """Physical coordinates for uniformly sampled OFDM sensing spectra."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -37,19 +38,32 @@ def physical_axes(params: ViewerRuntimeParams, range_fft_size: int, doppler_fft_
     """
     if params.version != PARAMS_VERSION:
         raise ValueError(f"Physical axes require sensing PARM V{PARAMS_VERSION}")
-    if (not math.isfinite(params.sample_rate_hz) or params.sample_rate_hz <= 0
-            or params.ofdm_fft_size <= 0 or params.cp_length < 0
-            or params.sensing_symbol_stride <= 0 or range_fft_size <= 0 or doppler_fft_size <= 0):
+    if (
+        not math.isfinite(params.sample_rate_hz)
+        or params.sample_rate_hz <= 0
+        or params.ofdm_fft_size <= 0
+        or params.cp_length < 0
+        or params.sensing_symbol_stride <= 0
+        or range_fft_size <= 0
+        or doppler_fft_size <= 0
+    ):
         raise ValueError("Invalid sensing sampling geometry")
-    slow_rate = params.sample_rate_hz / ((params.ofdm_fft_size + params.cp_length) * params.sensing_symbol_stride)
-    delay_ns = (1e9 * params.ofdm_fft_size
-                / (params.sample_rate_hz * params.sensing_subcarrier_stride * range_fft_size)
-                if params.sensing_subcarrier_stride > 0 else math.nan)
+    slow_rate = params.sample_rate_hz / (
+        (params.ofdm_fft_size + params.cp_length) * params.sensing_symbol_stride
+    )
+    delay_ns = (
+        1e9
+        * params.ofdm_fft_size
+        / (params.sample_rate_hz * params.sensing_subcarrier_stride * range_fft_size)
+        if params.sensing_subcarrier_stride > 0
+        else math.nan
+    )
     return PhysicalAxes(slow_rate, slow_rate / doppler_fft_size, delay_ns, bool(params.flags & FLAG_BISTATIC))
 
 
-def display_doppler_mapping(source_rows: int, display_bins: int, displayed_rows: int,
-                            downsample: int, bin_hz: float) -> tuple[float, float]:
+def display_doppler_mapping(
+    source_rows: int, display_bins: int, displayed_rows: int, downsample: int, bin_hz: float
+) -> tuple[float, float]:
     """Map the viewer's centered image coordinates to Hz after crop/decimation."""
     step = max(1, int(downsample))
     start = max(0, source_rows // 2 - max(1, display_bins) // 2)

@@ -5,9 +5,7 @@ include(CTest)
 
 if(BUILD_TESTING)
     add_executable(TxBurstRecoveryTest tests/tx_burst_recovery_test.cpp)
-    target_include_directories(TxBurstRecoveryTest PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
+    target_include_directories(TxBurstRecoveryTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     add_test(NAME TxBurstRecovery COMMAND TxBurstRecoveryTest)
     set_tests_properties(TxBurstRecovery PROPERTIES LABELS "cpu;recovery")
 endif()
@@ -18,12 +16,7 @@ endif()
 
 if(APPLE)
     # Help CMake discover common Homebrew/MacPorts prefixes on macOS.
-    list(PREPEND CMAKE_PREFIX_PATH
-        /opt/homebrew
-        /opt/homebrew/opt/libomp
-        /opt/local
-        /usr/local
-    )
+    list(PREPEND CMAKE_PREFIX_PATH /opt/homebrew /opt/homebrew/opt/libomp /opt/local /usr/local)
 endif()
 
 # Set C++ standard
@@ -40,9 +33,7 @@ if(Boost_FOUND AND Boost_VERSION VERSION_GREATER_EQUAL 1.89.0)
         # component, but UHD 4.10 and older package configs still request it.
         set(OPENISAC_BOOST_VERSION "${Boost_VERSION}")
         set(boost_system_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake/boost_system")
-        message(STATUS
-            "Using header-only Boost.System compatibility target for Boost ${Boost_VERSION}"
-        )
+        message(STATUS "Using header-only Boost.System compatibility target for Boost ${Boost_VERSION}")
     endif()
 endif()
 find_package(UHD REQUIRED)
@@ -52,29 +43,25 @@ find_package(Boost 1.66 REQUIRED)
 
 find_package(Threads REQUIRED)
 find_package(OpenMP QUIET)
-if(NOT OpenMP_CXX_FOUND AND APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    find_path(OPENMP_INCLUDE_DIR
+if(NOT OpenMP_CXX_FOUND
+   AND APPLE
+   AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    find_path(
+        OPENMP_INCLUDE_DIR
         NAMES omp.h
-        HINTS
-            /opt/homebrew/opt/libomp/include
-            /opt/local/include
-            /opt/local/include/libomp
-            /usr/local/include
-    )
-    find_library(OPENMP_LIBRARY
+        HINTS /opt/homebrew/opt/libomp/include /opt/local/include /opt/local/include/libomp
+              /usr/local/include)
+    find_library(
+        OPENMP_LIBRARY
         NAMES omp libomp
-        HINTS
-            /opt/homebrew/opt/libomp/lib
-            /opt/local/lib
-            /usr/local/lib
-    )
+        HINTS /opt/homebrew/opt/libomp/lib /opt/local/lib /usr/local/lib)
     if(OPENMP_INCLUDE_DIR AND OPENMP_LIBRARY)
         add_library(OpenMP::OpenMP_CXX INTERFACE IMPORTED)
-        set_target_properties(OpenMP::OpenMP_CXX PROPERTIES
-            INTERFACE_COMPILE_OPTIONS "-Xpreprocessor;-fopenmp"
-            INTERFACE_INCLUDE_DIRECTORIES "${OPENMP_INCLUDE_DIR}"
-            INTERFACE_LINK_LIBRARIES "${OPENMP_LIBRARY}"
-        )
+        set_target_properties(
+            OpenMP::OpenMP_CXX
+            PROPERTIES INTERFACE_COMPILE_OPTIONS "-Xpreprocessor;-fopenmp"
+                       INTERFACE_INCLUDE_DIRECTORIES "${OPENMP_INCLUDE_DIR}"
+                       INTERFACE_LINK_LIBRARIES "${OPENMP_LIBRARY}")
         set(OpenMP_CXX_FOUND TRUE)
     endif()
 endif()
@@ -84,23 +71,20 @@ endif()
 
 find_package(PkgConfig QUIET)
 
-set(AFF3CT_SEARCH_ROOTS
-    ${AFF3CT_ROOT}
-    $ENV{AFF3CT_ROOT}
-    $ENV{AFF3CT_DIR}
-    /opt/homebrew
-    /opt/local
-    /usr/local
-)
-find_package(AFF3CT CONFIG 3.0.2 QUIET
-    PATHS ${AFF3CT_SEARCH_ROOTS}
-    PATH_SUFFIXES lib/cmake/AFF3CT share/cmake/AFF3CT
-)
+set(AFF3CT_SEARCH_ROOTS ${AFF3CT_ROOT} $ENV{AFF3CT_ROOT} $ENV{AFF3CT_DIR} /opt/homebrew /opt/local /usr/local)
+find_package(
+    AFF3CT
+    CONFIG
+    3.0.2
+    QUIET
+    PATHS
+    ${AFF3CT_SEARCH_ROOTS}
+    PATH_SUFFIXES
+    lib/cmake/AFF3CT
+    share/cmake/AFF3CT)
 if(NOT AFF3CT_FOUND)
-    message(FATAL_ERROR
-        "AFF3CT >= 3.0.2 not found. Install it and re-run CMake with "
-        "-DAFF3CT_ROOT=<install-prefix> or -DAFF3CT_DIR=<cmake-config-dir>."
-    )
+    message(FATAL_ERROR "AFF3CT >= 3.0.2 not found. Install it and re-run CMake with "
+                        "-DAFF3CT_ROOT=<install-prefix> or -DAFF3CT_DIR=<cmake-config-dir>.")
 endif()
 # Get original header file paths
 get_target_property(AFF3CT_INCLUDES aff3ct::aff3ct-shared-lib INTERFACE_INCLUDE_DIRECTORIES)
@@ -114,9 +98,7 @@ foreach(INCLUDE_PATH IN LISTS AFF3CT_INCLUDES)
 endforeach()
 
 # Reset header file paths
-set_target_properties(aff3ct::aff3ct-shared-lib PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${AFF3CT_INCLUDES}"
-)
+set_target_properties(aff3ct::aff3ct-shared-lib PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${AFF3CT_INCLUDES}")
 
 # Find third-party libraries
 set(OPENISAC_DPDK_TARGET "")
@@ -133,32 +115,32 @@ if(NOT FFTW3f_FOUND AND PKG_CONFIG_FOUND)
     pkg_check_modules(FFTW3f QUIET fftw3f)
 endif()
 if(FFTW3f_FOUND)
-    find_library(FFTW3f_LIBRARY
+    find_library(
+        FFTW3f_LIBRARY
         NAMES fftw3f
-        HINTS ${FFTW3f_LIBRARY_DIRS} /opt/homebrew/lib /opt/local/lib /usr/local/lib
-    )
+        HINTS ${FFTW3f_LIBRARY_DIRS} /opt/homebrew/lib /opt/local/lib /usr/local/lib)
     if(FFTW3f_LIBRARY)
         set(FFTW3f_LIBRARIES "${FFTW3f_LIBRARY}")
     endif()
 endif()
 if(NOT FFTW3f_FOUND)
-    find_path(FFTW3f_INCLUDE_DIRS
+    find_path(
+        FFTW3f_INCLUDE_DIRS
         NAMES fftw3.h
-        HINTS /opt/homebrew/include /opt/local/include /usr/local/include
-    )
-    find_library(FFTW3f_LIBRARY
+        HINTS /opt/homebrew/include /opt/local/include /usr/local/include)
+    find_library(
+        FFTW3f_LIBRARY
         NAMES fftw3f
-        HINTS /opt/homebrew/lib /opt/local/lib /usr/local/lib
-    )
+        HINTS /opt/homebrew/lib /opt/local/lib /usr/local/lib)
     if(FFTW3f_INCLUDE_DIRS AND FFTW3f_LIBRARY)
         set(FFTW3f_LIBRARIES "${FFTW3f_LIBRARY}")
         set(FFTW3f_FOUND TRUE)
     endif()
 endif()
-find_library(FFTW3f_THREADS_LIBRARY
+find_library(
+    FFTW3f_THREADS_LIBRARY
     NAMES fftw3f_threads
-    HINTS /opt/homebrew/lib /opt/local/lib /usr/local/lib
-)
+    HINTS /opt/homebrew/lib /opt/local/lib /usr/local/lib)
 if(NOT FFTW3f_FOUND OR NOT FFTW3f_THREADS_LIBRARY)
     message(FATAL_ERROR "FFTW3f and fftw3f_threads are required.")
 endif()
@@ -178,22 +160,15 @@ if(NOT yaml-cpp_FOUND AND PKG_CONFIG_FOUND)
     pkg_check_modules(YAMLCPP QUIET yaml-cpp)
 endif()
 if(NOT yaml-cpp_FOUND AND NOT YAMLCPP_FOUND)
-    find_path(YAMLCPP_INCLUDE_DIRS
+    find_path(
+        YAMLCPP_INCLUDE_DIRS
         NAMES yaml-cpp/yaml.h
-        HINTS
-            /opt/homebrew/include
-            /opt/local/include
-            /usr/local/include
-            /opt/homebrew/Cellar/yaml-cpp/0.8.0/include
-    )
-    find_library(YAMLCPP_LIBRARY
+        HINTS /opt/homebrew/include /opt/local/include /usr/local/include
+              /opt/homebrew/Cellar/yaml-cpp/0.8.0/include)
+    find_library(
+        YAMLCPP_LIBRARY
         NAMES yaml-cpp
-        HINTS
-            /opt/homebrew/lib
-            /opt/local/lib
-            /usr/local/lib
-            /opt/homebrew/Cellar/yaml-cpp/0.8.0/lib
-    )
+        HINTS /opt/homebrew/lib /opt/local/lib /usr/local/lib /opt/homebrew/Cellar/yaml-cpp/0.8.0/lib)
     if(YAMLCPP_INCLUDE_DIRS AND YAMLCPP_LIBRARY)
         set(YAMLCPP_LIBRARIES "${YAMLCPP_LIBRARY}")
         set(YAMLCPP_FOUND TRUE)
@@ -215,14 +190,14 @@ else()
         pkg_check_modules(ZMQ QUIET libzmq)
     endif()
     if(NOT ZMQ_FOUND)
-        find_path(ZMQ_INCLUDE_DIRS
+        find_path(
+            ZMQ_INCLUDE_DIRS
             NAMES zmq.hpp zmq.h
-            HINTS /usr/include /usr/local/include /opt/homebrew/include /opt/local/include
-        )
-        find_library(ZMQ_LIBRARY
+            HINTS /usr/include /usr/local/include /opt/homebrew/include /opt/local/include)
+        find_library(
+            ZMQ_LIBRARY
             NAMES zmq
-            HINTS /usr/lib /usr/local/lib /opt/homebrew/lib /opt/local/lib
-        )
+            HINTS /usr/lib /usr/local/lib /opt/homebrew/lib /opt/local/lib)
         if(ZMQ_INCLUDE_DIRS AND ZMQ_LIBRARY)
             set(ZMQ_LIBRARIES "${ZMQ_LIBRARY}")
             set(ZMQ_FOUND TRUE)
@@ -236,8 +211,9 @@ else()
 endif()
 # Check SIMD instruction set support (common optimization)
 include(CheckCXXCompilerFlag)
-set(OPENISAC_CPU_ARCH "native" CACHE STRING
-    "CPU instruction set passed to -march; empty uses the compiler baseline")
+set(OPENISAC_CPU_ARCH
+    "native"
+    CACHE STRING "CPU instruction set passed to -march; empty uses the compiler baseline")
 if(OPENISAC_CPU_ARCH AND NOT OPENISAC_CPU_ARCH STREQUAL "native")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-march=${OPENISAC_CPU_ARCH}>")
     message(STATUS "OpenISAC CPU architecture: ${OPENISAC_CPU_ARCH}")
@@ -274,14 +250,9 @@ elseif(OPENISAC_CPU_ARCH AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|Intel")
 endif()
 
 # Common compile options
-set(COMMON_COMPILE_OPTIONS
-    -O3
-    -Wall
-    -Wextra
-    -Wpedantic
-    -funroll-loops          # Loop unrolling helps vectorization
-    -ftree-vectorize        # Enable auto-vectorization
-   #-fopt-info-vec-optimized # Report successful vectorizations (optional)
+set(COMMON_COMPILE_OPTIONS -O3 -Wall -Wextra -Wpedantic -funroll-loops # Loop unrolling helps vectorization
+                           -ftree-vectorize # Enable auto-vectorization
+    #-fopt-info-vec-optimized # Report successful vectorizations (optional)
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -293,13 +264,14 @@ set(OPENISAC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 # This I/O boundary validates finite configuration values. Preserve those checks
 # even in UE targets that enable fast-math for their DSP implementation.
-set_source_files_properties(${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp
-    PROPERTIES COMPILE_OPTIONS "-fno-fast-math")
+set_source_files_properties(${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp PROPERTIES COMPILE_OPTIONS
+                                                                              "-fno-fast-math")
 
 #===========================================================
 # BS Executable
 #===========================================================
-add_executable(BS
+add_executable(
+    BS
     ${OPENISAC_SRC_DIR}/BS.cpp
     ${OPENISAC_SRC_DIR}/SensingChannel.cpp
     ${OPENISAC_SRC_DIR}/UhdBackend.cpp
@@ -307,41 +279,39 @@ add_executable(BS
     ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp
     ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
     ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-    ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
-)
+    ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
 
-target_include_directories(BS PRIVATE
-    ${UHD_INCLUDE_DIRS}
-    ${FFTW3f_INCLUDE_DIRS}
-    ${YAMLCPP_INCLUDE_DIRS}
-    ${OPENISAC_ZMQ_INCLUDE_DIRS}
-    ${OPENISAC_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${Boost_INCLUDE_DIRS}
-)
+target_include_directories(
+    BS
+    PRIVATE ${UHD_INCLUDE_DIRS}
+            ${FFTW3f_INCLUDE_DIRS}
+            ${YAMLCPP_INCLUDE_DIRS}
+            ${OPENISAC_ZMQ_INCLUDE_DIRS}
+            ${OPENISAC_INCLUDE_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${Boost_INCLUDE_DIRS})
 
-target_link_libraries(BS PRIVATE
-    ${UHD_LIBRARIES}
-    Threads::Threads
-    OpenMP::OpenMP_CXX
-    ${OPENISAC_DPDK_TARGET}
-    ${FFTW3f_LIBRARIES}
-    ${FFTW3f_THREADS_LIBRARY}
-    aff3ct::aff3ct-shared-lib
-    ${OPENISAC_YAMLCPP_TARGET}
-    ${YAMLCPP_LIBRARIES}
-    ${OPENISAC_ZMQ_LINK}
-    rt
-)
+target_link_libraries(
+    BS
+    PRIVATE ${UHD_LIBRARIES}
+            Threads::Threads
+            OpenMP::OpenMP_CXX
+            ${OPENISAC_DPDK_TARGET}
+            ${FFTW3f_LIBRARIES}
+            ${FFTW3f_THREADS_LIBRARY}
+            aff3ct::aff3ct-shared-lib
+            ${OPENISAC_YAMLCPP_TARGET}
+            ${YAMLCPP_LIBRARIES}
+            ${OPENISAC_ZMQ_LINK}
+            rt)
 
-target_compile_options(BS PRIVATE
-    ${COMMON_COMPILE_OPTIONS}
-)
+target_compile_options(BS PRIVATE ${COMMON_COMPILE_OPTIONS})
 
 #===========================================================
 # UE Executable
 #===========================================================
-add_executable(UE
+add_executable(
+    UE
     ${OPENISAC_SRC_DIR}/UE.cpp
     ${OPENISAC_SRC_DIR}/SensingChannel.cpp
     ${OPENISAC_SRC_DIR}/UhdBackend.cpp
@@ -349,67 +319,56 @@ add_executable(UE
     ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp
     ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
     ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-    ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
-)
+    ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
 
-target_include_directories(UE PRIVATE
-    ${UHD_INCLUDE_DIRS}
-    ${Boost_INCLUDE_DIRS}
-    ${FFTW3f_INCLUDE_DIRS}
-    ${YAMLCPP_INCLUDE_DIRS}
-    ${OPENISAC_ZMQ_INCLUDE_DIRS}
-    ${OPENISAC_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
+target_include_directories(
+    UE
+    PRIVATE ${UHD_INCLUDE_DIRS}
+            ${Boost_INCLUDE_DIRS}
+            ${FFTW3f_INCLUDE_DIRS}
+            ${YAMLCPP_INCLUDE_DIRS}
+            ${OPENISAC_ZMQ_INCLUDE_DIRS}
+            ${OPENISAC_INCLUDE_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(UE PRIVATE
-    ${UHD_LIBRARIES}
-    ${FFTW3f_LIBRARIES}
-    ${FFTW3f_THREADS_LIBRARY}
-    Threads::Threads
-    OpenMP::OpenMP_CXX
-    aff3ct::aff3ct-shared-lib
-    ${OPENISAC_YAMLCPP_TARGET}
-    ${YAMLCPP_LIBRARIES}
-    ${OPENISAC_ZMQ_LINK}
-    rt
-)
+target_link_libraries(
+    UE
+    PRIVATE ${UHD_LIBRARIES}
+            ${FFTW3f_LIBRARIES}
+            ${FFTW3f_THREADS_LIBRARY}
+            Threads::Threads
+            OpenMP::OpenMP_CXX
+            aff3ct::aff3ct-shared-lib
+            ${OPENISAC_YAMLCPP_TARGET}
+            ${YAMLCPP_LIBRARIES}
+            ${OPENISAC_ZMQ_LINK}
+            rt)
 
-target_compile_options(UE PRIVATE
-    ${COMMON_COMPILE_OPTIONS}
-    -ffast-math  # UE specific optimization
+target_compile_options(UE PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math # UE specific optimization
 )
 
 #===========================================================
 # ChannelSimulator Executable (run the system without USRP)
 #===========================================================
-add_executable(ChannelSimulator
-    ${OPENISAC_SRC_DIR}/ChannelSimulator.cpp
-    ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
-)
+add_executable(ChannelSimulator ${OPENISAC_SRC_DIR}/ChannelSimulator.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
 
-target_include_directories(ChannelSimulator PRIVATE
-    ${UHD_INCLUDE_DIRS}
-    ${YAMLCPP_INCLUDE_DIRS}
-    ${OPENISAC_ZMQ_INCLUDE_DIRS}
-    ${OPENISAC_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${Boost_INCLUDE_DIRS}
-)
+target_include_directories(
+    ChannelSimulator PRIVATE ${UHD_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                             ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS})
 
-target_link_libraries(ChannelSimulator PRIVATE
-    ${UHD_LIBRARIES}
-    Threads::Threads
-    OpenMP::OpenMP_CXX
-    ${OPENISAC_YAMLCPP_TARGET}
-    ${YAMLCPP_LIBRARIES}
-    ${OPENISAC_ZMQ_LINK}
-    rt
-)
+target_link_libraries(
+    ChannelSimulator
+    PRIVATE ${UHD_LIBRARIES}
+            Threads::Threads
+            OpenMP::OpenMP_CXX
+            ${OPENISAC_YAMLCPP_TARGET}
+            ${YAMLCPP_LIBRARIES}
+            ${OPENISAC_ZMQ_LINK}
+            rt)
 
-target_compile_options(ChannelSimulator PRIVATE
-    ${COMMON_COMPILE_OPTIONS}
-    -ffast-math  # Enable SIMD vectorization of complex<float> arithmetic
+target_compile_options(
+    ChannelSimulator PRIVATE ${COMMON_COMPILE_OPTIONS}
+                             -ffast-math # Enable SIMD vectorization of complex<float> arithmetic
 )
 
 #===========================================================
@@ -417,8 +376,8 @@ target_compile_options(ChannelSimulator PRIVATE
 #===========================================================
 add_executable(UdpLinkTest tools/udp_link_test.cpp)
 target_include_directories(UdpLinkTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${OPENISAC_ZMQ_INCLUDE_DIRS})
-target_link_libraries(UdpLinkTest PRIVATE Threads::Threads ${OPENISAC_ZMQ_LINK}
-    ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES})
+target_link_libraries(UdpLinkTest PRIVATE Threads::Threads ${OPENISAC_ZMQ_LINK} ${OPENISAC_YAMLCPP_TARGET}
+                                          ${YAMLCPP_LIBRARIES})
 target_compile_options(UdpLinkTest PRIVATE ${COMMON_COMPILE_OPTIONS})
 if(BUILD_TESTING)
     add_executable(UdpLinkProtocolTest tests/udp_link_test_test.cpp)
@@ -432,14 +391,8 @@ endif()
 # Standalone CPU LDPC fixed-point precision benchmark (no CUDA)
 #===========================================================
 add_executable(LDPCFixedBench tools/ldpc_fixed_bench.cpp)
-target_include_directories(LDPCFixedBench PRIVATE
-    ${OPENISAC_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-target_link_libraries(LDPCFixedBench PRIVATE
-    Threads::Threads
-    aff3ct::aff3ct-shared-lib
-)
+target_include_directories(LDPCFixedBench PRIVATE ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(LDPCFixedBench PRIVATE Threads::Threads aff3ct::aff3ct-shared-lib)
 target_compile_options(LDPCFixedBench PRIVATE ${COMMON_COMPILE_OPTIONS})
 message(STATUS "CPU target: LDPCFixedBench")
 
@@ -467,28 +420,43 @@ if(BUILD_TESTING)
     add_test(NAME Xr1710gBackend COMMAND Xr1710gBackendTest)
     set_tests_properties(Xr1710gBackend PROPERTIES LABELS "cpu;radio;xr1710g" TIMEOUT 15)
 
-    add_executable(Xr1710gConfigTest tests/xr1710g_config_test.cpp
-        ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
-    target_include_directories(Xr1710gConfigTest PRIVATE ${OPENISAC_INCLUDE_DIR}
-        ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS} ${UHD_INCLUDE_DIRS})
-    target_link_libraries(Xr1710gConfigTest PRIVATE Threads::Threads OpenMP::OpenMP_CXX
-        ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt)
+    add_executable(Xr1710gConfigTest tests/xr1710g_config_test.cpp ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp
+                                     ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
+    target_include_directories(
+        Xr1710gConfigTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS}
+                                  ${OPENISAC_ZMQ_INCLUDE_DIRS} ${UHD_INCLUDE_DIRS})
+    target_link_libraries(
+        Xr1710gConfigTest PRIVATE Threads::Threads OpenMP::OpenMP_CXX ${OPENISAC_YAMLCPP_TARGET}
+                                  ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt)
     target_compile_options(Xr1710gConfigTest PRIVATE ${COMMON_COMPILE_OPTIONS})
     add_test(NAME Xr1710gConfig COMMAND Xr1710gConfigTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(Xr1710gConfig PROPERTIES LABELS "cpu;radio;xr1710g" TIMEOUT 15)
 
-    add_executable(BistaticTimelineTest
+    add_executable(
+        BistaticTimelineTest
         tests/bistatic_timeline_test.cpp ${OPENISAC_SRC_DIR}/SensingChannel.cpp
         ${OPENISAC_SRC_DIR}/UhdBackend.cpp ${OPENISAC_SRC_DIR}/SimBackend.cpp
-        ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp
-        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
-    target_include_directories(BistaticTimelineTest PRIVATE
-        ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${FFTW3f_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS} ${UHD_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
-    target_link_libraries(BistaticTimelineTest PRIVATE
-        ${UHD_LIBRARIES} ${FFTW3f_LIBRARIES} ${FFTW3f_THREADS_LIBRARY}
-        Threads::Threads OpenMP::OpenMP_CXX ${OPENISAC_YAMLCPP_TARGET}
-        ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt)
+        ${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
+    target_include_directories(
+        BistaticTimelineTest
+        PRIVATE ${OPENISAC_INCLUDE_DIR}
+                ${CMAKE_CURRENT_SOURCE_DIR}
+                ${FFTW3f_INCLUDE_DIRS}
+                ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                ${UHD_INCLUDE_DIRS}
+                ${YAMLCPP_INCLUDE_DIRS}
+                ${Boost_INCLUDE_DIRS})
+    target_link_libraries(
+        BistaticTimelineTest
+        PRIVATE ${UHD_LIBRARIES}
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
     target_compile_options(BistaticTimelineTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
     add_test(NAME BistaticTimeline COMMAND BistaticTimelineTest)
     set_tests_properties(BistaticTimeline PROPERTIES LABELS "cpu;sensing;recovery" TIMEOUT 15)
@@ -500,71 +468,92 @@ if(BUILD_TESTING)
     set_tests_properties(PpsTimeAlignment PROPERTIES LABELS "cpu;sync" TIMEOUT 15)
 
     add_executable(SyncPreambleTest tests/sync_preamble_test.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
-    target_include_directories(SyncPreambleTest PRIVATE
-        ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
-        ${UHD_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
-    target_link_libraries(SyncPreambleTest PRIVATE
-        ${FFTW3f_LIBRARIES} Threads::Threads OpenMP::OpenMP_CXX ${OPENISAC_ZMQ_LINK})
+    target_include_directories(
+        SyncPreambleTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                                 ${UHD_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
+    target_link_libraries(SyncPreambleTest PRIVATE ${FFTW3f_LIBRARIES} Threads::Threads OpenMP::OpenMP_CXX
+                                                   ${OPENISAC_ZMQ_LINK})
     target_compile_options(SyncPreambleTest PRIVATE ${COMMON_COMPILE_OPTIONS})
     add_test(NAME SyncPreamble COMMAND SyncPreambleTest)
     set_tests_properties(SyncPreamble PROPERTIES LABELS "cpu;sync" TIMEOUT 30)
 
-    add_executable(LDPCConfigTest
-        tests/ldpc_config_test.cpp
-        ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-        ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
-        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
-    )
-    target_include_directories(LDPCConfigTest PRIVATE
-        ${UHD_INCLUDE_DIRS} ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS} ${OPENISAC_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS}
-    )
-    target_link_libraries(LDPCConfigTest PRIVATE
-        ${UHD_LIBRARIES} ${FFTW3f_LIBRARIES} ${FFTW3f_THREADS_LIBRARY}
-        Threads::Threads OpenMP::OpenMP_CXX aff3ct::aff3ct-shared-lib
-        ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt
-    )
+    add_executable(LDPCConfigTest tests/ldpc_config_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
+                                  ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
+    target_include_directories(
+        LDPCConfigTest
+        PRIVATE ${UHD_INCLUDE_DIRS}
+                ${FFTW3f_INCLUDE_DIRS}
+                ${YAMLCPP_INCLUDE_DIRS}
+                ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                ${OPENISAC_INCLUDE_DIR}
+                ${CMAKE_CURRENT_SOURCE_DIR}
+                ${Boost_INCLUDE_DIRS})
+    target_link_libraries(
+        LDPCConfigTest
+        PRIVATE ${UHD_LIBRARIES}
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                aff3ct::aff3ct-shared-lib
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
     target_compile_options(LDPCConfigTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
     add_test(NAME LDPCConfig COMMAND LDPCConfigTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(LDPCConfig PROPERTIES LABELS "cpu;ldpc" TIMEOUT 120)
 
-    add_executable(ModulationTest
-        tests/modulation_test.cpp
-        ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-        ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
-        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
-    )
-    target_include_directories(ModulationTest PRIVATE
-        ${UHD_INCLUDE_DIRS} ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS} ${OPENISAC_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS}
-    )
-    target_link_libraries(ModulationTest PRIVATE
-        ${UHD_LIBRARIES} ${FFTW3f_LIBRARIES} ${FFTW3f_THREADS_LIBRARY}
-        Threads::Threads OpenMP::OpenMP_CXX aff3ct::aff3ct-shared-lib
-        ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt
-    )
+    add_executable(ModulationTest tests/modulation_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
+                                  ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
+    target_include_directories(
+        ModulationTest
+        PRIVATE ${UHD_INCLUDE_DIRS}
+                ${FFTW3f_INCLUDE_DIRS}
+                ${YAMLCPP_INCLUDE_DIRS}
+                ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                ${OPENISAC_INCLUDE_DIR}
+                ${CMAKE_CURRENT_SOURCE_DIR}
+                ${Boost_INCLUDE_DIRS})
+    target_link_libraries(
+        ModulationTest
+        PRIVATE ${UHD_LIBRARIES}
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                aff3ct::aff3ct-shared-lib
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
     target_compile_options(ModulationTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
     add_test(NAME Modulation COMMAND ModulationTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(Modulation PROPERTIES LABELS "cpu;modulation;ldpc" TIMEOUT 120)
 
-    add_executable(LDPCRateTest
-        tests/ldpc_rate_test.cpp
-        ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-        ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
-        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
-    )
-    target_include_directories(LDPCRateTest PRIVATE
-        ${UHD_INCLUDE_DIRS} ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS} ${OPENISAC_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS}
-    )
-    target_link_libraries(LDPCRateTest PRIVATE
-        ${UHD_LIBRARIES} ${FFTW3f_LIBRARIES} ${FFTW3f_THREADS_LIBRARY}
-        Threads::Threads OpenMP::OpenMP_CXX aff3ct::aff3ct-shared-lib
-        ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES} ${OPENISAC_ZMQ_LINK} rt
-    )
+    add_executable(LDPCRateTest tests/ldpc_rate_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
+                                ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp ${OPENISAC_SRC_DIR}/AsyncLogger.cpp)
+    target_include_directories(
+        LDPCRateTest
+        PRIVATE ${UHD_INCLUDE_DIRS}
+                ${FFTW3f_INCLUDE_DIRS}
+                ${YAMLCPP_INCLUDE_DIRS}
+                ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                ${OPENISAC_INCLUDE_DIR}
+                ${CMAKE_CURRENT_SOURCE_DIR}
+                ${Boost_INCLUDE_DIRS})
+    target_link_libraries(
+        LDPCRateTest
+        PRIVATE ${UHD_LIBRARIES}
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                aff3ct::aff3ct-shared-lib
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
     target_compile_options(LDPCRateTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
     add_test(NAME LDPCRate COMMAND LDPCRateTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(LDPCRate PROPERTIES LABELS "cpu;modulation;ldpc" TIMEOUT 120)
@@ -580,6 +569,4 @@ endif()
 #===========================================================
 set(INSTALL_TARGETS BS UE ChannelSimulator UdpLinkTest)
 
-install(TARGETS ${INSTALL_TARGETS}
-    RUNTIME DESTINATION bin
-)
+install(TARGETS ${INSTALL_TARGETS} RUNTIME DESTINATION bin)

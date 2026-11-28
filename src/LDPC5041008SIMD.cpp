@@ -10,17 +10,16 @@ namespace {
 
 static inline std::string trim_copy(const std::string& s) {
     const auto begin = s.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) return std::string();
+    if (begin == std::string::npos)
+        return std::string();
     const auto end = s.find_last_not_of(" \t\r\n");
     return s.substr(begin, end - begin + 1);
 }
 
 } // namespace
 
-LDPC5041008SIMD::LDPC5041008SIMD(const std::string& h_alist_path,
-                                 const std::string& g_alist_path)
-    : h_alist_(read_alist(h_alist_path))
-    , g_alist_(read_alist(g_alist_path)) {
+LDPC5041008SIMD::LDPC5041008SIMD(const std::string& h_alist_path, const std::string& g_alist_path)
+    : h_alist_(read_alist(h_alist_path)), g_alist_(read_alist(g_alist_path)) {
     build_generator_bitmasks();
     build_parity_check_bitmasks();
 }
@@ -32,9 +31,11 @@ int LDPC5041008SIMD::simd_width() {
 bool LDPC5041008SIMD::next_data_line(std::ifstream& in, std::string& line) {
     while (std::getline(in, line)) {
         const auto hash_pos = line.find('#');
-        if (hash_pos != std::string::npos) line.erase(hash_pos);
+        if (hash_pos != std::string::npos)
+            line.erase(hash_pos);
         line = trim_copy(line);
-        if (!line.empty()) return true;
+        if (!line.empty())
+            return true;
     }
     return false;
 }
@@ -105,8 +106,10 @@ LDPC5041008SIMD::Alist LDPC5041008SIMD::read_alist(const std::string& path) {
         std::istringstream iss(line);
         for (int k = 0; k < a.col_deg[static_cast<size_t>(col)]; ++k) {
             int r = 0;
-            if (!(iss >> r)) break;
-            if (r <= 0) continue;
+            if (!(iss >> r))
+                break;
+            if (r <= 0)
+                continue;
             const int rr = r - 1;
             if (rr >= a.m) {
                 throw std::runtime_error("Out-of-range col adjacency in alist: " + path);
@@ -123,8 +126,10 @@ LDPC5041008SIMD::Alist LDPC5041008SIMD::read_alist(const std::string& path) {
         std::istringstream iss(line);
         for (int k = 0; k < a.row_deg[static_cast<size_t>(row)]; ++k) {
             int c = 0;
-            if (!(iss >> c)) break;
-            if (c <= 0) continue;
+            if (!(iss >> c))
+                break;
+            if (c <= 0)
+                continue;
             const int cc = c - 1;
             if (cc >= a.n) {
                 throw std::runtime_error("Out-of-range row adjacency in alist: " + path);
@@ -204,7 +209,7 @@ void LDPC5041008SIMD::build_parity_check_bitmasks() {
 }
 
 void LDPC5041008SIMD::unpack_info_bytes(const int8_t* info_bytes, int32_t* info_bits) {
-    #pragma omp simd
+#pragma omp simd
     for (int i = 0; i < K; ++i) {
         const uint8_t v = static_cast<uint8_t>(info_bytes[i >> 3]);
         info_bits[i] = static_cast<int32_t>((v >> (7 - (i & 7))) & 1u);
@@ -214,7 +219,7 @@ void LDPC5041008SIMD::unpack_info_bytes(const int8_t* info_bytes, int32_t* info_
 void LDPC5041008SIMD::encode_frame_bits(const int32_t* info_bits, int32_t* codeword_bits) const {
     std::array<uint64_t, CODEWORD_WORDS> cw_words{};
 
-    #pragma omp simd
+#pragma omp simd
     for (int w = 0; w < CODEWORD_WORDS; ++w) {
         cw_words[static_cast<size_t>(w)] = 0ull;
     }
@@ -223,13 +228,13 @@ void LDPC5041008SIMD::encode_frame_bits(const int32_t* info_bits, int32_t* codew
         const uint64_t mask = static_cast<uint64_t>(-static_cast<int64_t>(info_bits[info_idx] & 1));
         const uint64_t* row = &g_info_words_[static_cast<size_t>(info_idx * CODEWORD_WORDS)];
 
-        #pragma omp simd
+#pragma omp simd
         for (int w = 0; w < CODEWORD_WORDS; ++w) {
             cw_words[static_cast<size_t>(w)] ^= (row[w] & mask);
         }
     }
 
-    #pragma omp simd
+#pragma omp simd
     for (int i = 0; i < N; ++i) {
         codeword_bits[i] = static_cast<int32_t>((cw_words[static_cast<size_t>(i >> 6)] >> (i & 63)) & 1ull);
     }
@@ -272,7 +277,7 @@ void LDPC5041008SIMD::pack_codeword_bits_to_words(const int32_t* codeword_bits, 
         uint64_t word = 0ull;
         const int base = w << 6;
 
-        #pragma omp simd reduction(|:word)
+#pragma omp simd reduction(| : word)
         for (int b = 0; b < 64; ++b) {
             const int idx = base + b;
             if (idx < N) {
@@ -293,7 +298,7 @@ int LDPC5041008SIMD::check_frame_syndrome(const int32_t* codeword_bits) const {
         const uint64_t* h = &h_row_words_[static_cast<size_t>(row * CODEWORD_WORDS)];
         int parity = 0;
 
-        #pragma omp simd reduction(^:parity)
+#pragma omp simd reduction(^ : parity)
         for (int w = 0; w < CODEWORD_WORDS; ++w) {
             const uint64_t v = cw_words[static_cast<size_t>(w)] & h[w];
             parity ^= static_cast<int>(__builtin_popcountll(v) & 1u);
@@ -307,28 +312,34 @@ int LDPC5041008SIMD::check_frame_syndrome(const int32_t* codeword_bits) const {
 
 bool LDPC5041008SIMD::check_syndrome(const IntVec& codeword_bits, int* weight_out) const {
     if (codeword_bits.size() < static_cast<size_t>(N)) {
-        if (weight_out) *weight_out = -1;
+        if (weight_out)
+            *weight_out = -1;
         return false;
     }
 
     const int w = check_frame_syndrome(codeword_bits.data());
-    if (weight_out) *weight_out = w;
+    if (weight_out)
+        *weight_out = w;
     return w == 0;
 }
 
 int LDPC5041008SIMD::check_syndrome_frames(const IntVec& codeword_bits, IntVec* weights_out) const {
     if (codeword_bits.empty() || (codeword_bits.size() % static_cast<size_t>(N)) != 0) {
-        throw std::runtime_error("check_syndrome_frames: codeword_bits size must be a non-zero multiple of N=1008");
+        throw std::runtime_error(
+            "check_syndrome_frames: codeword_bits size must be a non-zero multiple of N=1008");
     }
 
     const size_t frames = codeword_bits.size() / static_cast<size_t>(N);
-    if (weights_out) weights_out->assign(frames, 0);
+    if (weights_out)
+        weights_out->assign(frames, 0);
 
     int bad_frames = 0;
     for (size_t f = 0; f < frames; ++f) {
         const int w = check_frame_syndrome(codeword_bits.data() + f * static_cast<size_t>(N));
-        if (weights_out) (*weights_out)[f] = w;
-        if (w != 0) ++bad_frames;
+        if (weights_out)
+            (*weights_out)[f] = w;
+        if (w != 0)
+            ++bad_frames;
     }
 
     return bad_frames;

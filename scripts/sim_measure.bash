@@ -10,7 +10,7 @@ OUT="$ROOT/measurement/sim_profile"
 mkdir -p "$OUT"
 cd "$BUILD" || exit 1
 
-cp "$ROOT/config/BS_Sim.yaml"   BS.yaml
+cp "$ROOT/config/BS_Sim.yaml" BS.yaml
 cp "$ROOT/config/UE_Sim.yaml" UE.yaml
 # Enable demod timing reports via hierarchical logging (replaces profiling_modules).
 python3 - <<'PY'
@@ -38,14 +38,17 @@ PY
 sed -i 's/^control_port:.*/control_port: 10044/' UE.yaml
 
 ./ChannelSimulator BS.yaml >"$OUT/sim_${TAG}.log" 2>&1 &
-SIM=$!; sleep 2
+SIM=$!
+sleep 2
 ./UE >"$OUT/demod_${TAG}.log" 2>&1 &
-DEMOD=$!; sleep 1
+DEMOD=$!
+sleep 1
 ./BS >"$OUT/mod_${TAG}.log" 2>&1 &
 MOD=$!
 echo "[sim_measure $TAG] sim=$SIM demod=$DEMOD mod=$MOD running ${DUR}s"
 sleep "$DUR"
-kill "$DEMOD" "$MOD" "$SIM" 2>/dev/null; sleep 1
+kill "$DEMOD" "$MOD" "$SIM" 2>/dev/null
+sleep 1
 kill -9 "$DEMOD" "$MOD" "$SIM" 2>/dev/null
 
 echo "=== reports: $(grep -c 'CPU demod worker profiling' "$OUT/demod_${TAG}.log") ==="

@@ -58,11 +58,9 @@ inline double rx_effective_center_hz(double actual_rf_freq_hz, double actual_dsp
  *
  * Assumes TX carrier is exactly at target_tx_center_freq_hz.
  */
-inline double rx_tune_system_cfo_hz(double target_tx_center_freq_hz,
-                                    double actual_rx_rf_freq_hz,
+inline double rx_tune_system_cfo_hz(double target_tx_center_freq_hz, double actual_rx_rf_freq_hz,
                                     double actual_rx_dsp_freq_hz) {
-    return target_tx_center_freq_hz -
-           rx_effective_center_hz(actual_rx_rf_freq_hz, actual_rx_dsp_freq_hz);
+    return target_tx_center_freq_hz - rx_effective_center_hz(actual_rx_rf_freq_hz, actual_rx_dsp_freq_hz);
 }
 
 struct NormalCfoDealiasResult {
@@ -73,27 +71,21 @@ struct NormalCfoDealiasResult {
 };
 
 /** Resolve adjacent-symbol CFO onto the branch nearest the current tune offset. */
-inline NormalCfoDealiasResult dealias_normal_cfo_hz(
-    double modulo_cfo_hz,
-    double alias_period_hz,
-    double reference_cfo_hz)
-{
+inline NormalCfoDealiasResult dealias_normal_cfo_hz(double modulo_cfo_hz, double alias_period_hz,
+                                                    double reference_cfo_hz) {
     NormalCfoDealiasResult out;
     out.modulo_hz = modulo_cfo_hz;
-    if (!std::isfinite(modulo_cfo_hz) ||
-        !std::isfinite(alias_period_hz) || alias_period_hz <= 0.0 ||
+    if (!std::isfinite(modulo_cfo_hz) || !std::isfinite(alias_period_hz) || alias_period_hz <= 0.0 ||
         !std::isfinite(reference_cfo_hz)) {
         return out;
     }
-    const double branch =
-        std::round((reference_cfo_hz - modulo_cfo_hz) / alias_period_hz);
+    const double branch = std::round((reference_cfo_hz - modulo_cfo_hz) / alias_period_hz);
     if (branch < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
         branch > static_cast<double>(std::numeric_limits<int64_t>::max())) {
         return out;
     }
     out.alias_index = static_cast<int64_t>(branch);
-    out.dealiased_hz =
-        modulo_cfo_hz + branch * alias_period_hz;
+    out.dealiased_hz = modulo_cfo_hz + branch * alias_period_hz;
     out.valid = std::isfinite(out.dealiased_hz);
     return out;
 }
@@ -124,13 +116,12 @@ public:
      * @param observation_valid False for stale or invalid demod results; these
      * leave the reference unchanged and return an invalid result.
      */
-    NormalCfoDealiasResult resolve(double modulo_hz, double alias_period_hz,
-                                 double tune_cfo_hz, bool observation_valid) const {
+    NormalCfoDealiasResult resolve(double modulo_hz, double alias_period_hz, double tune_cfo_hz,
+                                   bool observation_valid) const {
         if (!_valid || !observation_valid || !std::isfinite(tune_cfo_hz)) {
             return {};
         }
-        const double expected_hz =
-            _reference_hz + (tune_cfo_hz - _reference_tune_hz);
+        const double expected_hz = _reference_hz + (tune_cfo_hz - _reference_tune_hz);
         return dealias_normal_cfo_hz(modulo_hz, alias_period_hz, expected_hz);
     }
 
@@ -143,9 +134,7 @@ private:
 /** Require a short continuous run before de-aliased normal CFO drives OCXO. */
 class NormalCfoQualityGate {
 public:
-    explicit NormalCfoQualityGate(
-        size_t min_consecutive = 3,
-        double max_step_fraction = 0.25)
+    explicit NormalCfoQualityGate(size_t min_consecutive = 3, double max_step_fraction = 0.25)
         : _min_consecutive(std::max<size_t>(min_consecutive, 1)),
           _max_step_fraction(std::max(max_step_fraction, 0.0)) {}
 
@@ -155,18 +144,14 @@ public:
         _consecutive = 0;
     }
 
-    bool update(const NormalCfoDealiasResult& estimate,
-                double alias_period_hz,
-                bool upstream_valid = true) {
-        if (!upstream_valid || !estimate.valid ||
-            !std::isfinite(estimate.dealiased_hz) ||
+    bool update(const NormalCfoDealiasResult& estimate, double alias_period_hz, bool upstream_valid = true) {
+        if (!upstream_valid || !estimate.valid || !std::isfinite(estimate.dealiased_hz) ||
             !std::isfinite(alias_period_hz) || alias_period_hz <= 0.0) {
             reset();
             return false;
         }
         const double max_step_hz = _max_step_fraction * alias_period_hz;
-        if (!_has_previous ||
-            std::abs(estimate.dealiased_hz - _previous_hz) > max_step_hz) {
+        if (!_has_previous || std::abs(estimate.dealiased_hz - _previous_hz) > max_step_hz) {
             _consecutive = 1;
         } else {
             ++_consecutive;
@@ -187,30 +172,22 @@ private:
 /**
  * @brief Predict delay correction in samples from observed CFO and elapsed frame time.
  */
-inline int _predictive_delay_samples_from_cfo(const Config& cfg,
-                                              int64_t source_frame_time_ns,
-                                              double detected_freq_offset_hz,
-                                              double actual_rx_rf_freq_hz,
-                                              double actual_rx_dsp_freq_hz,
-                                              int64_t now_ns) {
+inline int _predictive_delay_samples_from_cfo(const Config& cfg, int64_t source_frame_time_ns,
+                                              double detected_freq_offset_hz, double actual_rx_rf_freq_hz,
+                                              double actual_rx_dsp_freq_hz, int64_t now_ns) {
     if (!cfg.sync_tracking.predictive_delay || source_frame_time_ns < 0 ||
-        !std::isfinite(detected_freq_offset_hz) ||
-        cfg.rf_sampling.sample_rate <= 0.0 || cfg.samples_per_frame() == 0 ||
-        std::abs(cfg.downlink.center_freq) <= 0.0) {
+        !std::isfinite(detected_freq_offset_hz) || cfg.rf_sampling.sample_rate <= 0.0 ||
+        cfg.samples_per_frame() == 0 || std::abs(cfg.downlink.center_freq) <= 0.0) {
         return 0;
     }
 
-    const double tune_system_cfo_hz = rx_tune_system_cfo_hz(
-        cfg.downlink.center_freq,
-        actual_rx_rf_freq_hz,
-        actual_rx_dsp_freq_hz
-    );
+    const double tune_system_cfo_hz =
+        rx_tune_system_cfo_hz(cfg.downlink.center_freq, actual_rx_rf_freq_hz, actual_rx_dsp_freq_hz);
     const double clock_error_hz = detected_freq_offset_hz - tune_system_cfo_hz;
     const double clock_error_ratio = clock_error_hz / cfg.downlink.center_freq;
     const double predicted_samples_per_frame =
         clock_error_ratio * static_cast<double>(cfg.samples_per_frame());
-    if (!std::isfinite(predicted_samples_per_frame) ||
-        std::abs(predicted_samples_per_frame) < 1e-6) {
+    if (!std::isfinite(predicted_samples_per_frame) || std::abs(predicted_samples_per_frame) < 1e-6) {
         return 0;
     }
 
@@ -220,15 +197,10 @@ inline int _predictive_delay_samples_from_cfo(const Config& cfg,
     }
 
     const double frame_gap_real =
-        (static_cast<double>(now_ns) - static_cast<double>(source_frame_time_ns)) /
-        frame_duration_ns;
-    const int64_t frame_gap = std::max<int64_t>(
-        1,
-        static_cast<int64_t>(std::floor(frame_gap_real)) + 1
-    );
+        (static_cast<double>(now_ns) - static_cast<double>(source_frame_time_ns)) / frame_duration_ns;
+    const int64_t frame_gap = std::max<int64_t>(1, static_cast<int64_t>(std::floor(frame_gap_real)) + 1);
 
-    return static_cast<int>(std::llround(
-        -predicted_samples_per_frame * static_cast<double>(frame_gap)));
+    return static_cast<int>(std::llround(-predicted_samples_per_frame * static_cast<double>(frame_gap)));
 }
 
 /**
@@ -287,9 +259,7 @@ inline int select_known_sensing_pilot_zc_root(size_t fft_size, int sync_zc_root)
 }
 
 inline AlignedVector generate_sensing_pilot_freq(size_t fft_size, int sync_zc_root) {
-    return generate_zc_freq(
-        fft_size,
-        select_known_sensing_pilot_zc_root(fft_size, sync_zc_root));
+    return generate_zc_freq(fft_size, select_known_sensing_pilot_zc_root(fft_size, sync_zc_root));
 }
 
 inline uint32_t splitmix32(uint32_t x) {
@@ -299,11 +269,8 @@ inline uint32_t splitmix32(uint32_t x) {
     return x ^ (x >> 16);
 }
 
-inline AlignedVector generate_cfo_training_freq(
-    size_t fft_size,
-    size_t period_samples,
-    uint32_t seed = 0x43464F54u)
-{
+inline AlignedVector generate_cfo_training_freq(size_t fft_size, size_t period_samples,
+                                                uint32_t seed = 0x43464F54u) {
     if (fft_size == 0 || period_samples == 0 || period_samples >= fft_size ||
         (fft_size % period_samples) != 0) {
         throw std::runtime_error(
@@ -329,26 +296,18 @@ inline AlignedVector generate_cfo_training_freq(
  * The sequence is indexed by absolute OFDM symbol number and subcarrier, so TX and
  * RX can derive the same reference from YAML alone.
  */
-inline AlignedVector generate_midframe_bpsk_pilot_freq(
-    size_t fft_size,
-    uint32_t seed,
-    size_t symbol_index)
-{
+inline AlignedVector generate_midframe_bpsk_pilot_freq(size_t fft_size, uint32_t seed, size_t symbol_index) {
     AlignedVector pilot(fft_size);
     const uint32_t sym_mix = splitmix32(seed ^ static_cast<uint32_t>(symbol_index));
     for (size_t k = 0; k < fft_size; ++k) {
         const uint32_t rnd = splitmix32(sym_mix ^ static_cast<uint32_t>(k));
-        pilot[k] = (rnd & 1u) ? std::complex<float>(-1.0f, 0.0f)
-                              : std::complex<float>(1.0f, 0.0f);
+        pilot[k] = (rnd & 1u) ? std::complex<float>(-1.0f, 0.0f) : std::complex<float>(1.0f, 0.0f);
     }
     return pilot;
 }
 
-inline void overlay_comb_pilot_re(
-    AlignedVector& symbol,
-    const std::vector<size_t>& pilot_positions,
-    const AlignedVector& comb_pilot_seq)
-{
+inline void overlay_comb_pilot_re(AlignedVector& symbol, const std::vector<size_t>& pilot_positions,
+                                  const AlignedVector& comb_pilot_seq) {
     for (const size_t k : pilot_positions) {
         if (k < symbol.size() && k < comb_pilot_seq.size()) {
             symbol[k] = comb_pilot_seq[k];
@@ -363,13 +322,9 @@ inline void overlay_comb_pilot_re(
  * comb pilot positions keep the regular known pilot sequence. This preserves
  * the normal pilot-phase tracking path on mid-frame pilot symbols.
  */
-inline AlignedVector generate_midframe_bpsk_pilot_freq(
-    size_t fft_size,
-    uint32_t seed,
-    size_t symbol_index,
-    const std::vector<size_t>& pilot_positions,
-    const AlignedVector& comb_pilot_seq)
-{
+inline AlignedVector generate_midframe_bpsk_pilot_freq(size_t fft_size, uint32_t seed, size_t symbol_index,
+                                                       const std::vector<size_t>& pilot_positions,
+                                                       const AlignedVector& comb_pilot_seq) {
     AlignedVector pilot = generate_midframe_bpsk_pilot_freq(fft_size, seed, symbol_index);
     overlay_comb_pilot_re(pilot, pilot_positions, comb_pilot_seq);
     return pilot;
@@ -380,27 +335,27 @@ struct LdpcMiniHeader {
     uint8_t flags = 0;
     uint16_t payload_len = 0;
     uint8_t payload_blocks = 0;
-    uint16_t seq = 0;  ///< ARQ / packet sequence (data path). Not air-frame index.
+    uint16_t seq = 0; ///< ARQ / packet sequence (data path). Not air-frame index.
     // Tier-1 Air-Frame Identity SIB (two BCH words after one marker):
     //   word0: version4|flags4|epoch_lo16|seq_lo24|CRC16  (flag = AirFrameIdentity)
     //   word1: version4|flags4|epoch_hi16|seq_hi8|pad8|CRC16 (flag = AirFrameIdentityHi)
     // Combined: epoch32 (OTA canonical) + frame_seq32.
-    uint32_t timeline_epoch = 0;  ///< OTA epoch32 (matches AirFrameIdentity.timeline_epoch)
-    uint32_t air_frame_seq = 0;   ///< Full 32-bit air frame within epoch
+    uint32_t timeline_epoch = 0; ///< OTA epoch32 (matches AirFrameIdentity.timeline_epoch)
+    uint32_t air_frame_seq = 0;  ///< Full 32-bit air frame within epoch
 };
 
 struct ErtmTimingPayloadView {
     uint32_t fft_size = 0;
     double sample_rate = 0.0;
-    int32_t duti_samples = 0;              ///< DUTI applied on UL measure frame M
-    uint32_t seq = 0;                      ///< Diagnostic / de-dup only (not air frame)
-    uint32_t timeline_epoch = 0;           ///< Canonical OTA epoch32 of measure frame M
-    uint64_t ul_measure_frame_seq = 0;     ///< Absolute air-frame index M at BS UL-RX
-    bool bs_pps_anchor_valid = false;       ///< BS frame-0/PPS anchor is usable
-    int64_t bs_last_pps_ticks = -1;         ///< Raw BS time_last_pps() in BS clock ticks
-    int64_t bs_t0_to_pps_ticks = 0;        ///< wrap_1s(B_0 - P_B), in BS clock ticks
-    int64_t bs_frame_ticks = 0;             ///< BS air-frame period in clock ticks
-    double bs_tick_rate = 0.0;              ///< BS clock tick rate in ticks/s
+    int32_t duti_samples = 0;          ///< DUTI applied on UL measure frame M
+    uint32_t seq = 0;                  ///< Diagnostic / de-dup only (not air frame)
+    uint32_t timeline_epoch = 0;       ///< Canonical OTA epoch32 of measure frame M
+    uint64_t ul_measure_frame_seq = 0; ///< Absolute air-frame index M at BS UL-RX
+    bool bs_pps_anchor_valid = false;  ///< BS frame-0/PPS anchor is usable
+    int64_t bs_last_pps_ticks = -1;    ///< Raw BS time_last_pps() in BS clock ticks
+    int64_t bs_t0_to_pps_ticks = 0;    ///< wrap_1s(B_0 - P_B), in BS clock ticks
+    int64_t bs_frame_ticks = 0;        ///< BS air-frame period in clock ticks
+    double bs_tick_rate = 0.0;         ///< BS clock tick rate in ticks/s
     AlignedVector channel_freq;
 };
 
@@ -422,9 +377,7 @@ inline uint64_t add_mod_u64(uint64_t lhs, uint64_t rhs, uint64_t modulus) {
     }
     lhs %= modulus;
     rhs %= modulus;
-    return lhs >= modulus - rhs
-        ? lhs - (modulus - rhs)
-        : lhs + rhs;
+    return lhs >= modulus - rhs ? lhs - (modulus - rhs) : lhs + rhs;
 }
 
 inline uint64_t mul_mod_u64(uint64_t lhs, uint64_t rhs, uint64_t modulus) {
@@ -461,8 +414,7 @@ inline uint64_t signed_mod_i64(int64_t value, uint64_t modulus) {
  * @brief Wrap a sample-domain interval into [-0.5 s, 0.5 s).
  */
 inline double wrap_pps_phase_samples(double samples, double sample_rate) {
-    if (!(sample_rate > 0.0) || !std::isfinite(sample_rate) ||
-        !std::isfinite(samples)) {
+    if (!(sample_rate > 0.0) || !std::isfinite(sample_rate) || !std::isfinite(samples)) {
         return 0.0;
     }
     double wrapped = std::fmod(samples + 0.5 * sample_rate, sample_rate);
@@ -481,70 +433,51 @@ inline double wrap_pps_phase_samples(double samples, double sample_rate) {
  * before that report is packed and is only used to reconstruct r_B(N). This
  * function never reanchors either radio timeline or TO state.
  */
-inline ErtmPpsPhaseObservation compute_ertm_pps_phase(
-    const ErtmTimingPayloadView& report,
-    uint64_t dl_frame_seq,
-    int64_t ue_frame_boundary_ns,
-    int64_t ue_last_pps_ns,
-    double tau_dl_rf_samples,
-    double to_ue_samples)
-{
+inline ErtmPpsPhaseObservation compute_ertm_pps_phase(const ErtmTimingPayloadView& report,
+                                                      uint64_t dl_frame_seq, int64_t ue_frame_boundary_ns,
+                                                      int64_t ue_last_pps_ns, double tau_dl_rf_samples,
+                                                      double to_ue_samples) {
     ErtmPpsPhaseObservation out;
-    if (!report.bs_pps_anchor_valid || report.bs_frame_ticks <= 0 ||
-        !(report.bs_tick_rate > 0.0) || !std::isfinite(report.bs_tick_rate) ||
-        !(report.sample_rate > 0.0) || !std::isfinite(report.sample_rate) ||
-        ue_frame_boundary_ns < 0 || ue_last_pps_ns < 0 ||
+    if (!report.bs_pps_anchor_valid || report.bs_frame_ticks <= 0 || !(report.bs_tick_rate > 0.0) ||
+        !std::isfinite(report.bs_tick_rate) || !(report.sample_rate > 0.0) ||
+        !std::isfinite(report.sample_rate) || ue_frame_boundary_ns < 0 || ue_last_pps_ns < 0 ||
         !std::isfinite(tau_dl_rf_samples) || !std::isfinite(to_ue_samples)) {
         return out;
     }
 
-    if (report.bs_tick_rate >
-        static_cast<double>(std::numeric_limits<int64_t>::max())) {
+    if (report.bs_tick_rate > static_cast<double>(std::numeric_limits<int64_t>::max())) {
         return out;
     }
-    const int64_t rounded_tick_rate =
-        static_cast<int64_t>(std::llround(report.bs_tick_rate));
+    const int64_t rounded_tick_rate = static_cast<int64_t>(std::llround(report.bs_tick_rate));
     if (rounded_tick_rate <= 0 ||
-        std::abs(report.bs_tick_rate - static_cast<double>(rounded_tick_rate)) >
-            0.5) {
+        std::abs(report.bs_tick_rate - static_cast<double>(rounded_tick_rate)) > 0.5) {
         return out;
     }
     const uint64_t second_ticks = static_cast<uint64_t>(rounded_tick_rate);
-    const uint64_t frame_phase_ticks = mul_mod_u64(
-        dl_frame_seq,
-        static_cast<uint64_t>(report.bs_frame_ticks) % second_ticks,
-        second_ticks);
-    const uint64_t r_bs_ticks = add_mod_u64(
-        signed_mod_i64(report.bs_t0_to_pps_ticks, second_ticks),
-        frame_phase_ticks,
-        second_ticks);
+    const uint64_t frame_phase_ticks =
+        mul_mod_u64(dl_frame_seq, static_cast<uint64_t>(report.bs_frame_ticks) % second_ticks, second_ticks);
+    const uint64_t r_bs_ticks =
+        add_mod_u64(signed_mod_i64(report.bs_t0_to_pps_ticks, second_ticks), frame_phase_ticks, second_ticks);
     constexpr uint64_t kNanosecondsPerSecond = 1'000'000'000u;
-    const uint64_t ue_boundary_phase_ns =
-        signed_mod_i64(ue_frame_boundary_ns, kNanosecondsPerSecond);
-    const uint64_t ue_pps_phase_ns =
-        signed_mod_i64(ue_last_pps_ns, kNanosecondsPerSecond);
-    const uint64_t r_ue_ns = add_mod_u64(
-        ue_boundary_phase_ns,
-        ue_pps_phase_ns == 0 ? 0 : kNanosecondsPerSecond - ue_pps_phase_ns,
-        kNanosecondsPerSecond);
+    const uint64_t ue_boundary_phase_ns = signed_mod_i64(ue_frame_boundary_ns, kNanosecondsPerSecond);
+    const uint64_t ue_pps_phase_ns = signed_mod_i64(ue_last_pps_ns, kNanosecondsPerSecond);
+    const uint64_t r_ue_ns =
+        add_mod_u64(ue_boundary_phase_ns, ue_pps_phase_ns == 0 ? 0 : kNanosecondsPerSecond - ue_pps_phase_ns,
+                    kNanosecondsPerSecond);
 
-    out.r_bs_samples = static_cast<double>(
-        static_cast<long double>(r_bs_ticks) *
-        static_cast<long double>(report.sample_rate) /
-        static_cast<long double>(second_ticks));
-    out.r_ue_samples = static_cast<double>(
-        static_cast<long double>(r_ue_ns) *
-        static_cast<long double>(report.sample_rate) /
-        static_cast<long double>(kNanosecondsPerSecond));
+    out.r_bs_samples = static_cast<double>(static_cast<long double>(r_bs_ticks) *
+                                           static_cast<long double>(report.sample_rate) /
+                                           static_cast<long double>(second_ticks));
+    out.r_ue_samples =
+        static_cast<double>(static_cast<long double>(r_ue_ns) * static_cast<long double>(report.sample_rate) /
+                            static_cast<long double>(kNanosecondsPerSecond));
     out.bs_last_pps_ticks = report.bs_last_pps_ticks;
     out.bs_t0_to_pps_ticks = report.bs_t0_to_pps_ticks;
     out.ue_last_pps_ns = ue_last_pps_ns;
     out.bs_tick_rate = report.bs_tick_rate;
     out.sample_rate = report.sample_rate;
     out.phase_error_samples = wrap_pps_phase_samples(
-        tau_dl_rf_samples - to_ue_samples +
-            out.r_bs_samples - out.r_ue_samples,
-        report.sample_rate);
+        tau_dl_rf_samples - to_ue_samples + out.r_bs_samples - out.r_ue_samples, report.sample_rate);
     out.valid = true;
     return out;
 }
@@ -572,12 +505,10 @@ public:
     static constexpr uint8_t kMagicV4[5] = {'E', 'R', 'T', 'M', '4'};
     static constexpr uint32_t kPpsAnchorValid = 0x01u;
     // Base ERTM3 header (37) + PPS flags/raw/t0/frame/rate (36).
-    static constexpr size_t kHeaderBytes =
-        5 + 4 + 8 + 4 + 4 + 4 + 8 + 4 + 8 + 8 + 8 + 8;
+    static constexpr size_t kHeaderBytes = 5 + 4 + 8 + 4 + 4 + 4 + 8 + 4 + 8 + 8 + 8 + 8;
 
     static bool looks_like(const uint8_t* data, size_t len) {
-        return data != nullptr && len >= sizeof(kMagic) &&
-               std::memcmp(data, kMagic, sizeof(kMagic)) == 0;
+        return data != nullptr && len >= sizeof(kMagic) && std::memcmp(data, kMagic, sizeof(kMagic)) == 0;
     }
 
     static bool looks_like_v2(const uint8_t* data, size_t len) {
@@ -595,21 +526,14 @@ public:
                std::memcmp(data, kMagicV4, sizeof(kMagicV4)) == 0;
     }
 
-    static bool pack(uint32_t seq,
-                     uint32_t fft_size,
-                     double sample_rate,
-                     int32_t duti_samples,
-                     uint32_t timeline_epoch,
-                     uint64_t ul_measure_frame_seq,
-                     int64_t bs_last_pps_ticks,
-                     int64_t bs_t0_to_pps_ticks,
-                     int64_t bs_frame_ticks,
-                     double bs_tick_rate,
-                     const AlignedVector& channel_freq,
-                     std::vector<uint8_t>& out,
+    static bool pack(uint32_t seq, uint32_t fft_size, double sample_rate, int32_t duti_samples,
+                     uint32_t timeline_epoch, uint64_t ul_measure_frame_seq, int64_t bs_last_pps_ticks,
+                     int64_t bs_t0_to_pps_ticks, int64_t bs_frame_ticks, double bs_tick_rate,
+                     const AlignedVector& channel_freq, std::vector<uint8_t>& out,
                      std::string* error = nullptr) {
         auto set_error = [error](const std::string& msg) {
-            if (error) *error = msg;
+            if (error)
+                *error = msg;
         };
         if (fft_size == 0 || channel_freq.size() != fft_size) {
             set_error("channel frequency response size does not match fft_size");
@@ -619,11 +543,10 @@ public:
             set_error("sample_rate must be finite and positive");
             return false;
         }
-        if (bs_last_pps_ticks < 0 || bs_t0_to_pps_ticks < 0 || bs_frame_ticks <= 0 ||
-            !(bs_tick_rate > 0.0) || !std::isfinite(bs_tick_rate)) {
-            set_error(
-                "BS PPS ticks must be non-negative and frame/tick rates "
-                "must be finite and positive");
+        if (bs_last_pps_ticks < 0 || bs_t0_to_pps_ticks < 0 || bs_frame_ticks <= 0 || !(bs_tick_rate > 0.0) ||
+            !std::isfinite(bs_tick_rate)) {
+            set_error("BS PPS ticks must be non-negative and frame/tick rates "
+                      "must be finite and positive");
             return false;
         }
         const size_t total = kHeaderBytes + static_cast<size_t>(fft_size) * sizeof(float) * 2;
@@ -659,16 +582,13 @@ public:
      * Used to select a reusable cache slot before channel unpack so the slot's
      * existing channel buffer capacity can be preserved.
      */
-    static bool peek(const uint8_t* data,
-                     size_t len,
-                     uint32_t expected_fft_size,
-                     ErtmTimingPayloadView& out,
+    static bool peek(const uint8_t* data, size_t len, uint32_t expected_fft_size, ErtmTimingPayloadView& out,
                      std::string* error = nullptr) {
         auto set_error = [error](const std::string& msg) {
-            if (error) *error = msg;
+            if (error)
+                *error = msg;
         };
-        if ((looks_like_v2(data, len) || looks_like_v3(data, len) ||
-             looks_like_v4(data, len)) &&
+        if ((looks_like_v2(data, len) || looks_like_v3(data, len) || looks_like_v4(data, len)) &&
             !looks_like(data, len)) {
             set_error("rejected legacy ERTM2/3/4 payload (raw PPS diagnostics required)");
             return false;
@@ -714,9 +634,8 @@ public:
             set_error("ERTM5 sample_rate must be finite and positive");
             return false;
         }
-        if ((pps_anchor_flags & kPpsAnchorValid) == 0u ||
-            bs_last_pps_ticks < 0 || bs_t0_to_pps_ticks < 0 || bs_frame_ticks <= 0 ||
-            !(bs_tick_rate > 0.0) || !std::isfinite(bs_tick_rate)) {
+        if ((pps_anchor_flags & kPpsAnchorValid) == 0u || bs_last_pps_ticks < 0 || bs_t0_to_pps_ticks < 0 ||
+            bs_frame_ticks <= 0 || !(bs_tick_rate > 0.0) || !std::isfinite(bs_tick_rate)) {
             set_error("ERTM5 BS PPS/frame anchor is invalid");
             return false;
         }
@@ -743,11 +662,8 @@ public:
     /**
      * @brief Unpack ERTM5 into @p out, reusing @p out.channel_freq capacity when size matches.
      */
-    static bool unpack(const uint8_t* data,
-                       size_t len,
-                       uint32_t expected_fft_size,
-                       ErtmTimingPayloadView& out,
-                       std::string* error = nullptr) {
+    static bool unpack(const uint8_t* data, size_t len, uint32_t expected_fft_size,
+                       ErtmTimingPayloadView& out, std::string* error = nullptr) {
         if (!peek(data, len, expected_fft_size, out, error)) {
             return false;
         }
@@ -805,10 +721,8 @@ private:
     }
 
     static uint32_t read_u32(const uint8_t* data, size_t off) {
-        return static_cast<uint32_t>(data[off]) |
-               (static_cast<uint32_t>(data[off + 1]) << 8) |
-               (static_cast<uint32_t>(data[off + 2]) << 16) |
-               (static_cast<uint32_t>(data[off + 3]) << 24);
+        return static_cast<uint32_t>(data[off]) | (static_cast<uint32_t>(data[off + 1]) << 8) |
+               (static_cast<uint32_t>(data[off + 2]) << 16) | (static_cast<uint32_t>(data[off + 3]) << 24);
     }
 
     static uint64_t read_u64(const uint8_t* data, size_t off) {
@@ -893,21 +807,13 @@ public:
         return (flags & static_cast<uint8_t>(~kKnownFlagsMask)) == 0;
     }
 
-    static bool is_arq_feedback_flags(uint8_t flags) {
-        return (flags & kFlagArqFeedback) != 0;
-    }
+    static bool is_arq_feedback_flags(uint8_t flags) { return (flags & kFlagArqFeedback) != 0; }
 
-    static bool is_arq_feedback(const LdpcMiniHeader& header) {
-        return is_arq_feedback_flags(header.flags);
-    }
+    static bool is_arq_feedback(const LdpcMiniHeader& header) { return is_arq_feedback_flags(header.flags); }
 
-    static bool is_ertm_timing_flags(uint8_t flags) {
-        return (flags & kFlagErtmTiming) != 0;
-    }
+    static bool is_ertm_timing_flags(uint8_t flags) { return (flags & kFlagErtmTiming) != 0; }
 
-    static bool is_ertm_timing(const LdpcMiniHeader& header) {
-        return is_ertm_timing_flags(header.flags);
-    }
+    static bool is_ertm_timing(const LdpcMiniHeader& header) { return is_ertm_timing_flags(header.flags); }
 
     static bool is_air_frame_identity_flags(uint8_t flags) {
         // Word0 only — word1 uses kFlagAirFrameIdentityHi alone.
@@ -918,18 +824,12 @@ public:
         return is_air_frame_identity_flags(header.flags);
     }
 
-    static bool is_air_frame_identity_hi_flags(uint8_t flags) {
-        return flags == kFlagAirFrameIdentityHi;
-    }
+    static bool is_air_frame_identity_hi_flags(uint8_t flags) { return flags == kFlagAirFrameIdentityHi; }
     static constexpr float kMarkerMetricThreshold = 0.50f;
 
-    static size_t max_payload_bytes() {
-        return std::numeric_limits<uint16_t>::max();
-    }
+    static size_t max_payload_bytes() { return std::numeric_limits<uint16_t>::max(); }
 
-    static bool payload_len_fits(size_t payload_len) {
-        return payload_len <= max_payload_bytes();
-    }
+    static bool payload_len_fits(size_t payload_len) { return payload_len <= max_payload_bytes(); }
 
     static size_t payload_blocks_for_len(size_t payload_len) {
         if (!payload_len_fits(payload_len)) {
@@ -940,8 +840,7 @@ public:
 
     static uint8_t payload_blocks_field_for_len(size_t payload_len) {
         const size_t blocks = payload_blocks_for_len(payload_len);
-        return static_cast<uint8_t>(
-            std::min<size_t>(blocks, kPayloadBlocksExtended));
+        return static_cast<uint8_t>(std::min<size_t>(blocks, kPayloadBlocksExtended));
     }
 
     static bool payload_blocks_field_matches(size_t payload_len, uint8_t field) {
@@ -972,22 +871,19 @@ public:
         return static_cast<int>((x >> 5) & 0x3u);
     }
 
-    template<typename Out>
-    static void write_marker_qpsk(Out* out) {
+    template <typename Out> static void write_marker_qpsk(Out* out) {
         for (size_t i = 0; i < kMarkerSymbols; ++i) {
             out[i] = static_cast<Out>(marker_symbol(i));
         }
     }
 
-    template<typename Out>
-    static void write_mini_header_qpsk(const LdpcMiniHeader& header, Out* out) {
+    template <typename Out> static void write_mini_header_qpsk(const LdpcMiniHeader& header, Out* out) {
         // Full expanded Identity SIB must use write_identity_control_qpsk.
         // Per-word helpers support lo/hi for identity flag variants.
         write_header_word_qpsk(pack_header(header), out);
     }
 
-    template<typename Out>
-    static void write_control_qpsk(const LdpcMiniHeader& header, Out* out) {
+    template <typename Out> static void write_control_qpsk(const LdpcMiniHeader& header, Out* out) {
         write_marker_qpsk(out);
         write_mini_header_qpsk(header, out + kMarkerSymbols);
     }
@@ -999,30 +895,23 @@ public:
      * word1: version|IdentityHi|epoch_hi16|seq_hi8|pad8|CRC16
      * Combined: epoch32 | frame_seq32 (canonical OTA identity).
      */
-    template<typename Out>
-    static void write_identity_control_qpsk(
-        uint32_t timeline_epoch32,
-        uint32_t air_frame_seq32,
-        Out* out)
-    {
+    template <typename Out>
+    static void write_identity_control_qpsk(uint32_t timeline_epoch32, uint32_t air_frame_seq32, Out* out) {
         write_marker_qpsk(out);
         const uint16_t epoch_lo = static_cast<uint16_t>(timeline_epoch32 & 0xFFFFu);
         const uint16_t epoch_hi = static_cast<uint16_t>((timeline_epoch32 >> 16) & 0xFFFFu);
         const uint32_t seq_lo = air_frame_seq32 & 0x00FFFFFFu;
         const uint32_t seq_hi = (air_frame_seq32 >> 24) & 0xFFu;
-        write_header_word_qpsk(
-            pack_identity_header_lo(epoch_lo, seq_lo),
-            out + kMarkerSymbols);
-        write_header_word_qpsk(
-            pack_identity_header_hi(epoch_hi, seq_hi),
-            out + kMarkerSymbols + kMiniHeaderSymbols);
+        write_header_word_qpsk(pack_identity_header_lo(epoch_lo, seq_lo), out + kMarkerSymbols);
+        write_header_word_qpsk(pack_identity_header_hi(epoch_hi, seq_hi),
+                               out + kMarkerSymbols + kMiniHeaderSymbols);
     }
 
     /**
      * @brief Decode expanded Identity SIB control block (marker already checked).
      * @param header_llrs LLRs starting at first mini-header bit (after marker bits)
      */
-    template<typename Llr>
+    template <typename Llr>
     static bool decode_identity_control_llrs(const Llr* header_llrs, LdpcMiniHeader& header_out) {
         LdpcMiniHeader lo{};
         LdpcMiniHeader hi{};
@@ -1032,9 +921,7 @@ public:
         if (!is_air_frame_identity(lo)) {
             return false;
         }
-        if (!decode_mini_header_llrs(
-                header_llrs + static_cast<std::ptrdiff_t>(kMiniHeaderEncodedBits),
-                hi)) {
+        if (!decode_mini_header_llrs(header_llrs + static_cast<std::ptrdiff_t>(kMiniHeaderEncodedBits), hi)) {
             return false;
         }
         if (!is_air_frame_identity_hi_flags(hi.flags) || hi.version != kVersion) {
@@ -1042,17 +929,12 @@ public:
         }
         // lo.timeline_epoch = epoch_lo16, hi.timeline_epoch = epoch_hi16
         header_out = lo;
-        header_out.timeline_epoch =
-            (lo.timeline_epoch & 0xFFFFu) |
-            ((hi.timeline_epoch & 0xFFFFu) << 16);
-        header_out.air_frame_seq =
-            (lo.air_frame_seq & 0x00FFFFFFu) |
-            ((hi.air_frame_seq & 0xFFu) << 24);
+        header_out.timeline_epoch = (lo.timeline_epoch & 0xFFFFu) | ((hi.timeline_epoch & 0xFFFFu) << 16);
+        header_out.air_frame_seq = (lo.air_frame_seq & 0x00FFFFFFu) | ((hi.air_frame_seq & 0xFFu) << 24);
         return true;
     }
 
-    template<typename Llr>
-    static float marker_metric_from_llrs(const Llr* llrs) {
+    template <typename Llr> static float marker_metric_from_llrs(const Llr* llrs) {
         double corr = 0.0;
         double energy = 0.0;
         for (size_t sym = 0; sym < kMarkerSymbols; ++sym) {
@@ -1071,8 +953,7 @@ public:
         return static_cast<float>(corr / energy);
     }
 
-    template<typename Llr>
-    static bool detect_marker_llrs(const Llr* llrs, float* metric_out = nullptr) {
+    template <typename Llr> static bool detect_marker_llrs(const Llr* llrs, float* metric_out = nullptr) {
         const float metric = marker_metric_from_llrs(llrs);
         if (metric_out) {
             *metric_out = metric;
@@ -1080,8 +961,7 @@ public:
         return metric >= kMarkerMetricThreshold;
     }
 
-    template<typename Llr>
-    static bool decode_mini_header_llrs(const Llr* llrs, LdpcMiniHeader& header_out) {
+    template <typename Llr> static bool decode_mini_header_llrs(const Llr* llrs, LdpcMiniHeader& header_out) {
         std::array<uint8_t, kMiniHeaderBchBits> code_bits{};
         for (size_t bit = 0; bit < kMiniHeaderBchBits; ++bit) {
             code_bits[bit] = (static_cast<float>(llrs[bit]) < 0.0f) ? 1 : 0;
@@ -1095,14 +975,12 @@ public:
             throw std::runtime_error("LDPC mini-header version/flags mismatch.");
         }
         if (is_air_frame_identity(header)) {
-            return pack_identity_header_lo(
-                static_cast<uint16_t>(header.timeline_epoch & 0xFFFFu),
-                header.air_frame_seq & 0x00FFFFFFu);
+            return pack_identity_header_lo(static_cast<uint16_t>(header.timeline_epoch & 0xFFFFu),
+                                           header.air_frame_seq & 0x00FFFFFFu);
         }
         if (is_air_frame_identity_hi_flags(header.flags)) {
-            return pack_identity_header_hi(
-                static_cast<uint16_t>((header.timeline_epoch >> 16) & 0xFFFFu),
-                header.air_frame_seq & 0xFFu);
+            return pack_identity_header_hi(static_cast<uint16_t>((header.timeline_epoch >> 16) & 0xFFFFu),
+                                           header.air_frame_seq & 0xFFu);
         }
         if (!payload_len_fits(header.payload_len)) {
             throw std::runtime_error("LDPC mini-header payload length is too large.");
@@ -1167,8 +1045,7 @@ public:
             return false;
         }
 
-        if (is_air_frame_identity_flags(parsed.flags) ||
-            is_air_frame_identity_hi_flags(parsed.flags)) {
+        if (is_air_frame_identity_flags(parsed.flags) || is_air_frame_identity_hi_flags(parsed.flags)) {
             parsed.payload_len = 0;
             parsed.payload_blocks = 0;
             parsed.seq = 0;
@@ -1211,8 +1088,7 @@ private:
         return (prefix_48 << 16) | static_cast<uint64_t>(crc);
     }
 
-    template<typename Out>
-    static void write_header_word_qpsk(uint64_t word, Out* out) {
+    template <typename Out> static void write_header_word_qpsk(uint64_t word, Out* out) {
         const auto code_bits = bch_encode_header(word);
         for (size_t sym = 0; sym < kMiniHeaderSymbols; ++sym) {
             const size_t bit_idx = sym * 2;
@@ -1360,9 +1236,8 @@ private:
         return code_bits;
     }
 
-    static std::array<uint8_t, 2 * kMiniHeaderBchT> bch_syndromes(
-        const std::array<uint8_t, kMiniHeaderBchBits>& code_bits)
-    {
+    static std::array<uint8_t, 2 * kMiniHeaderBchT>
+    bch_syndromes(const std::array<uint8_t, kMiniHeaderBchBits>& code_bits) {
         const auto& tables = bch_tables();
         std::array<uint8_t, 2 * kMiniHeaderBchT> syndromes{};
         for (size_t syndrome = 1; syndrome <= syndromes.size(); ++syndrome) {
@@ -1377,10 +1252,7 @@ private:
         return syndromes;
     }
 
-    static bool bch_decode_header(
-        std::array<uint8_t, kMiniHeaderBchBits> code_bits,
-        uint64_t& word_out)
-    {
+    static bool bch_decode_header(std::array<uint8_t, kMiniHeaderBchBits> code_bits, uint64_t& word_out) {
         constexpr size_t kSyndromeCount = 2 * kMiniHeaderBchT;
         const auto& tables = bch_tables();
         auto syndromes = bch_syndromes(code_bits);
@@ -1478,15 +1350,13 @@ private:
         for (size_t i = 0; i < len; ++i) {
             crc ^= static_cast<uint16_t>(data[i]) << 8;
             for (int bit = 0; bit < 8; ++bit) {
-                crc = (crc & 0x8000u)
-                    ? static_cast<uint16_t>((crc << 1) ^ 0x1021u)
-                    : static_cast<uint16_t>(crc << 1);
+                crc = (crc & 0x8000u) ? static_cast<uint16_t>((crc << 1) ^ 0x1021u)
+                                      : static_cast<uint16_t>(crc << 1);
             }
         }
         return crc;
     }
 };
-
 
 /**
  * @brief Classify data RE for decision-directed sensing without LDPC decoding.
@@ -1496,11 +1366,11 @@ private:
  * padding. Corrupted headers leave the remainder unknown rather than guessing
  * packet lengths. Known idle fill uses the configured payload constellation.
  */
-template<typename SampleAt>
-inline void classify_payload_modulation(size_t count, SampleAt sample,
-                                        const DigitalModulation& modulation,
+template <typename SampleAt>
+inline void classify_payload_modulation(size_t count, SampleAt sample, const DigitalModulation& modulation,
                                         uint8_t* mask, size_t transmitted_bits = 1008) {
-    if (count == 0) return;
+    if (count == 0)
+        return;
     std::fill_n(mask, count, uint8_t{2});
     std::array<float, 2 * LdpcPacketFraming::kIdentityControlSymbols> control{};
     size_t offset = 0;
@@ -1517,18 +1387,20 @@ inline void classify_payload_modulation(size_t count, SampleAt sample,
         }
         LdpcMiniHeader header{};
         if (available == LdpcPacketFraming::kIdentityControlSymbols &&
-            LdpcPacketFraming::decode_identity_control_llrs(
-                control.data() + LdpcPacketFraming::kMarkerBits, header)) {
+            LdpcPacketFraming::decode_identity_control_llrs(control.data() + LdpcPacketFraming::kMarkerBits,
+                                                            header)) {
             std::fill_n(mask + offset, LdpcPacketFraming::kIdentityControlSymbols, uint8_t{0});
             offset += LdpcPacketFraming::kIdentityControlSymbols;
             continue;
         }
-        if (!LdpcPacketFraming::decode_mini_header_llrs(
-                control.data() + LdpcPacketFraming::kMarkerBits, header) ||
-            LdpcPacketFraming::is_air_frame_identity_hi_flags(header.flags)) return;
+        if (!LdpcPacketFraming::decode_mini_header_llrs(control.data() + LdpcPacketFraming::kMarkerBits,
+                                                        header) ||
+            LdpcPacketFraming::is_air_frame_identity_hi_flags(header.flags))
+            return;
         const size_t size = LdpcPacketFraming::packet_symbols(
             LdpcPacketFraming::payload_blocks_for_len(header.payload_len), modulation, transmitted_bits);
-        if (size > count - offset) return;
+        if (size > count - offset)
+            return;
         std::fill_n(mask + offset, LdpcPacketFraming::kControlSymbols, uint8_t{0});
         std::fill(mask + offset + LdpcPacketFraming::kControlSymbols, mask + offset + size, uint8_t{1});
         offset += size;
@@ -1574,9 +1446,7 @@ public:
  */
 class Scrambler {
 public:
-    Scrambler(size_t max_bits, uint8_t init = 0x5A)
-        : scramble_seq_(max_bits)
-    {
+    Scrambler(size_t max_bits, uint8_t init = 0x5A) : scramble_seq_(max_bits) {
         uint8_t lfsr = init;
         for (size_t i = 0; i < max_bits; ++i) {
             scramble_seq_[i] = ((lfsr >> 7) ^ (lfsr >> 3) ^ (lfsr >> 2) ^ (lfsr >> 1)) & 1;
@@ -1585,28 +1455,25 @@ public:
     }
 
     // Scramble (in-place)
-    template<typename Vec>
-    void scramble(Vec& bits) const {
+    template <typename Vec> void scramble(Vec& bits) const {
         size_t n = bits.size();
         size_t m = std::min(n, scramble_seq_.size());
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < m; ++i) {
             bits[i] ^= scramble_seq_[i];
         }
     }
 
     // Descramble (in-place)
-    template<typename Vec>
-    void descramble(Vec& bits) const {
+    template <typename Vec> void descramble(Vec& bits) const {
         scramble(bits); // Same as scrambling
     }
 
     // Soft descramble (descramble LLR values)
-    template<typename FloatVec>
-    void soft_descramble(FloatVec& llr_values) const {
+    template <typename FloatVec> void soft_descramble(FloatVec& llr_values) const {
         size_t n = llr_values.size();
         size_t m = std::min(n, scramble_seq_.size());
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < m; ++i) {
             if (scramble_seq_[i] == 1) {
                 llr_values[i] = -llr_values[i]; // Flip LLR sign if scramble bit is 1
@@ -1629,12 +1496,9 @@ private:
 class BitBlockInterleaver {
 public:
     BitBlockInterleaver(size_t block_size, size_t rows)
-        : _block_size(block_size),
-          _rows(rows),
+        : _block_size(block_size), _rows(rows),
           _cols((rows > 0 && (block_size % rows) == 0) ? (block_size / rows) : 0),
-          _interleave_map(block_size),
-          _deinterleave_map(block_size)
-    {
+          _interleave_map(block_size), _deinterleave_map(block_size) {
         if (_block_size == 0 || _rows == 0 || _cols == 0) {
             throw std::runtime_error("BitBlockInterleaver requires block_size divisible by rows.");
         }
@@ -1651,29 +1515,20 @@ public:
 
     size_t block_size() const { return _block_size; }
 
-    template<typename T, typename Alloc>
-    void interleave_inplace(
-        std::vector<T, Alloc>& values,
-        std::vector<T, Alloc>& scratch
-    ) const {
+    template <typename T, typename Alloc>
+    void interleave_inplace(std::vector<T, Alloc>& values, std::vector<T, Alloc>& scratch) const {
         apply_map_inplace(values, _interleave_map, scratch);
     }
 
-    template<typename T, typename Alloc>
-    void deinterleave_inplace(
-        std::vector<T, Alloc>& values,
-        std::vector<T, Alloc>& scratch
-    ) const {
+    template <typename T, typename Alloc>
+    void deinterleave_inplace(std::vector<T, Alloc>& values, std::vector<T, Alloc>& scratch) const {
         apply_map_inplace(values, _deinterleave_map, scratch);
     }
 
 private:
-    template<typename T, typename Alloc>
-    void apply_map_inplace(
-        std::vector<T, Alloc>& values,
-        const std::vector<uint16_t>& map,
-        std::vector<T, Alloc>& scratch
-    ) const {
+    template <typename T, typename Alloc>
+    void apply_map_inplace(std::vector<T, Alloc>& values, const std::vector<uint16_t>& map,
+                           std::vector<T, Alloc>& scratch) const {
         if (values.empty()) {
             return;
         }
@@ -1712,13 +1567,13 @@ private:
 class QPSKModulator {
 public:
     static constexpr float SQRT_2_INV = 0.7071067811865476f;
-    
+
     // Pre-computed QPSK constellation lookup table
     static constexpr std::array<float, 8> QPSK_TABLE_FLAT = {{
-        SQRT_2_INV,  SQRT_2_INV,   // 00: (+, +)
-        SQRT_2_INV, -SQRT_2_INV,   // 01: (+, -)
-       -SQRT_2_INV,  SQRT_2_INV,   // 10: (-, +)
-       -SQRT_2_INV, -SQRT_2_INV    // 11: (-, -)
+        SQRT_2_INV, SQRT_2_INV,  // 00: (+, +)
+        SQRT_2_INV, -SQRT_2_INV, // 01: (+, -)
+        -SQRT_2_INV, SQRT_2_INV, // 10: (-, +)
+        -SQRT_2_INV, -SQRT_2_INV // 11: (-, -)
     }};
 
     /**
@@ -1742,46 +1597,36 @@ public:
      * Returns the closest QPSK constellation point.
      */
     inline std::complex<float> remodulate(std::complex<float> equalized_symbol) const {
-        return std::complex<float>(
-            std::copysign(SQRT_2_INV, equalized_symbol.real()),
-            std::copysign(SQRT_2_INV, equalized_symbol.imag())
-        );
+        return std::complex<float>(std::copysign(SQRT_2_INV, equalized_symbol.real()),
+                                   std::copysign(SQRT_2_INV, equalized_symbol.imag()));
     }
 
     /**
      * @brief Remodulate entire symbol using hard decision QPSK mapping.
      * Replaces pilot positions with known pilot values.
      */
-    static void remodulate_symbol(
-        const AlignedVector& equalized_symbol,
-        const AlignedVector& pilots,
-        const std::vector<size_t>& pilot_positions,
-        AlignedVector& output
-    ) {
+    static void remodulate_symbol(const AlignedVector& equalized_symbol, const AlignedVector& pilots,
+                                  const std::vector<size_t>& pilot_positions, AlignedVector& output) {
         const size_t fft_size = equalized_symbol.size();
         output.resize(fft_size);
-        
+
         auto* __restrict__ out_ptr = output.data();
         const auto* __restrict__ sym_ptr = equalized_symbol.data();
-        
-        // SIMD-friendly hard decision QPSK remodulation
-        #pragma omp simd simdlen(16)
+
+// SIMD-friendly hard decision QPSK remodulation
+#pragma omp simd simdlen(16)
         for (size_t j = 0; j < fft_size; ++j) {
             const float re = sym_ptr[j].real();
             const float im = sym_ptr[j].imag();
-            out_ptr[j] = std::complex<float>(
-                std::copysign(SQRT_2_INV, re),
-                std::copysign(SQRT_2_INV, im)
-            );
+            out_ptr[j] = std::complex<float>(std::copysign(SQRT_2_INV, re), std::copysign(SQRT_2_INV, im));
         }
-        
+
         // Replace pilot positions with known pilots
         for (auto pilot : pilot_positions) {
             out_ptr[pilot] = pilots[pilot];
         }
     }
 };
-
 
 /**
  * @brief Zadoff-Chu Sequence Generator.
@@ -1800,17 +1645,17 @@ public:
      */
     static void generate(AlignedVector& output, size_t length, int root) {
         output.resize(length);
-        
+
         const int N = static_cast<int>(length);
         const int q = root;
-        
+
         // delta: even N -> 0, odd N -> 1
         const int delta = (N & 1);
-        
+
         // Pre-calculate constant coefficient
         const double base = -M_PI * static_cast<double>(q) / static_cast<double>(N);
-        
-        #pragma omp simd simdlen(16)
+
+#pragma omp simd simdlen(16)
         for (int n = 0; n < N; ++n) {
             const double nd = static_cast<double>(n);
             const double arg = nd * (nd + static_cast<double>(delta));
@@ -1819,7 +1664,6 @@ public:
         }
     }
 };
-
 
 /**
  * @brief Hamming Window Generator.
@@ -1835,14 +1679,13 @@ public:
     static void generate_hamming(AlignedFloatVector& output, size_t length) {
         output.resize(length);
         const float factor = 2.0f * static_cast<float>(M_PI) / (length - 1);
-        
-        #pragma omp simd simdlen(16)
+
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < length; ++i) {
             output[i] = 0.54f - 0.46f * std::cos(factor * i);
         }
     }
 };
-
 
 /**
  * @brief Channel Estimator.
@@ -1858,27 +1701,21 @@ public:
      * @param fft_size FFT size for the plans
      */
     explicit ChannelEstimator(size_t fft_size)
-        : _fft_size(fft_size),
-          _scratch_buf1(fft_size),
-          _scratch_buf2(fft_size),
-          _H_est_internal(fft_size)
-    {
+        : _fft_size(fft_size), _scratch_buf1(fft_size), _scratch_buf2(fft_size), _H_est_internal(fft_size) {
         _fft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(fft_size),
-            reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
-            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()),
-            FFTW_FORWARD, FFTW_MEASURE);
-        
+            static_cast<int>(fft_size), reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
+            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()), FFTW_FORWARD, FFTW_MEASURE);
+
         _ifft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(fft_size),
-            reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
-            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()),
-            FFTW_BACKWARD, FFTW_MEASURE);
+            static_cast<int>(fft_size), reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
+            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()), FFTW_BACKWARD, FFTW_MEASURE);
     }
 
     ~ChannelEstimator() {
-        if (_fft_plan) fftwf_destroy_plan(_fft_plan);
-        if (_ifft_plan) fftwf_destroy_plan(_ifft_plan);
+        if (_fft_plan)
+            fftwf_destroy_plan(_fft_plan);
+        if (_ifft_plan)
+            fftwf_destroy_plan(_ifft_plan);
     }
 
     // Non-copyable due to FFTW plans
@@ -1887,13 +1724,9 @@ public:
 
     // Move constructible
     ChannelEstimator(ChannelEstimator&& other) noexcept
-        : _fft_size(other._fft_size),
-          _fft_plan(other._fft_plan),
-          _ifft_plan(other._ifft_plan),
-          _scratch_buf1(std::move(other._scratch_buf1)),
-          _scratch_buf2(std::move(other._scratch_buf2)),
-          _H_est_internal(std::move(other._H_est_internal))
-    {
+        : _fft_size(other._fft_size), _fft_plan(other._fft_plan), _ifft_plan(other._ifft_plan),
+          _scratch_buf1(std::move(other._scratch_buf1)), _scratch_buf2(std::move(other._scratch_buf2)),
+          _H_est_internal(std::move(other._H_est_internal)) {
         other._fft_plan = nullptr;
         other._ifft_plan = nullptr;
     }
@@ -1906,22 +1739,20 @@ public:
      * @param cp_length Cyclic prefix length (assumed delay spread boundary)
      * @return Estimated SNR (linear scale)
      */
-    static float estimate_snr_from_impulse_response(
-        const AlignedVector& h_time,
-        size_t cp_length
-    ) {
+    static float estimate_snr_from_impulse_response(const AlignedVector& h_time, size_t cp_length) {
         const size_t fft_size = h_time.size();
-        if (fft_size <= cp_length) return 10.0f; // Fallback
+        if (fft_size <= cp_length)
+            return 10.0f; // Fallback
 
         double signal_energy = 0.0;
         double noise_energy = 0.0;
 
-        #pragma omp simd simdlen(16) reduction(+:signal_energy)
+#pragma omp simd simdlen(16) reduction(+ : signal_energy)
         for (size_t i = 0; i < cp_length; ++i) {
             signal_energy += std::norm(h_time[i]);
         }
-        
-        #pragma omp simd simdlen(16) reduction(+:noise_energy)
+
+#pragma omp simd simdlen(16) reduction(+ : noise_energy)
         for (size_t i = cp_length; i < fft_size; ++i) {
             noise_energy += std::norm(h_time[i]);
         }
@@ -1929,8 +1760,10 @@ public:
         double noise_power = noise_energy / (fft_size - cp_length);
         double signal_power = (signal_energy / cp_length) - noise_power;
 
-        if (signal_power < 0.0) signal_power = 0.0;
-        if (noise_power < 1e-10) noise_power = 1e-10;
+        if (signal_power < 0.0)
+            signal_power = 0.0;
+        if (noise_power < 1e-10)
+            noise_power = 1e-10;
 
         return static_cast<float>(signal_power / noise_power);
     }
@@ -1945,17 +1778,13 @@ public:
      * @param H_est Output channel estimate (will be resized)
      * @param cp_length Cyclic prefix length (assumed max delay spread)
      */
-    void estimate_from_sync_lmmse(
-        const AlignedVector& rx_symbol,
-        const AlignedVector& tx_zc,
-        AlignedVector& H_est,
-        size_t cp_length,
-        float* corrected_snr_linear_out = nullptr
-    ) {
+    void estimate_from_sync_lmmse(const AlignedVector& rx_symbol, const AlignedVector& tx_zc,
+                                  AlignedVector& H_est, size_t cp_length,
+                                  float* corrected_snr_linear_out = nullptr) {
         H_est.resize(_fft_size);
 
-        // 1. LS Estimation into scratch_buf1
-        #pragma omp simd simdlen(16)
+// 1. LS Estimation into scratch_buf1
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _fft_size; ++i) {
             float rx_real = rx_symbol[i].real();
             float rx_imag = rx_symbol[i].imag();
@@ -1963,37 +1792,34 @@ public:
             float tx_imag = tx_zc[i].imag();
             float denom = tx_real * tx_real + tx_imag * tx_imag;
             float inv_denom = 1.0f / denom;
-            _scratch_buf1[i] = std::complex<float>(
-                (rx_real * tx_real + rx_imag * tx_imag) * inv_denom,
-                (rx_imag * tx_real - rx_real * tx_imag) * inv_denom
-            );
+            _scratch_buf1[i] = std::complex<float>((rx_real * tx_real + rx_imag * tx_imag) * inv_denom,
+                                                   (rx_imag * tx_real - rx_real * tx_imag) * inv_denom);
         }
 
         // 2. IFFT: scratch_buf1 (H_ls) -> scratch_buf2 (h_ls)
-        fftwf_execute_dft(_ifft_plan, 
-            reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()), 
-            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()));
+        fftwf_execute_dft(_ifft_plan, reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
+                          reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()));
 
         // 3. SNR Estimation & Wiener Smoothing
         float n_float = static_cast<float>(_fft_size);
         // Normalize FFTW output (1/N) for SNR estimation
         float scale = 1.0f / n_float;
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _fft_size; ++i) {
             _scratch_buf2[i] *= scale;
         }
 
         float snr_est = estimate_snr_from_impulse_response(_scratch_buf2, cp_length);
-        if (snr_est < 1e-4f) snr_est = 1e-4f;
+        if (snr_est < 1e-4f)
+            snr_est = 1e-4f;
         if (corrected_snr_linear_out != nullptr) {
-            *corrected_snr_linear_out =
-                corrected_impulse_snr_linear(snr_est, _fft_size, cp_length);
+            *corrected_snr_linear_out = corrected_impulse_snr_linear(snr_est, _fft_size, cp_length);
         }
 
         // Wiener coefficient: w = SNR / (SNR + 1)
         float w_pass = snr_est / (snr_est + 1.0f);
-        
-        #pragma omp simd simdlen(16)
+
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _fft_size; ++i) {
             if (i < cp_length || i >= (_fft_size - cp_length)) {
                 _scratch_buf2[i] *= w_pass;
@@ -2003,9 +1829,8 @@ public:
         }
 
         // 4. FFT: scratch_buf2 (h_denoised) -> H_est (H_lmmse)
-        fftwf_execute_dft(_fft_plan, 
-            reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()), 
-            reinterpret_cast<fftwf_complex*>(H_est.data()));
+        fftwf_execute_dft(_fft_plan, reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()),
+                          reinterpret_cast<fftwf_complex*>(H_est.data()));
     }
 
     /**
@@ -2016,46 +1841,38 @@ public:
      * @param tx_zc Known transmitted ZC sequence (unit magnitude)
      * @param H_est Output channel estimate (will be resized)
      */
-    static void estimate_from_sync_ls(
-        const AlignedVector& rx_symbol,
-        const AlignedVector& tx_zc,
-        AlignedVector& H_est
-    ) {
+    static void estimate_from_sync_ls(const AlignedVector& rx_symbol, const AlignedVector& tx_zc,
+                                      AlignedVector& H_est) {
         const size_t fft_size = rx_symbol.size();
         H_est.resize(fft_size);
-        
+
         const auto* __restrict__ rx_ptr = rx_symbol.data();
         const auto* __restrict__ tx_ptr = tx_zc.data();
         auto* __restrict__ h_ptr = H_est.data();
-        
-        #pragma omp simd simdlen(16) aligned(rx_ptr, tx_ptr, h_ptr: 64)
+
+#pragma omp simd simdlen(16) aligned(rx_ptr, tx_ptr, h_ptr : 64)
         for (size_t i = 0; i < fft_size; ++i) {
             float rx_real = rx_ptr[i].real();
             float rx_imag = rx_ptr[i].imag();
             float tx_real = tx_ptr[i].real();
             float tx_imag = tx_ptr[i].imag();
-            
+
             // Multiply by conjugate: (a+bi)*(c-di) = (ac+bd) + (bc-ad)i
-            h_ptr[i] = std::complex<float>(
-                rx_real * tx_real + rx_imag * tx_imag,
-                rx_imag * tx_real - rx_real * tx_imag
-            );
+            h_ptr[i] = std::complex<float>(rx_real * tx_real + rx_imag * tx_imag,
+                                           rx_imag * tx_real - rx_real * tx_imag);
         }
     }
 
     /**
      * @brief Compute ZF equalizer inverse: H_inv = conj(H) / |H|^2 = 1/H
      */
-    static void compute_zf_inverse(
-        const AlignedVector& H_est,
-        AlignedVector& H_inv,
-        float mag_sq_floor = 1e-6f
-    ) {
+    static void compute_zf_inverse(const AlignedVector& H_est, AlignedVector& H_inv,
+                                   float mag_sq_floor = 1e-6f) {
         const size_t fft_size = H_est.size();
         H_inv.resize(fft_size);
         const float floor_val = std::max(mag_sq_floor, 1e-12f);
-        
-        #pragma omp simd simdlen(16)
+
+#pragma omp simd simdlen(16)
         for (size_t j = 0; j < fft_size; ++j) {
             const float h_real = H_est[j].real();
             const float h_imag = H_est[j].imag();
@@ -2071,18 +1888,14 @@ public:
      * `noise_var` must be in the same received-frequency-domain scale as |H|^2
      * for unit-power transmitted constellation symbols.
      */
-    static void compute_mmse_inverse(
-        const AlignedVector& H_est,
-        AlignedVector& H_inv,
-        float noise_var,
-        float mag_sq_floor = 1e-6f
-    ) {
+    static void compute_mmse_inverse(const AlignedVector& H_est, AlignedVector& H_inv, float noise_var,
+                                     float mag_sq_floor = 1e-6f) {
         const size_t fft_size = H_est.size();
         H_inv.resize(fft_size);
         const float regularization = std::max(noise_var, 0.0f);
         const float floor_val = std::max(mag_sq_floor, 1e-12f);
 
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t j = 0; j < fft_size; ++j) {
             const float h_real = H_est[j].real();
             const float h_imag = H_est[j].imag();
@@ -2096,15 +1909,11 @@ public:
      * @brief Equalize symbol with channel inverse and phase compensation.
      * symbol = symbol * H_inv * exp(-j*phase)
      */
-    static void equalize_symbol(
-        AlignedVector& symbol,
-        const AlignedVector& H_inv,
-        float phase_diff_CFO,
-        float beta_rel,
-        const std::vector<int>& subcarrier_indices
-    ) {
+    static void equalize_symbol(AlignedVector& symbol, const AlignedVector& H_inv, float phase_diff_CFO,
+                                float beta_rel, const std::vector<int>& subcarrier_indices) {
         const size_t fft_size = symbol.size();
-        if (fft_size == 0) return;
+        if (fft_size == 0)
+            return;
 
         // The derotation phase is phase(j) = phase_diff_CFO + beta_rel * idx(j).
         // For the standard FFT-shift layout idx(j) increments by exactly 1 within
@@ -2122,15 +1931,14 @@ public:
         const auto* __restrict__ hinv_ptr = H_inv.data();
 
         if (std::abs(phase_diff_CFO) <= 1e-12f && std::abs(beta_rel) <= 1e-12f) {
-            #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
             for (size_t j = 0; j < fft_size; ++j) {
                 const float hinv_real = hinv_ptr[j].real();
                 const float hinv_imag = hinv_ptr[j].imag();
                 const float sym_real = sym_ptr[j].real();
                 const float sym_imag = sym_ptr[j].imag();
-                sym_ptr[j] = std::complex<float>(
-                    sym_real * hinv_real - sym_imag * hinv_imag,
-                    sym_real * hinv_imag + sym_imag * hinv_real);
+                sym_ptr[j] = std::complex<float>(sym_real * hinv_real - sym_imag * hinv_imag,
+                                                 sym_real * hinv_imag + sym_imag * hinv_real);
             }
             return;
         }
@@ -2138,7 +1946,8 @@ public:
         // Process a contiguous run [start, end) whose subcarrier index increments by
         // +1 each step, starting from idx0 = subcarrier_indices[start].
         auto process_run = [&](size_t start, size_t end, int idx0) {
-            if (start >= end) return;
+            if (start >= end)
+                return;
             const float theta0 = phase_diff_CFO + beta_rel * static_cast<float>(idx0);
             // Lane phasors: lane[w] = exp(-j*(theta0 + w*beta_rel)).
             std::complex<float> lane[W];
@@ -2148,7 +1957,7 @@ public:
             size_t j = start;
             // Full vectorizable blocks of W.
             for (; j + W <= end; j += W) {
-                #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
                 for (size_t w = 0; w < W; ++w) {
                     const size_t idx = j + w;
                     const float hinv_real = hinv_ptr[idx].real();
@@ -2159,11 +1968,10 @@ public:
                     const float eq_im = sym_real * hinv_imag + sym_imag * hinv_real;
                     const float c = lane[w].real();
                     const float s = lane[w].imag(); // s already carries the -sin sign
-                    sym_ptr[idx] = std::complex<float>(eq_re * c - eq_im * s,
-                                                       eq_im * c + eq_re * s);
+                    sym_ptr[idx] = std::complex<float>(eq_re * c - eq_im * s, eq_im * c + eq_re * s);
                 }
-                // Advance every lane by one full block.
-                #pragma omp simd simdlen(16)
+// Advance every lane by one full block.
+#pragma omp simd simdlen(16)
                 for (size_t w = 0; w < W; ++w) {
                     lane[w] *= step_block;
                 }
@@ -2179,8 +1987,7 @@ public:
                 const float eq_im = sym_real * hinv_imag + sym_imag * hinv_real;
                 const float c = phasor.real();
                 const float s = phasor.imag();
-                sym_ptr[j] = std::complex<float>(eq_re * c - eq_im * s,
-                                                 eq_im * c + eq_re * s);
+                sym_ptr[j] = std::complex<float>(eq_re * c - eq_im * s, eq_im * c + eq_re * s);
                 phasor *= step;
             }
         };
@@ -2214,16 +2021,10 @@ private:
 class SelfZcChannelDebugEstimator {
 public:
     SelfZcChannelDebugEstimator(size_t fft_size, size_t cp_length)
-        : _fft_size(fft_size),
-          _cp_length(cp_length),
-          _fft_in(fft_size),
-          _fft_out(fft_size) {
-        _fft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_fft_size),
-            reinterpret_cast<fftwf_complex*>(_fft_in.data()),
-            reinterpret_cast<fftwf_complex*>(_fft_out.data()),
-            FFTW_FORWARD,
-            FFTW_MEASURE);
+        : _fft_size(fft_size), _cp_length(cp_length), _fft_in(fft_size), _fft_out(fft_size) {
+        _fft_plan =
+            fftwf_plan_dft_1d(static_cast<int>(_fft_size), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
+                              reinterpret_cast<fftwf_complex*>(_fft_out.data()), FFTW_FORWARD, FFTW_MEASURE);
     }
 
     ~SelfZcChannelDebugEstimator() {
@@ -2235,19 +2036,14 @@ public:
     SelfZcChannelDebugEstimator(const SelfZcChannelDebugEstimator&) = delete;
     SelfZcChannelDebugEstimator& operator=(const SelfZcChannelDebugEstimator&) = delete;
 
-    bool estimate(
-        const AlignedVector& rx_frame,
-        size_t tx_symbol_start,
-        int64_t rx_frame_start_offset,
-        const AlignedVector& tx_zc,
-        AlignedVector& h_est)
-    {
+    bool estimate(const AlignedVector& rx_frame, size_t tx_symbol_start, int64_t rx_frame_start_offset,
+                  const AlignedVector& tx_zc, AlignedVector& h_est) {
         if (_fft_size == 0 || tx_zc.size() < _fft_size || rx_frame.size() < _fft_size) {
             return false;
         }
         const int64_t period = static_cast<int64_t>(rx_frame.size());
-        const int64_t useful_start = static_cast<int64_t>(tx_symbol_start + _cp_length) -
-                                     rx_frame_start_offset;
+        const int64_t useful_start =
+            static_cast<int64_t>(tx_symbol_start + _cp_length) - rx_frame_start_offset;
         int64_t start = useful_start % period;
         if (start < 0) {
             start += period;
@@ -2279,7 +2075,6 @@ private:
     AlignedVector _rx_freq;
     fftwf_plan _fft_plan = nullptr;
 };
-
 
 /**
  * @brief Synchronization Processor.
@@ -2337,53 +2132,47 @@ public:
      * @param zc_freq Pre-generated ZC sequence in frequency domain
      */
     explicit SyncProcessor(size_t data_len, size_t fft_size, size_t cp_length, const AlignedVector& zc_freq)
-        : _symbol_len(fft_size + cp_length),
-          _data_len(data_len),
-          _fft_size(fft_size),
-          _cp_length(cp_length)
-    {
+        : _symbol_len(fft_size + cp_length), _data_len(data_len), _fft_size(fft_size), _cp_length(cp_length) {
         // Calculate FFT size (next power of 2 for linear correlation)
         _fft_len = 1;
         const size_t min_len = data_len + _symbol_len - 1;
-        while (_fft_len < min_len) _fft_len <<= 1;
-        
+        while (_fft_len < min_len)
+            _fft_len <<= 1;
+
         // Allocate buffers
         _x_padded.resize(_fft_len, {0.0f, 0.0f});
         _h_padded.resize(_fft_len, {0.0f, 0.0f});
         _X.resize(_fft_len);
         _H.resize(_fft_len);
         _corr_result.resize(_fft_len);
-        
+
         // Generate sync sequence and prepare _h_padded using provided zc_freq
         prepare_sync_sequence(zc_freq);
-        
+
         // Create FFT plans (use FFTW_MEASURE for optimal performance)
-        _fft_x = fftwf_plan_dft_1d(
-            static_cast<int>(_fft_len),
-            reinterpret_cast<fftwf_complex*>(_x_padded.data()),
-            reinterpret_cast<fftwf_complex*>(_X.data()),
-            FFTW_FORWARD, FFTW_MEASURE);
-        
-        _fft_h = fftwf_plan_dft_1d(
-            static_cast<int>(_fft_len),
-            reinterpret_cast<fftwf_complex*>(_h_padded.data()),
-            reinterpret_cast<fftwf_complex*>(_H.data()),
-            FFTW_FORWARD, FFTW_MEASURE);
-        
+        _fft_x =
+            fftwf_plan_dft_1d(static_cast<int>(_fft_len), reinterpret_cast<fftwf_complex*>(_x_padded.data()),
+                              reinterpret_cast<fftwf_complex*>(_X.data()), FFTW_FORWARD, FFTW_MEASURE);
+
+        _fft_h =
+            fftwf_plan_dft_1d(static_cast<int>(_fft_len), reinterpret_cast<fftwf_complex*>(_h_padded.data()),
+                              reinterpret_cast<fftwf_complex*>(_H.data()), FFTW_FORWARD, FFTW_MEASURE);
+
         _ifft_corr = fftwf_plan_dft_1d(
-            static_cast<int>(_fft_len),
-            reinterpret_cast<fftwf_complex*>(_X.data()),
-            reinterpret_cast<fftwf_complex*>(_corr_result.data()),
-            FFTW_BACKWARD, FFTW_MEASURE);
-        
+            static_cast<int>(_fft_len), reinterpret_cast<fftwf_complex*>(_X.data()),
+            reinterpret_cast<fftwf_complex*>(_corr_result.data()), FFTW_BACKWARD, FFTW_MEASURE);
+
         // Pre-compute FFT of _h_padded
         fftwf_execute(_fft_h);
     }
 
     ~SyncProcessor() {
-        if (_fft_x) fftwf_destroy_plan(_fft_x);
-        if (_fft_h) fftwf_destroy_plan(_fft_h);
-        if (_ifft_corr) fftwf_destroy_plan(_ifft_corr);
+        if (_fft_x)
+            fftwf_destroy_plan(_fft_x);
+        if (_fft_h)
+            fftwf_destroy_plan(_fft_h);
+        if (_ifft_corr)
+            fftwf_destroy_plan(_ifft_corr);
     }
 
     // Non-copyable due to FFTW plans
@@ -2392,21 +2181,11 @@ public:
 
     // Move constructible
     SyncProcessor(SyncProcessor&& other) noexcept
-        : _symbol_len(other._symbol_len),
-          _data_len(other._data_len),
-          _fft_len(other._fft_len),
-          _fft_size(other._fft_size),
-          _cp_length(other._cp_length),
-          _fft_x(other._fft_x),
-          _fft_h(other._fft_h),
-          _ifft_corr(other._ifft_corr),
-          _x_padded(std::move(other._x_padded)),
-          _h_padded(std::move(other._h_padded)),
-          _tx_sync_symbol(std::move(other._tx_sync_symbol)),
-          _X(std::move(other._X)),
-          _H(std::move(other._H)),
-          _corr_result(std::move(other._corr_result))
-    {
+        : _symbol_len(other._symbol_len), _data_len(other._data_len), _fft_len(other._fft_len),
+          _fft_size(other._fft_size), _cp_length(other._cp_length), _fft_x(other._fft_x),
+          _fft_h(other._fft_h), _ifft_corr(other._ifft_corr), _x_padded(std::move(other._x_padded)),
+          _h_padded(std::move(other._h_padded)), _tx_sync_symbol(std::move(other._tx_sync_symbol)),
+          _X(std::move(other._X)), _H(std::move(other._H)), _corr_result(std::move(other._corr_result)) {
         other._fft_x = nullptr;
         other._fft_h = nullptr;
         other._ifft_corr = nullptr;
@@ -2421,32 +2200,15 @@ public:
      * @param max_corr Output: maximum correlation value
      * @param avg_corr Output: average correlation value
      */
-    void find_sync_position(
-        const AlignedVector& sync_data,
-        int& max_pos,
-        float& max_corr,
-        float& avg_corr
-    ) {
-        find_sync_position_in_range(
-            sync_data,
-            0,
-            sync_data.size() >= _symbol_len ? (sync_data.size() - _symbol_len) : 0,
-            max_pos,
-            max_corr,
-            avg_corr);
+    void find_sync_position(const AlignedVector& sync_data, int& max_pos, float& max_corr, float& avg_corr) {
+        find_sync_position_in_range(sync_data, 0,
+                                    sync_data.size() >= _symbol_len ? (sync_data.size() - _symbol_len) : 0,
+                                    max_pos, max_corr, avg_corr);
     }
 
-    void find_sync_position_in_range(
-        const AlignedVector& sync_data,
-        size_t search_start,
-        size_t search_end,
-        int& max_pos,
-        float& max_corr,
-        float& avg_corr
-    ) {
-        const size_t n_windows = sync_data.size() >= _symbol_len
-            ? (sync_data.size() - _symbol_len + 1)
-            : 0;
+    void find_sync_position_in_range(const AlignedVector& sync_data, size_t search_start, size_t search_end,
+                                     int& max_pos, float& max_corr, float& avg_corr) {
+        const size_t n_windows = sync_data.size() >= _symbol_len ? (sync_data.size() - _symbol_len + 1) : 0;
         if (n_windows == 0) {
             max_pos = 0;
             max_corr = 0.0f;
@@ -2487,9 +2249,7 @@ public:
     // take std::norm() for a power spectrum. `data_size` is the length of the
     // buffer that was passed to the correlation call.
     void copy_last_correlation(size_t data_size, AlignedVector& out) const {
-        const size_t n_windows = data_size >= _symbol_len
-            ? (data_size - _symbol_len + 1)
-            : 0;
+        const size_t n_windows = data_size >= _symbol_len ? (data_size - _symbol_len + 1) : 0;
         out.resize(n_windows);
         for (size_t i = 0; i < n_windows; ++i) {
             out[i] = _corr_result[i + _symbol_len - 1];
@@ -2508,15 +2268,8 @@ public:
      * @param out Destination; resized to the actual number of copied samples
      * @return Actual start index used after clamping
      */
-    size_t copy_last_correlation_slice(
-        size_t data_size,
-        size_t start,
-        size_t len,
-        AlignedVector& out) const
-    {
-        const size_t n_windows = data_size >= _symbol_len
-            ? (data_size - _symbol_len + 1)
-            : 0;
+    size_t copy_last_correlation_slice(size_t data_size, size_t start, size_t len, AlignedVector& out) const {
+        const size_t n_windows = data_size >= _symbol_len ? (data_size - _symbol_len + 1) : 0;
         if (n_windows == 0 || len == 0) {
             out.clear();
             return 0;
@@ -2530,12 +2283,8 @@ public:
         return clamped_start;
     }
 
-    static SecSyncCoarseSyncResult detect_sec_sync_symbol(
-        const AlignedVector& data,
-        size_t fft_size,
-        size_t cp_length,
-        double sample_rate
-    ) {
+    static SecSyncCoarseSyncResult detect_sec_sync_symbol(const AlignedVector& data, size_t fft_size,
+                                                          size_t cp_length, double sample_rate) {
         SecSyncCoarseSyncResult result;
         if (fft_size == 0 || sample_rate <= 0.0) {
             return result;
@@ -2598,12 +2347,8 @@ public:
         return result;
     }
 
-    static void apply_cfo_compensation(
-        const AlignedVector& input,
-        double sample_rate,
-        double cfo_hz,
-        AlignedVector& output
-    ) {
+    static void apply_cfo_compensation(const AlignedVector& input, double sample_rate, double cfo_hz,
+                                       AlignedVector& output) {
         output.resize(input.size());
         if (input.empty()) {
             return;
@@ -2620,22 +2365,17 @@ public:
         }
     }
 
-    static CfoTrainingEstimate estimate_cfo_from_training_symbol(
-        const AlignedVector& data,
-        size_t cfo_symbol_start,
-        size_t fft_size,
-        size_t cp_length,
-        size_t period_samples,
-        double sample_rate)
-    {
+    static CfoTrainingEstimate estimate_cfo_from_training_symbol(const AlignedVector& data,
+                                                                 size_t cfo_symbol_start, size_t fft_size,
+                                                                 size_t cp_length, size_t period_samples,
+                                                                 double sample_rate) {
         CfoTrainingEstimate result;
-        if (fft_size == 0 || period_samples == 0 || period_samples >= fft_size ||
-            cp_length + fft_size == 0 || !(sample_rate > 0.0)) {
+        if (fft_size == 0 || period_samples == 0 || period_samples >= fft_size || cp_length + fft_size == 0 ||
+            !(sample_rate > 0.0)) {
             return result;
         }
         const size_t symbol_len = fft_size + cp_length;
-        if (cfo_symbol_start > data.size() ||
-            data.size() - cfo_symbol_start < symbol_len ||
+        if (cfo_symbol_start > data.size() || data.size() - cfo_symbol_start < symbol_len ||
             fft_size <= period_samples) {
             return result;
         }
@@ -2656,13 +2396,9 @@ public:
 
         const double denom = std::max(r0_sum * r1_sum, 1e-12);
         result.metric = static_cast<float>(std::norm(p_sum) / denom);
-        result.cfo_hz =
-            std::arg(p_sum) * sample_rate /
-            (2.0 * M_PI * static_cast<double>(period_samples));
-        result.valid = std::isfinite(result.cfo_hz) &&
-                       std::isfinite(result.metric) &&
-                       r0_sum > 0.0 &&
-                       r1_sum > 0.0;
+        result.cfo_hz = std::arg(p_sum) * sample_rate / (2.0 * M_PI * static_cast<double>(period_samples));
+        result.valid =
+            std::isfinite(result.cfo_hz) && std::isfinite(result.metric) && r0_sum > 0.0 && r1_sum > 0.0;
         return result;
     }
 
@@ -2679,12 +2415,11 @@ public:
      * @param min_metric Minimum normalized correlation for each enabled field.
      * @return Field metrics and whether the complete configured preamble matches.
      */
-    static PreambleValidation validate_sync_preamble(
-        const AlignedVector& data, size_t main_zc_start,
-        size_t fft_size, size_t cp_length,
-        bool require_repeated_zc, bool require_cfo_training,
-        size_t period_samples, double sample_rate, float min_metric = 0.10f)
-    {
+    static PreambleValidation validate_sync_preamble(const AlignedVector& data, size_t main_zc_start,
+                                                     size_t fft_size, size_t cp_length,
+                                                     bool require_repeated_zc, bool require_cfo_training,
+                                                     size_t period_samples, double sample_rate,
+                                                     float min_metric = 0.10f) {
         PreambleValidation result;
         if (fft_size == 0 || cp_length > std::numeric_limits<size_t>::max() - fft_size ||
             !std::isfinite(min_metric) || min_metric < 0.0f || min_metric >= 1.0f) {
@@ -2701,7 +2436,7 @@ public:
             const size_t first = main_zc_start - symbol_len + cp_length;
             const size_t second = main_zc_start + cp_length;
             double corr_re = 0.0, corr_im = 0.0, energy0 = 0.0, energy1 = 0.0;
-            #pragma omp simd reduction(+:corr_re,corr_im,energy0,energy1)
+#pragma omp simd reduction(+ : corr_re, corr_im, energy0, energy1)
             for (size_t i = 0; i < fft_size; ++i) {
                 const double ar = data[first + i].real(), ai = data[first + i].imag();
                 const double br = data[second + i].real(), bi = data[second + i].imag();
@@ -2713,17 +2448,15 @@ public:
             if (!(energy0 > 0.0) || !(energy1 > 0.0)) {
                 return result;
             }
-            result.repeated_zc_metric = static_cast<float>(
-                (corr_re * corr_re + corr_im * corr_im) / (energy0 * energy1));
-            if (!std::isfinite(result.repeated_zc_metric) ||
-                result.repeated_zc_metric <= min_metric) {
+            result.repeated_zc_metric =
+                static_cast<float>((corr_re * corr_re + corr_im * corr_im) / (energy0 * energy1));
+            if (!std::isfinite(result.repeated_zc_metric) || result.repeated_zc_metric <= min_metric) {
                 return result;
             }
         }
         if (require_cfo_training) {
             const auto training = estimate_cfo_from_training_symbol(
-                data, main_zc_start + symbol_len, fft_size, cp_length,
-                period_samples, sample_rate);
+                data, main_zc_start + symbol_len, fft_size, cp_length, period_samples, sample_rate);
             result.cfo_training_metric = training.metric;
             if (!training.valid || !std::isfinite(training.metric) || training.metric <= min_metric) {
                 return result;
@@ -2733,10 +2466,7 @@ public:
         return result;
     }
 
-    static bool select_alias_closest_to_cfo_reference(
-        SecSyncRefineResult& result,
-        double reference_cfo_hz)
-    {
+    static bool select_alias_closest_to_cfo_reference(SecSyncRefineResult& result, double reference_cfo_hz) {
         if (!std::isfinite(reference_cfo_hz) || result.alias_candidates.empty()) {
             return false;
         }
@@ -2767,53 +2497,36 @@ public:
         return true;
     }
 
-    SecSyncRefineResult refine_sync_cfo_alias(
-        const AlignedVector& sync_data,
-        double modulo_cfo_hz,
-        double alias_period_hz,
-        double sample_rate,
-        size_t search_start,
-        size_t search_end,
-        int max_alias_index,
-        AlignedVector& cfo_compensated_buffer,
-        bool collect_alias_candidates = false
-    ) const {
+    SecSyncRefineResult refine_sync_cfo_alias(const AlignedVector& sync_data, double modulo_cfo_hz,
+                                              double alias_period_hz, double sample_rate, size_t search_start,
+                                              size_t search_end, int max_alias_index,
+                                              AlignedVector& cfo_compensated_buffer,
+                                              bool collect_alias_candidates = false) const {
         SecSyncRefineResult best;
-        if (!std::isfinite(modulo_cfo_hz) || !(alias_period_hz > 0.0) ||
-            !(sample_rate > 0.0) || _symbol_len == 0) {
+        if (!std::isfinite(modulo_cfo_hz) || !(alias_period_hz > 0.0) || !(sample_rate > 0.0) ||
+            _symbol_len == 0) {
             return best;
         }
 
         const int alias_span = std::max(0, max_alias_index);
         bool have_candidate = false;
         for (int alias = -alias_span; alias <= alias_span; ++alias) {
-            const double candidate_cfo_hz =
-                modulo_cfo_hz + static_cast<double>(alias) * alias_period_hz;
-            apply_cfo_compensation(
-                sync_data,
-                sample_rate,
-                candidate_cfo_hz,
-                cfo_compensated_buffer);
+            const double candidate_cfo_hz = modulo_cfo_hz + static_cast<double>(alias) * alias_period_hz;
+            apply_cfo_compensation(sync_data, sample_rate, candidate_cfo_hz, cfo_compensated_buffer);
 
             int trial_pos = 0;
             float trial_max_corr = 0.0f;
             float trial_avg_corr = 0.0f;
-            find_sync_position_in_range_direct(
-                cfo_compensated_buffer,
-                search_start,
-                search_end,
-                trial_pos,
-                trial_max_corr,
-                trial_avg_corr);
+            find_sync_position_in_range_direct(cfo_compensated_buffer, search_start, search_end, trial_pos,
+                                               trial_max_corr, trial_avg_corr);
             SecSyncRefineResult::AliasCandidate candidate;
             candidate.alias_index = alias;
             candidate.max_pos = trial_pos;
             candidate.max_corr = trial_max_corr;
             candidate.avg_corr = trial_avg_corr;
             candidate.cfo_hz = candidate_cfo_hz;
-            candidate.valid = std::isfinite(trial_max_corr) &&
-                              std::isfinite(trial_avg_corr) &&
-                              trial_avg_corr > 0.0f;
+            candidate.valid =
+                std::isfinite(trial_max_corr) && std::isfinite(trial_avg_corr) && trial_avg_corr > 0.0f;
             if (collect_alias_candidates) {
                 best.alias_candidates.push_back(candidate);
             }
@@ -2833,29 +2546,18 @@ public:
         return best;
     }
 
-    SecSyncRefineResult refine_sec_sync_with_alias_search(
-        const AlignedVector& sync_data,
-        const SecSyncCoarseSyncResult& coarse,
-        double sample_rate,
-        size_t search_start,
-        size_t search_end,
-        int max_alias_index,
-        AlignedVector& cfo_compensated_buffer,
-        bool collect_alias_candidates = false
-    ) const {
+    SecSyncRefineResult refine_sec_sync_with_alias_search(const AlignedVector& sync_data,
+                                                          const SecSyncCoarseSyncResult& coarse,
+                                                          double sample_rate, size_t search_start,
+                                                          size_t search_end, int max_alias_index,
+                                                          AlignedVector& cfo_compensated_buffer,
+                                                          bool collect_alias_candidates = false) const {
         if (!coarse.valid || _symbol_len == 0) {
             return SecSyncRefineResult{};
         }
         return refine_sync_cfo_alias(
-            sync_data,
-            coarse.coarse_cfo_hz,
-            sample_rate / static_cast<double>(_symbol_len),
-            sample_rate,
-            search_start,
-            search_end,
-            max_alias_index,
-            cfo_compensated_buffer,
-            collect_alias_candidates);
+            sync_data, coarse.coarse_cfo_hz, sample_rate / static_cast<double>(_symbol_len), sample_rate,
+            search_start, search_end, max_alias_index, cfo_compensated_buffer, collect_alias_candidates);
     }
 
     /**
@@ -2870,39 +2572,31 @@ public:
      * @param fft_size FFT size
      * @return Phase difference (in radians)
      */
-    static double estimate_cfo_phase(
-        const AlignedVector& data,
-        size_t start_pos,
-        size_t available_symbols,
-        size_t symbol_len,
-        size_t cp_length,
-        size_t fft_size
-    ) {
+    static double estimate_cfo_phase(const AlignedVector& data, size_t start_pos, size_t available_symbols,
+                                     size_t symbol_len, size_t cp_length, size_t fft_size) {
         double total_real = 0.0;
         double total_imag = 0.0;
-        
+
         for (size_t sym = 0; sym < available_symbols; ++sym) {
             const size_t pos = start_pos + sym * symbol_len;
-            
+
             double sym_real = 0.0;
             double sym_imag = 0.0;
-            
-            #pragma omp simd reduction(+:sym_real, sym_imag)
+
+#pragma omp simd reduction(+ : sym_real, sym_imag)
             for (size_t i = 0; i < cp_length; ++i) {
                 const auto& cp_sample = data[pos + i];
                 const auto& tail_sample = data[pos + i + fft_size];
-                
+
                 // conj(cp_sample) * tail_sample
-                sym_real += cp_sample.real() * tail_sample.real() + 
-                            cp_sample.imag() * tail_sample.imag();
-                sym_imag += cp_sample.real() * tail_sample.imag() - 
-                            cp_sample.imag() * tail_sample.real();
+                sym_real += cp_sample.real() * tail_sample.real() + cp_sample.imag() * tail_sample.imag();
+                sym_imag += cp_sample.real() * tail_sample.imag() - cp_sample.imag() * tail_sample.real();
             }
-            
+
             total_real += sym_real;
             total_imag += sym_imag;
         }
-        
+
         return std::atan2(total_imag, total_real);
     }
 
@@ -2915,17 +2609,10 @@ public:
     }
 
 private:
-    void find_sync_position_in_range_direct(
-        const AlignedVector& sync_data,
-        size_t search_start,
-        size_t search_end,
-        int& max_pos,
-        float& max_corr,
-        float& avg_corr
-    ) const {
-        const size_t n_windows = sync_data.size() >= _symbol_len
-            ? (sync_data.size() - _symbol_len + 1)
-            : 0;
+    void find_sync_position_in_range_direct(const AlignedVector& sync_data, size_t search_start,
+                                            size_t search_end, int& max_pos, float& max_corr,
+                                            float& avg_corr) const {
+        const size_t n_windows = sync_data.size() >= _symbol_len ? (sync_data.size() - _symbol_len + 1) : 0;
         if (n_windows == 0 || _tx_sync_symbol.size() != _symbol_len) {
             max_pos = 0;
             max_corr = 0.0f;
@@ -2972,7 +2659,7 @@ private:
 
         fftwf_execute(_fft_x);
 
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _fft_len; ++i) {
             _X[i] *= _H[i];
         }
@@ -2980,7 +2667,7 @@ private:
         fftwf_execute(_ifft_corr);
 
         const float norm_factor = 1.0f / static_cast<float>(_fft_len);
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _fft_len; ++i) {
             _corr_result[i] *= norm_factor;
         }
@@ -2992,28 +2679,25 @@ private:
      */
     void prepare_sync_sequence(AlignedVector zc_freq) {
         const int N = static_cast<int>(_fft_size);
-        
+
         // Execute IFFT to get time-domain sync symbol
         AlignedVector ifft_out(N);
-        fftwf_plan plan = fftwf_plan_dft_1d(
-            N,
-            reinterpret_cast<fftwf_complex*>(zc_freq.data()),
-            reinterpret_cast<fftwf_complex*>(ifft_out.data()),
-            FFTW_BACKWARD, FFTW_ESTIMATE
-        );
+        fftwf_plan plan = fftwf_plan_dft_1d(N, reinterpret_cast<fftwf_complex*>(zc_freq.data()),
+                                            reinterpret_cast<fftwf_complex*>(ifft_out.data()), FFTW_BACKWARD,
+                                            FFTW_ESTIMATE);
         fftwf_execute(plan);
         fftwf_destroy_plan(plan);
-        
+
         // Add cyclic prefix to create tx_sync_symbol
         _tx_sync_symbol.resize(_symbol_len);
         if (_cp_length > 0) {
             std::copy(ifft_out.end() - _cp_length, ifft_out.end(), _tx_sync_symbol.begin());
         }
         std::copy(ifft_out.begin(), ifft_out.end(), _tx_sync_symbol.begin() + _cp_length);
-        
-        // Prepare reversed and conjugated sync sequence in _h_padded
-        // corr[i] = sum_j rx[i+j]*conj(sync[j]) = conv(rx, conj(sync_reversed))
-        #pragma omp simd simdlen(16)
+
+// Prepare reversed and conjugated sync sequence in _h_padded
+// corr[i] = sum_j rx[i+j]*conj(sync[j]) = conv(rx, conj(sync_reversed))
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _symbol_len; ++i) {
             _h_padded[i] = std::conj(_tx_sync_symbol[_symbol_len - 1 - i]);
         }
@@ -3024,21 +2708,20 @@ private:
     size_t _fft_len;
     size_t _fft_size;
     size_t _cp_length;
-    
+
     // FFT plans
     fftwf_plan _fft_x = nullptr;
     fftwf_plan _fft_h = nullptr;
     fftwf_plan _ifft_corr = nullptr;
-    
+
     // Work buffers
     AlignedVector _x_padded;
-    AlignedVector _h_padded;  // Pre-computed: reversed + conjugated sync sequence
+    AlignedVector _h_padded; // Pre-computed: reversed + conjugated sync sequence
     AlignedVector _tx_sync_symbol;
     AlignedVector _X;
-    AlignedVector _H;         // Pre-computed: FFT of _h_padded
+    AlignedVector _H; // Pre-computed: FFT of _h_padded
     AlignedVector _corr_result;
 };
-
 
 /**
  * @brief QPSK LLR Processor.
@@ -3055,14 +2738,12 @@ public:
      * @param zc_freq Known ZC sequence in frequency domain
      * @return Estimated noise variance
      */
-    static double estimate_noise_variance(
-        const std::vector<AlignedVector>& symbols,
-        const std::vector<size_t>& pilot_positions,
-        const AlignedVector& zc_freq
-    ) {
+    static double estimate_noise_variance(const std::vector<AlignedVector>& symbols,
+                                          const std::vector<size_t>& pilot_positions,
+                                          const AlignedVector& zc_freq) {
         double err_power_acc = 0.0;
         size_t err_count = 0;
-        
+
         for (const auto& sym : symbols) {
             for (auto p : pilot_positions) {
                 if (p < sym.size()) {
@@ -3074,37 +2755,34 @@ public:
                 }
             }
         }
-        
+
         if (err_count > 8) {
             double noise_var = err_power_acc / err_count;
             return std::max(noise_var, 1e-6);
         }
-        return 0.5;  // Default value
+        return 0.5; // Default value
     }
 
     /**
      * @brief Compute LLR values for QPSK symbols.
      */
-    static void compute_llr(
-        const std::vector<AlignedVector>& symbols,
-        const std::vector<size_t>& data_indices,
-        float llr_scale,
-        AlignedFloatVector& llr_output
-    ) {
+    static void compute_llr(const std::vector<AlignedVector>& symbols,
+                            const std::vector<size_t>& data_indices, float llr_scale,
+                            AlignedFloatVector& llr_output) {
         const size_t num_data_sc = data_indices.size();
         const size_t total_llr = symbols.size() * num_data_sc * 2;
         llr_output.resize(total_llr);
-        
+
         float* __restrict__ llr_ptr = llr_output.data();
-        
+
         for (size_t sym_idx = 0; sym_idx < symbols.size(); ++sym_idx) {
             const auto* __restrict__ sym_ptr = symbols[sym_idx].data();
             float* __restrict__ out_ptr = llr_ptr + sym_idx * num_data_sc * 2;
-            
+
             // No omp simd: sym_ptr[data_indices[i]] is a gather; scalar matches it.
             for (size_t i = 0; i < num_data_sc; ++i) {
                 const size_t k = data_indices[i];
-                out_ptr[i * 2]     = sym_ptr[k].real() * llr_scale;
+                out_ptr[i * 2] = sym_ptr[k].real() * llr_scale;
                 out_ptr[i * 2 + 1] = sym_ptr[k].imag() * llr_scale;
             }
         }
@@ -3113,28 +2791,24 @@ public:
     /**
      * @brief Compute LLR values directly to pre-allocated output buffer.
      */
-    static void compute_llr_to_buffer(
-        const std::vector<AlignedVector>& symbols,
-        const std::vector<size_t>& data_indices,
-        float llr_scale,
-        float* __restrict__ llr_output
-    ) {
+    static void compute_llr_to_buffer(const std::vector<AlignedVector>& symbols,
+                                      const std::vector<size_t>& data_indices, float llr_scale,
+                                      float* __restrict__ llr_output) {
         const size_t num_data_sc = data_indices.size();
-        
+
         for (size_t sym_idx = 0; sym_idx < symbols.size(); ++sym_idx) {
             const auto* __restrict__ sym_ptr = symbols[sym_idx].data();
             float* __restrict__ out_ptr = llr_output + sym_idx * num_data_sc * 2;
-            
+
             // No omp simd: sym_ptr[data_indices[i]] is a gather; scalar matches it.
             for (size_t i = 0; i < num_data_sc; ++i) {
                 const size_t k = data_indices[i];
-                out_ptr[i * 2]     = sym_ptr[k].real() * llr_scale;
+                out_ptr[i * 2] = sym_ptr[k].real() * llr_scale;
                 out_ptr[i * 2 + 1] = sym_ptr[k].imag() * llr_scale;
             }
         }
     }
 };
-
 
 /**
  * @brief Frequency Offset Estimator.
@@ -3163,17 +2837,12 @@ public:
      *        present, pairs touching masked symbols are ignored.
      * @return true if at least one valid symbol pair and pilot were used.
      */
-    static bool compute_pilot_phase_diff(
-        const std::vector<AlignedVector>& symbols,
-        const std::vector<size_t>& pilot_positions,
-        size_t fft_size,
-        size_t sync_pos,
-        std::vector<int>& pilot_indices,
-        std::vector<float>& avg_phase_diff,
-        std::vector<float>& weights,
-        const std::vector<int>* actual_symbol_indices = nullptr,
-        const std::vector<uint8_t>* skip_actual_symbol_mask = nullptr
-    ) {
+    static bool compute_pilot_phase_diff(const std::vector<AlignedVector>& symbols,
+                                         const std::vector<size_t>& pilot_positions, size_t fft_size,
+                                         size_t sync_pos, std::vector<int>& pilot_indices,
+                                         std::vector<float>& avg_phase_diff, std::vector<float>& weights,
+                                         const std::vector<int>* actual_symbol_indices = nullptr,
+                                         const std::vector<uint8_t>* skip_actual_symbol_mask = nullptr) {
         const size_t num_pilots = pilot_positions.size();
         pilot_indices.resize(num_pilots);
         avg_phase_diff.resize(num_pilots);
@@ -3182,14 +2851,12 @@ public:
         if (symbols.empty() || num_pilots == 0) {
             return false;
         }
-        if (actual_symbol_indices != nullptr &&
-            actual_symbol_indices->size() != symbols.size()) {
+        if (actual_symbol_indices != nullptr && actual_symbol_indices->size() != symbols.size()) {
             return false;
         }
 
         const bool use_actual_symbols = (actual_symbol_indices != nullptr);
-        const size_t first_pair =
-            use_actual_symbols ? 0 : std::min(sync_pos, symbols.size());
+        const size_t first_pair = use_actual_symbols ? 0 : std::min(sync_pos, symbols.size());
         auto pair_allowed = [&](size_t current_idx, size_t next_idx) {
             if (!use_actual_symbols) {
                 return true;
@@ -3208,8 +2875,7 @@ public:
                 next_sym >= skip_actual_symbol_mask->size()) {
                 return false;
             }
-            return (*skip_actual_symbol_mask)[current_sym] == 0 &&
-                   (*skip_actual_symbol_mask)[next_sym] == 0;
+            return (*skip_actual_symbol_mask)[current_sym] == 0 && (*skip_actual_symbol_mask)[next_sym] == 0;
         };
 
         size_t pair_count = 0;
@@ -3223,7 +2889,7 @@ public:
         }
 
         bool used_pilot = false;
-        
+
         for (size_t j = 0; j < num_pilots; ++j) {
             auto pilot_index = pilot_positions[j];
             std::complex<double> next_current_sum(0.0, 0.0);
@@ -3242,15 +2908,15 @@ public:
                     continue;
                 }
                 std::complex<float> current_pilot = symbols[i][pilot_index];
-                std::complex<float> next_pilot = symbols[i+1][pilot_index];
+                std::complex<float> next_pilot = symbols[i + 1][pilot_index];
                 next_current_sum += std::conj(current_pilot) * next_pilot;
             }
-            
+
             avg_phase_diff[j] = static_cast<float>(std::arg(next_current_sum));
-            
+
             // Convert to actual frequency index (-fft_size/2 to fft_size/2-1)
             int freq_index = static_cast<int>(pilot_index);
-            if (freq_index >= static_cast<int>(fft_size)/2) {
+            if (freq_index >= static_cast<int>(fft_size) / 2) {
                 freq_index -= static_cast<int>(fft_size);
             }
             pilot_indices[j] = freq_index;
@@ -3283,7 +2949,7 @@ class CfoErrorEwma {
 public:
     struct Params {
         bool enable = true;
-        double alpha = 0.02;  // 0..1; higher = faster tracking / less smoothing
+        double alpha = 0.02; // 0..1; higher = faster tracking / less smoothing
     };
 
     struct UpdateResult {
@@ -3395,37 +3061,15 @@ public:
     /** Minimum continuous fault interval before an automatic stage downgrade. */
     static constexpr double kDegradationHoldS = 10.0;
 
-    enum class ModePolicy {
-        Auto,
-        Freq,
-        Phase,
-        PpsPhase
-    };
+    enum class ModePolicy { Auto, Freq, Phase, PpsPhase };
 
-    enum class ActiveMode {
-        Off,
-        FreqAlign,
-        PhaseLock
-    };
+    enum class ActiveMode { Off, FreqAlign, PhaseLock };
 
-    enum class FrequencySource {
-        None,
-        Cfo,
-        ToSlope
-    };
+    enum class FrequencySource { None, Cfo, ToSlope };
 
-    enum class FllFastControlMode {
-        Pi,
-        HalfStep
-    };
+    enum class FllFastControlMode { Pi, HalfStep };
 
-    enum class Stage {
-        Coarse,
-        FllFast,
-        FllSlow,
-        Phase,
-        Freeze
-    };
+    enum class Stage { Coarse, FllFast, FllSlow, Phase, Freeze };
 
     enum class TransitionReason {
         None,
@@ -3442,11 +3086,7 @@ public:
         ControlFrozen
     };
 
-    enum class ReacquisitionAction {
-        Waiting,
-        Preserved,
-        Reset
-    };
+    enum class ReacquisitionAction { Waiting, Preserved, Reset };
 
     struct ReacquisitionResult {
         ReacquisitionAction action = ReacquisitionAction::Preserved;
@@ -3454,11 +3094,7 @@ public:
         double elapsed_s = 0.0;
     };
 
-    enum class SetpointMode {
-        FreezeOnLock,
-        Zero,
-        Fixed
-    };
+    enum class SetpointMode { FreezeOnLock, Zero, Fixed };
 
     struct Params {
         ModePolicy policy = ModePolicy::Auto;
@@ -3515,7 +3151,7 @@ public:
         bool to_is_new = false;
         bool pps_phase_valid = false;
         double pps_phase_error_samples = 0.0; ///< P_U-P_B, target zero
-        bool phase_control_ready = true; ///< false while one-shot AP is pending
+        bool phase_control_ready = true;      ///< false while one-shot AP is pending
         bool allow_control = true;
     };
 
@@ -3555,9 +3191,7 @@ public:
     /**
      * @brief Reset observations and loop stages while retaining the command.
      */
-    void reset() {
-        reset_tracking_at_command(u_ppm_);
-    }
+    void reset() { reset_tracking_at_command(u_ppm_); }
 
     /**
      * @brief Reset observations and loop stages while retaining the DAC command.
@@ -3569,10 +3203,8 @@ public:
     void reset_tracking_at_command(double retained_command_ppm) {
         stage_ = params_.coarse_enable ? Stage::Coarse : Stage::FllFast;
         u_ppm_ = std::isfinite(retained_command_ppm)
-            ? clamp(retained_command_ppm,
-                    -params_.max_abs_u_ppm,
-                    params_.max_abs_u_ppm)
-            : 0.0;
+                     ? clamp(retained_command_ppm, -params_.max_abs_u_ppm, params_.max_abs_u_ppm)
+                     : 0.0;
         prev_control_error_ = 0.0;
         has_prev_error_ = false;
         stable_time_s_ = 0.0;
@@ -3608,14 +3240,10 @@ public:
     }
 
     /** @brief Freeze loop time and retain the active stage during sync search. */
-    void begin_reacquisition_hold() {
-        begin_reacquisition_hold_at(std::chrono::steady_clock::now());
-    }
+    void begin_reacquisition_hold() { begin_reacquisition_hold_at(std::chrono::steady_clock::now()); }
 
     /** @brief Deterministic-time overload for reacquisition tests. */
-    void begin_reacquisition_hold_at(
-        std::chrono::steady_clock::time_point now)
-    {
+    void begin_reacquisition_hold_at(std::chrono::steady_clock::time_point now) {
         if (!reacquisition_hold_active_) {
             reacquisition_hold_active_ = true;
             reacquisition_started_ = now;
@@ -3633,29 +3261,20 @@ public:
      * observation. A hold longer than @p preserve_mode_s resets loop stages
      * while retaining the current DAC command.
      */
-    ReacquisitionResult prepare_reacquisition_resume(
-        const Observation& obs,
-        double preserve_mode_s)
-    {
-        return prepare_reacquisition_resume_at(
-            obs, preserve_mode_s, std::chrono::steady_clock::now());
+    ReacquisitionResult prepare_reacquisition_resume(const Observation& obs, double preserve_mode_s) {
+        return prepare_reacquisition_resume_at(obs, preserve_mode_s, std::chrono::steady_clock::now());
     }
 
     /** @brief Deterministic-time overload for reacquisition tests. */
-    ReacquisitionResult prepare_reacquisition_resume_at(
-        const Observation& obs,
-        double preserve_mode_s,
-        std::chrono::steady_clock::time_point now)
-    {
+    ReacquisitionResult prepare_reacquisition_resume_at(const Observation& obs, double preserve_mode_s,
+                                                        std::chrono::steady_clock::time_point now) {
         ReacquisitionResult result;
         result.previous_stage = stage_;
         if (!reacquisition_hold_active_) {
             return result;
         }
 
-        result.elapsed_s = std::max(
-            0.0,
-            std::chrono::duration<double>(now - reacquisition_started_).count());
+        result.elapsed_s = std::max(0.0, std::chrono::duration<double>(now - reacquisition_started_).count());
         if (result.elapsed_s > std::max(preserve_mode_s, 0.0)) {
             const double retained_command_ppm = u_ppm_;
             reset_tracking_at_command(retained_command_ppm);
@@ -3667,8 +3286,7 @@ public:
         // its TO/PPS anchor. update_at(allow_control=false) may ingest that
         // anchor while the original stage remains frozen.
         if (stage_ == Stage::Phase &&
-            (!phase_observation_is_fresh(obs) ||
-             (!uses_pps_phase() && !to_setpoint_valid_))) {
+            (!phase_observation_is_fresh(obs) || (!uses_pps_phase() && !to_setpoint_valid_))) {
             result.action = ReacquisitionAction::Waiting;
             return result;
         }
@@ -3680,9 +3298,7 @@ public:
     }
 
     /** @return True while a synchronization reacquisition hold is pending. */
-    bool reacquisition_hold_active() const {
-        return reacquisition_hold_active_;
-    }
+    bool reacquisition_hold_active() const { return reacquisition_hold_active_; }
 
     double command_ppm() const { return u_ppm_; }
     Stage stage() const { return stage_; }
@@ -3692,9 +3308,7 @@ public:
             applied_delta_ppm = 0.0;
         }
         const double before = u_ppm_;
-        u_ppm_ = clamp(u_ppm_ + applied_delta_ppm,
-                       -params_.max_abs_u_ppm,
-                       params_.max_abs_u_ppm);
+        u_ppm_ = clamp(u_ppm_ + applied_delta_ppm, -params_.max_abs_u_ppm, params_.max_abs_u_ppm);
         const double committed = u_ppm_ - before;
         last_applied_delta_ppm_ = committed;
         refresh_debug_state();
@@ -3704,88 +3318,113 @@ public:
 
     static int stage_code(Stage s) {
         switch (s) {
-            case Stage::Coarse: return 0;
-            case Stage::FllFast: return 1;
-            case Stage::FllSlow: return 2;
-            case Stage::Phase: return 3;
-            case Stage::Freeze: return 4;
+        case Stage::Coarse:
+            return 0;
+        case Stage::FllFast:
+            return 1;
+        case Stage::FllSlow:
+            return 2;
+        case Stage::Phase:
+            return 3;
+        case Stage::Freeze:
+            return 4;
         }
         return 4;
     }
 
     static const char* mode_policy_name(ModePolicy p) {
         switch (p) {
-            case ModePolicy::Auto: return "auto";
-            case ModePolicy::Freq: return "freq";
-            case ModePolicy::Phase: return "phase";
-            case ModePolicy::PpsPhase: return "pps_phase";
+        case ModePolicy::Auto:
+            return "auto";
+        case ModePolicy::Freq:
+            return "freq";
+        case ModePolicy::Phase:
+            return "phase";
+        case ModePolicy::PpsPhase:
+            return "pps_phase";
         }
         return "auto";
     }
 
     static const char* active_mode_name(ActiveMode m) {
         switch (m) {
-            case ActiveMode::Off: return "off";
-            case ActiveMode::FreqAlign: return "freq";
-            case ActiveMode::PhaseLock: return "phase";
+        case ActiveMode::Off:
+            return "off";
+        case ActiveMode::FreqAlign:
+            return "freq";
+        case ActiveMode::PhaseLock:
+            return "phase";
         }
         return "off";
     }
 
     static const char* frequency_source_name(FrequencySource source) {
         switch (source) {
-            case FrequencySource::None: return "none";
-            case FrequencySource::Cfo: return "cfo";
-            case FrequencySource::ToSlope: return "to_slope";
+        case FrequencySource::None:
+            return "none";
+        case FrequencySource::Cfo:
+            return "cfo";
+        case FrequencySource::ToSlope:
+            return "to_slope";
         }
         return "none";
     }
 
     static const char* stage_name(Stage s) {
         switch (s) {
-            case Stage::Coarse: return "coarse";
-            case Stage::FllFast: return "fll_fast";
-            case Stage::FllSlow: return "fll_slow";
-            case Stage::Phase: return "phase";
-            case Stage::Freeze: return "freeze";
+        case Stage::Coarse:
+            return "coarse";
+        case Stage::FllFast:
+            return "fll_fast";
+        case Stage::FllSlow:
+            return "fll_slow";
+        case Stage::Phase:
+            return "phase";
+        case Stage::Freeze:
+            return "freeze";
         }
         return "freeze";
     }
 
     static const char* transition_reason_name(TransitionReason reason) {
         switch (reason) {
-            case TransitionReason::None: return "none";
-            case TransitionReason::Reset: return "reset";
-            case TransitionReason::CoarseComplete: return "coarse_complete";
-            case TransitionReason::CoarseOvershoot: return "coarse_overshoot";
-            case TransitionReason::FllStable: return "fll_stable";
-            case TransitionReason::FllUnstable: return "fll_unstable";
-            case TransitionReason::PhaseReady: return "phase_ready";
-            case TransitionReason::PhaseSfoConfirmed: return "phase_sfo_confirmed";
-            case TransitionReason::ToStale: return "to_stale";
-            case TransitionReason::ToJump: return "to_jump";
-            case TransitionReason::FrequencySourceChanged: return "frequency_source_changed";
-            case TransitionReason::ControlFrozen: return "control_frozen";
+        case TransitionReason::None:
+            return "none";
+        case TransitionReason::Reset:
+            return "reset";
+        case TransitionReason::CoarseComplete:
+            return "coarse_complete";
+        case TransitionReason::CoarseOvershoot:
+            return "coarse_overshoot";
+        case TransitionReason::FllStable:
+            return "fll_stable";
+        case TransitionReason::FllUnstable:
+            return "fll_unstable";
+        case TransitionReason::PhaseReady:
+            return "phase_ready";
+        case TransitionReason::PhaseSfoConfirmed:
+            return "phase_sfo_confirmed";
+        case TransitionReason::ToStale:
+            return "to_stale";
+        case TransitionReason::ToJump:
+            return "to_jump";
+        case TransitionReason::FrequencySourceChanged:
+            return "frequency_source_changed";
+        case TransitionReason::ControlFrozen:
+            return "control_frozen";
         }
         return "none";
     }
 
-    UpdateResult update(const Observation& obs) {
-        return update_at(obs, std::chrono::steady_clock::now());
-    }
+    UpdateResult update(const Observation& obs) { return update_at(obs, std::chrono::steady_clock::now()); }
 
-    UpdateResult update_at(
-        const Observation& obs,
-        std::chrono::steady_clock::time_point now)
-    {
+    UpdateResult update_at(const Observation& obs, std::chrono::steady_clock::time_point now) {
         UpdateResult out;
         out.command_ppm = u_ppm_;
         out.stage = stage_;
-        out.cfo_error_ppm =
-            obs.cfo_valid && std::isfinite(obs.cfo_ppm) ? obs.cfo_ppm : 0.0;
+        out.cfo_error_ppm = obs.cfo_valid && std::isfinite(obs.cfo_ppm) ? obs.cfo_ppm : 0.0;
         out.to_raw = std::isfinite(obs.to_ue_samples) ? obs.to_ue_samples : 0.0;
-        pps_phase_valid_ =
-            obs.pps_phase_valid && std::isfinite(obs.pps_phase_error_samples);
+        pps_phase_valid_ = obs.pps_phase_valid && std::isfinite(obs.pps_phase_error_samples);
         if (pps_phase_valid_) {
             pps_phase_error_samples_ = obs.pps_phase_error_samples;
         }
@@ -3805,9 +3444,7 @@ public:
         leave_freeze(now);
 
         if (apply_pending_to_event(now, out)) {
-            out.mode = stage_ == Stage::Phase
-                ? ActiveMode::PhaseLock
-                : ActiveMode::FreqAlign;
+            out.mode = stage_ == Stage::Phase ? ActiveMode::PhaseLock : ActiveMode::FreqAlign;
             out.stage = stage_;
             out.command_ppm = u_ppm_;
             populate_to_debug(out);
@@ -3817,15 +3454,12 @@ public:
 
         const bool phase_observation_stale =
             stage_ == Stage::Phase &&
-            (!phase_observation_is_fresh(obs) ||
-             (!uses_pps_phase() && !to_setpoint_valid_));
+            (!phase_observation_is_fresh(obs) || (!uses_pps_phase() && !to_setpoint_valid_));
         if (phase_observation_stale) {
             if (degradation_confirmed(TransitionReason::ToStale, now)) {
                 transition_to(Stage::FllFast, TransitionReason::ToStale, out);
             }
-            out.mode = stage_ == Stage::Phase
-                ? ActiveMode::PhaseLock
-                : ActiveMode::FreqAlign;
+            out.mode = stage_ == Stage::Phase ? ActiveMode::PhaseLock : ActiveMode::FreqAlign;
             out.stage = stage_;
             out.command_ppm = u_ppm_;
             populate_to_debug(out);
@@ -3837,9 +3471,7 @@ public:
             clear_degradation_candidate(TransitionReason::ToJump);
         }
         if (prepare_frequency_source(obs, now, out)) {
-            out.mode = stage_ == Stage::Phase
-                ? ActiveMode::PhaseLock
-                : ActiveMode::FreqAlign;
+            out.mode = stage_ == Stage::Phase ? ActiveMode::PhaseLock : ActiveMode::FreqAlign;
             out.stage = stage_;
             out.command_ppm = u_ppm_;
             populate_to_debug(out);
@@ -3848,23 +3480,21 @@ public:
         }
 
         switch (stage_) {
-            case Stage::Coarse:
-                out = update_coarse(obs, now, out);
-                break;
-            case Stage::FllFast:
-            case Stage::FllSlow:
-                out = update_fll(obs, now, out);
-                break;
-            case Stage::Phase:
-                out = update_phase(obs, now, out);
-                break;
-            case Stage::Freeze:
-                transition_to(Stage::FllFast, TransitionReason::ControlFrozen, out);
-                break;
+        case Stage::Coarse:
+            out = update_coarse(obs, now, out);
+            break;
+        case Stage::FllFast:
+        case Stage::FllSlow:
+            out = update_fll(obs, now, out);
+            break;
+        case Stage::Phase:
+            out = update_phase(obs, now, out);
+            break;
+        case Stage::Freeze:
+            transition_to(Stage::FllFast, TransitionReason::ControlFrozen, out);
+            break;
         }
-        out.mode = stage_ == Stage::Phase
-            ? ActiveMode::PhaseLock
-            : ActiveMode::FreqAlign;
+        out.mode = stage_ == Stage::Phase ? ActiveMode::PhaseLock : ActiveMode::FreqAlign;
         out.stage = stage_;
         out.command_ppm = u_ppm_;
         populate_to_debug(out);
@@ -3918,19 +3548,15 @@ private:
     std::chrono::steady_clock::time_point freeze_started_{};
     bool pending_to_jump_ = false;
     bool pending_to_discontinuity_ = false;
-    static constexpr size_t kTransitionReasonCount =
-        static_cast<size_t>(TransitionReason::ControlFrozen) + 1;
+    static constexpr size_t kTransitionReasonCount = static_cast<size_t>(TransitionReason::ControlFrozen) + 1;
     std::array<bool, kTransitionReasonCount> degradation_pending_{};
-    std::array<std::chrono::steady_clock::time_point,
-               kTransitionReasonCount> degradation_started_{};
+    std::array<std::chrono::steady_clock::time_point, kTransitionReasonCount> degradation_started_{};
     FrequencySource pending_frequency_source_ = FrequencySource::None;
     bool reacquisition_hold_active_ = false;
     std::chrono::steady_clock::time_point reacquisition_started_{};
     UpdateResult debug_state_{};
 
-    static double clamp(double v, double lo, double hi) {
-        return std::max(lo, std::min(hi, v));
-    }
+    static double clamp(double v, double lo, double hi) { return std::max(lo, std::min(hi, v)); }
 
     static Params sanitize_params(const Params& in) {
         Params p = in;
@@ -3953,8 +3579,7 @@ private:
         p.fll_slow_deadzone_ppm = std::max(p.fll_slow_deadzone_ppm, 0.0);
         p.fll_slow_max_slew_ppm_per_s = std::max(p.fll_slow_max_slew_ppm_per_s, 0.0);
         p.fll_slow_enter_abs_ppm = std::max(p.fll_slow_enter_abs_ppm, 0.0);
-        p.fll_fast_enter_abs_ppm =
-            std::max(p.fll_fast_enter_abs_ppm, p.fll_slow_enter_abs_ppm);
+        p.fll_fast_enter_abs_ppm = std::max(p.fll_fast_enter_abs_ppm, p.fll_slow_enter_abs_ppm);
         p.fll_switch_hold_s = std::max(p.fll_switch_hold_s, 0.0);
         p.phase_control_period_s = std::max(p.phase_control_period_s, 0.1);
         p.phase_jump_gate_samples = std::max(p.phase_jump_gate_samples, 0.0);
@@ -3963,38 +3588,30 @@ private:
         p.phase_max_slew_ppm_per_s = std::max(p.phase_max_slew_ppm_per_s, 0.0);
         p.phase_enter_sfo_abs_ppm = std::max(p.phase_enter_sfo_abs_ppm, 0.0);
         p.phase_enter_hold_s = std::max(p.phase_enter_hold_s, 0.0);
-        p.phase_exit_sfo_abs_ppm =
-            std::max(p.phase_exit_sfo_abs_ppm, p.phase_enter_sfo_abs_ppm);
+        p.phase_exit_sfo_abs_ppm = std::max(p.phase_exit_sfo_abs_ppm, p.phase_enter_sfo_abs_ppm);
         p.phase_exit_hold_s = std::max(p.phase_exit_hold_s, kDegradationHoldS);
         return p;
     }
 
-    bool valid_cfo(const Observation& obs) const {
-        return obs.cfo_valid && std::isfinite(obs.cfo_ppm);
-    }
+    bool valid_cfo(const Observation& obs) const { return obs.cfo_valid && std::isfinite(obs.cfo_ppm); }
 
     bool to_is_fresh(const Observation& obs) const {
-        return params_.policy != ModePolicy::Freq &&
-               obs.to_valid && to_anchor_valid_ &&
+        return params_.policy != ModePolicy::Freq && obs.to_valid && to_anchor_valid_ &&
                obs.to_report_age_frames <= params_.phase_max_report_age_frames &&
                std::isfinite(obs.to_ue_samples);
     }
 
-    bool uses_pps_phase() const {
-        return params_.policy == ModePolicy::PpsPhase;
-    }
+    bool uses_pps_phase() const { return params_.policy == ModePolicy::PpsPhase; }
 
     bool phase_observation_is_fresh(const Observation& obs) const {
         if (!to_is_fresh(obs)) {
             return false;
         }
-        return !uses_pps_phase() ||
-            (obs.pps_phase_valid && std::isfinite(obs.pps_phase_error_samples));
+        return !uses_pps_phase() || (obs.pps_phase_valid && std::isfinite(obs.pps_phase_error_samples));
     }
 
     bool mode_b_requested(const Observation& obs) const {
-        if (params_.policy == ModePolicy::Phase ||
-            params_.policy == ModePolicy::PpsPhase) {
+        if (params_.policy == ModePolicy::Phase || params_.policy == ModePolicy::PpsPhase) {
             return true;
         }
         if (params_.policy == ModePolicy::Freq) {
@@ -4016,9 +3633,7 @@ private:
      * already negative-feedback). Negate once for Coarse/FLL so +OCXO ppm
      * reduces the controlled error (same plant-gain convention as Mode A).
      */
-    double mode_b_frequency_error_ppm() const {
-        return -to_slope_ppm_;
-    }
+    double mode_b_frequency_error_ppm() const { return -to_slope_ppm_; }
 
     /**
      * @brief Plant-oriented legacy Phase error from Alignment-continuous TO.
@@ -4051,23 +3666,22 @@ private:
 
     double to_slope_window_s() const {
         switch (stage_) {
-            case Stage::Coarse:
-                return params_.coarse_obs_window_s;
-            case Stage::FllFast:
-                return params_.fll_fast_obs_window_s;
-            case Stage::FllSlow:
-            case Stage::Phase:
-                return params_.fll_slow_obs_window_s;
-            case Stage::Freeze:
-                return params_.fll_fast_obs_window_s;
+        case Stage::Coarse:
+            return params_.coarse_obs_window_s;
+        case Stage::FllFast:
+            return params_.fll_fast_obs_window_s;
+        case Stage::FllSlow:
+        case Stage::Phase:
+            return params_.fll_slow_obs_window_s;
+        case Stage::Freeze:
+            return params_.fll_fast_obs_window_s;
         }
         return params_.fll_fast_obs_window_s;
     }
 
     double max_to_slope_window_s() const {
-        return std::max({params_.coarse_obs_window_s,
-                         params_.fll_fast_obs_window_s,
-                         params_.fll_slow_obs_window_s});
+        return std::max(
+            {params_.coarse_obs_window_s, params_.fll_fast_obs_window_s, params_.fll_slow_obs_window_s});
     }
 
     void clear_to_slope_history() {
@@ -4079,8 +3693,8 @@ private:
     void update_to_slope_estimate(std::chrono::steady_clock::time_point now) {
         const double max_window_s = max_to_slope_window_s();
         while (to_slope_points_.size() > 2) {
-            const double second_age_s = std::chrono::duration<double>(
-                now - to_slope_points_[1].observed_at).count();
+            const double second_age_s =
+                std::chrono::duration<double>(now - to_slope_points_[1].observed_at).count();
             if (second_age_s <= max_window_s) {
                 break;
             }
@@ -4099,16 +3713,16 @@ private:
             first = to_slope_points_.size() - 2;
         } else {
             while (first + 1 < to_slope_points_.size()) {
-                const double next_age_s = std::chrono::duration<double>(
-                    now - to_slope_points_[first + 1].observed_at).count();
+                const double next_age_s =
+                    std::chrono::duration<double>(now - to_slope_points_[first + 1].observed_at).count();
                 if (next_age_s < required_window_s) {
                     break;
                 }
                 ++first;
             }
-            const double coverage_s = std::chrono::duration<double>(
-                to_slope_points_.back().observed_at -
-                to_slope_points_[first].observed_at).count();
+            const double coverage_s = std::chrono::duration<double>(to_slope_points_.back().observed_at -
+                                                                    to_slope_points_[first].observed_at)
+                                          .count();
             if (coverage_s + 1e-12 < required_window_s) {
                 to_slope_ppm_ = 0.0;
                 to_slope_valid_ = false;
@@ -4121,9 +3735,8 @@ private:
         double mean_y = 0.0;
         size_t count = 0;
         for (size_t i = first; i < to_slope_points_.size(); ++i) {
-            const double x = static_cast<double>(
-                to_slope_points_[i].frame_seq - base_frame) *
-                params_.samples_per_frame;
+            const double x =
+                static_cast<double>(to_slope_points_[i].frame_seq - base_frame) * params_.samples_per_frame;
             mean_x += x;
             mean_y += to_slope_points_[i].to_clock;
             ++count;
@@ -4134,31 +3747,26 @@ private:
         double covariance = 0.0;
         double variance = 0.0;
         for (size_t i = first; i < to_slope_points_.size(); ++i) {
-            const double x = static_cast<double>(
-                to_slope_points_[i].frame_seq - base_frame) *
-                params_.samples_per_frame;
+            const double x =
+                static_cast<double>(to_slope_points_[i].frame_seq - base_frame) * params_.samples_per_frame;
             const double dx = x - mean_x;
             covariance += dx * (to_slope_points_[i].to_clock - mean_y);
             variance += dx * dx;
         }
-        to_slope_ppm_ = variance > 0.0
-            ? covariance / variance * 1.0e6
-            : 0.0;
+        to_slope_ppm_ = variance > 0.0 ? covariance / variance * 1.0e6 : 0.0;
         to_slope_valid_ = variance > 0.0 && std::isfinite(to_slope_ppm_);
         if (!to_slope_valid_) {
             to_slope_ppm_ = 0.0;
         }
     }
 
-    void append_to_slope_point(uint64_t frame_seq,
-                               double to_clock,
+    void append_to_slope_point(uint64_t frame_seq, double to_clock,
                                std::chrono::steady_clock::time_point now) {
         to_slope_points_.push_back(ToSlopePoint{frame_seq, to_clock, now});
         update_to_slope_estimate(now);
     }
 
-    bool prepare_frequency_source(const Observation& obs,
-                                  std::chrono::steady_clock::time_point now,
+    bool prepare_frequency_source(const Observation& obs, std::chrono::steady_clock::time_point now,
                                   UpdateResult& out) {
         const FrequencySource selected = selected_frequency_source(obs);
         if (frequency_source_ == FrequencySource::None) {
@@ -4166,12 +3774,10 @@ private:
         } else if (frequency_source_ != selected) {
             if (stage_ == Stage::FllSlow || stage_ == Stage::Phase) {
                 if (pending_frequency_source_ != selected) {
-                    clear_degradation_candidate(
-                        TransitionReason::FrequencySourceChanged);
+                    clear_degradation_candidate(TransitionReason::FrequencySourceChanged);
                     pending_frequency_source_ = selected;
                 }
-                if (!degradation_confirmed(
-                        TransitionReason::FrequencySourceChanged, now)) {
+                if (!degradation_confirmed(TransitionReason::FrequencySourceChanged, now)) {
                     out.frequency_source = frequency_source_;
                     return false;
                 }
@@ -4182,22 +3788,15 @@ private:
             if (coarse_target_valid_) {
                 coarse_target_valid_ = false;
                 coarse_target_ppm_ = u_ppm_;
-                transition_to(
-                    Stage::FllFast,
-                    TransitionReason::FrequencySourceChanged,
-                    out);
+                transition_to(Stage::FllFast, TransitionReason::FrequencySourceChanged, out);
             } else if (stage_ == Stage::FllSlow || stage_ == Stage::Phase) {
-                transition_to(
-                    Stage::FllFast,
-                    TransitionReason::FrequencySourceChanged,
-                    out);
+                transition_to(Stage::FllFast, TransitionReason::FrequencySourceChanged, out);
             } else {
                 out.transition_reason = TransitionReason::FrequencySourceChanged;
             }
         } else {
             pending_frequency_source_ = FrequencySource::None;
-            clear_degradation_candidate(
-                TransitionReason::FrequencySourceChanged);
+            clear_degradation_candidate(TransitionReason::FrequencySourceChanged);
         }
         out.frequency_source = frequency_source_;
         return out.stage_changed;
@@ -4218,10 +3817,7 @@ private:
         phase_exit_time_s_ = 0.0;
     }
 
-    bool degradation_confirmed(
-        TransitionReason reason,
-        std::chrono::steady_clock::time_point now)
-    {
+    bool degradation_confirmed(TransitionReason reason, std::chrono::steady_clock::time_point now) {
         const size_t index = static_cast<size_t>(reason);
         if (index >= kTransitionReasonCount) {
             return false;
@@ -4231,9 +3827,7 @@ private:
             degradation_started_[index] = now;
             return false;
         }
-        return std::chrono::duration<double>(
-                   now - degradation_started_[index]).count() >=
-               kDegradationHoldS;
+        return std::chrono::duration<double>(now - degradation_started_[index]).count() >= kDegradationHoldS;
     }
 
     void clear_degradation_candidate(TransitionReason reason) {
@@ -4283,10 +3877,7 @@ private:
         coarse_target_ppm_ = u_ppm_;
     }
 
-    bool apply_pending_to_event(
-        std::chrono::steady_clock::time_point now,
-        UpdateResult& out)
-    {
+    bool apply_pending_to_event(std::chrono::steady_clock::time_point now, UpdateResult& out) {
         if (!pending_to_jump_ && !pending_to_discontinuity_) {
             return false;
         }
@@ -4300,15 +3891,11 @@ private:
             to_anchor_valid_ = false;
             out.to_jump_rejected = true;
         }
-        if (!uses_pps_phase() &&
-            params_.phase_setpoint_mode == SetpointMode::FreezeOnLock) {
+        if (!uses_pps_phase() && params_.phase_setpoint_mode == SetpointMode::FreezeOnLock) {
             to_setpoint_valid_ = false;
         }
-        const TransitionReason reason = jump
-            ? TransitionReason::ToJump
-            : TransitionReason::ToStale;
-        if ((stage_ == Stage::FllSlow || stage_ == Stage::Phase) &&
-            !degradation_confirmed(reason, now)) {
+        const TransitionReason reason = jump ? TransitionReason::ToJump : TransitionReason::ToStale;
+        if ((stage_ == Stage::FllSlow || stage_ == Stage::Phase) && !degradation_confirmed(reason, now)) {
             return true;
         }
         if (stage_ == Stage::FllFast) {
@@ -4338,8 +3925,7 @@ private:
             pending_to_discontinuity_ = true;
             return;
         }
-        if (!uses_pps_phase() &&
-            params_.phase_setpoint_mode == SetpointMode::FreezeOnLock) {
+        if (!uses_pps_phase() && params_.phase_setpoint_mode == SetpointMode::FreezeOnLock) {
             to_setpoint_valid_ = false;
         }
         if (stage_ == Stage::Phase || stage_ == Stage::FllSlow) {
@@ -4351,14 +3937,11 @@ private:
         debug_state_.command_ppm = u_ppm_;
         debug_state_.applied_delta_ppm = last_applied_delta_ppm_;
         debug_state_.coarse_target_ppm = coarse_target_ppm_;
-        debug_state_.coarse_outstanding_ppm =
-            coarse_target_valid_ ? coarse_target_ppm_ - u_ppm_ : 0.0;
+        debug_state_.coarse_outstanding_ppm = coarse_target_valid_ ? coarse_target_ppm_ - u_ppm_ : 0.0;
         debug_state_.to_clock = to_clock_;
-        debug_state_.to_err = uses_pps_phase()
-            ? (pps_phase_valid_ ? pps_phase_error_samples_ : 0.0)
-            : mode_b_to_phase_error_samples();
-        debug_state_.pps_phase_error_samples =
-            pps_phase_valid_ ? pps_phase_error_samples_ : 0.0;
+        debug_state_.to_err = uses_pps_phase() ? (pps_phase_valid_ ? pps_phase_error_samples_ : 0.0)
+                                               : mode_b_to_phase_error_samples();
+        debug_state_.pps_phase_error_samples = pps_phase_valid_ ? pps_phase_error_samples_ : 0.0;
         debug_state_.to_slope_ppm = to_slope_ppm_;
         debug_state_.to_slope_valid = to_slope_valid_;
         debug_state_.alignment_feedforward_samples = alignment_feedforward_samples_;
@@ -4368,17 +3951,14 @@ private:
     void populate_to_debug(UpdateResult& out) const {
         out.frequency_source = frequency_source_;
         out.to_clock = to_clock_;
-        out.to_err = uses_pps_phase()
-            ? (pps_phase_valid_ ? pps_phase_error_samples_ : 0.0)
-            : mode_b_to_phase_error_samples();
-        out.pps_phase_error_samples =
-            pps_phase_valid_ ? pps_phase_error_samples_ : 0.0;
+        out.to_err = uses_pps_phase() ? (pps_phase_valid_ ? pps_phase_error_samples_ : 0.0)
+                                      : mode_b_to_phase_error_samples();
+        out.pps_phase_error_samples = pps_phase_valid_ ? pps_phase_error_samples_ : 0.0;
         out.to_slope_ppm = to_slope_ppm_;
         out.to_slope_valid = to_slope_valid_;
         out.alignment_feedforward_samples = alignment_feedforward_samples_;
         out.coarse_target_ppm = coarse_target_ppm_;
-        out.coarse_outstanding_ppm =
-            coarse_target_valid_ ? coarse_target_ppm_ - u_ppm_ : 0.0;
+        out.coarse_outstanding_ppm = coarse_target_valid_ ? coarse_target_ppm_ - u_ppm_ : 0.0;
         out.applied_delta_ppm = last_applied_delta_ppm_;
     }
 
@@ -4413,11 +3993,8 @@ private:
         }
     }
 
-    bool collect_window(double value,
-                        double required_window_s,
-                        std::chrono::steady_clock::time_point now,
-                        double& average,
-                        double& elapsed_s) {
+    bool collect_window(double value, double required_window_s, std::chrono::steady_clock::time_point now,
+                        double& average, double& elapsed_s) {
         if (!std::isfinite(value)) {
             return false;
         }
@@ -4443,12 +4020,8 @@ private:
         out.request_control = std::abs(desired_delta_ppm) > 1e-15;
     }
 
-    double velocity_pi_delta(double error_value,
-                             double kp,
-                             double ki,
-                             double deadzone_value,
-                             double max_slew_ppm_per_s,
-                             double dt) {
+    double velocity_pi_delta(double error_value, double kp, double ki, double deadzone_value,
+                             double max_slew_ppm_per_s, double dt) {
         if (!std::isfinite(error_value) || dt <= 0.0) {
             return 0.0;
         }
@@ -4468,8 +4041,7 @@ private:
         return delta;
     }
 
-    UpdateResult update_coarse(const Observation& obs,
-                               std::chrono::steady_clock::time_point now,
+    UpdateResult update_coarse(const Observation& obs, std::chrono::steady_clock::time_point now,
                                UpdateResult out) {
         double frequency_error_ppm = 0.0;
         if (!frequency_observation(obs, frequency_error_ppm)) {
@@ -4481,19 +4053,15 @@ private:
             double average = frequency_error_ppm;
             if (frequency_source_ != FrequencySource::ToSlope) {
                 double elapsed_s = 0.0;
-                if (!collect_window(frequency_error_ppm, params_.coarse_obs_window_s,
-                                    now, average, elapsed_s)) {
+                if (!collect_window(frequency_error_ppm, params_.coarse_obs_window_s, now, average,
+                                    elapsed_s)) {
                     return out;
                 }
             }
-            const double relative_target = clamp(
-                params_.coarse_gain * average,
-                -params_.coarse_max_abs_ppm,
-                params_.coarse_max_abs_ppm);
-            coarse_target_ppm_ = clamp(
-                u_ppm_ + relative_target,
-                -params_.max_abs_u_ppm,
-                params_.max_abs_u_ppm);
+            const double relative_target =
+                clamp(params_.coarse_gain * average, -params_.coarse_max_abs_ppm, params_.coarse_max_abs_ppm);
+            coarse_target_ppm_ =
+                clamp(u_ppm_ + relative_target, -params_.max_abs_u_ppm, params_.max_abs_u_ppm);
             coarse_target_valid_ = true;
             clear_observation_window();
             last_control_time_ = now;
@@ -4505,33 +4073,28 @@ private:
             transition_to(Stage::FllFast, TransitionReason::CoarseComplete, out);
             return out;
         }
-        if (std::abs(frequency_error_ppm) <= 1e-12 ||
-            outstanding * frequency_error_ppm < 0.0) {
+        if (std::abs(frequency_error_ppm) <= 1e-12 || outstanding * frequency_error_ppm < 0.0) {
             transition_to(Stage::FllFast, TransitionReason::CoarseOvershoot, out);
             return out;
         }
 
         const double dt = has_control_time_
-            ? std::max(std::chrono::duration<double>(now - last_control_time_).count(),
-                       params_.coarse_control_period_s)
-            : params_.coarse_control_period_s;
-        if (has_control_time_ &&
-            std::chrono::duration<double>(now - last_control_time_).count() <
-                params_.coarse_control_period_s) {
+                              ? std::max(std::chrono::duration<double>(now - last_control_time_).count(),
+                                         params_.coarse_control_period_s)
+                              : params_.coarse_control_period_s;
+        if (has_control_time_ && std::chrono::duration<double>(now - last_control_time_).count() <
+                                     params_.coarse_control_period_s) {
             return out;
         }
-        request_delta(
-            clamp(outstanding,
-                  -params_.coarse_max_slew_ppm_per_s * dt,
-                  params_.coarse_max_slew_ppm_per_s * dt),
-            out);
+        request_delta(clamp(outstanding, -params_.coarse_max_slew_ppm_per_s * dt,
+                            params_.coarse_max_slew_ppm_per_s * dt),
+                      out);
         last_control_time_ = now;
         has_control_time_ = true;
         return out;
     }
 
-    UpdateResult update_fll(const Observation& obs,
-                            std::chrono::steady_clock::time_point now,
+    UpdateResult update_fll(const Observation& obs, std::chrono::steady_clock::time_point now,
                             UpdateResult out) {
         double frequency_error_ppm = 0.0;
         if (!frequency_observation(obs, frequency_error_ppm)) {
@@ -4540,14 +4103,10 @@ private:
         out.frequency_error_ppm = frequency_error_ppm;
         out.frequency_source = frequency_source_;
         const bool fast = stage_ == Stage::FllFast;
-        const double obs_window = fast
-            ? params_.fll_fast_obs_window_s
-            : params_.fll_slow_obs_window_s;
-        const double control_period = fast
-            ? params_.fll_fast_control_period_s
-            : params_.fll_slow_control_period_s;
-        const bool regression_slope =
-            frequency_source_ == FrequencySource::ToSlope;
+        const double obs_window = fast ? params_.fll_fast_obs_window_s : params_.fll_slow_obs_window_s;
+        const double control_period =
+            fast ? params_.fll_fast_control_period_s : params_.fll_slow_control_period_s;
+        const bool regression_slope = frequency_source_ == FrequencySource::ToSlope;
         double average = frequency_error_ppm;
         double window_s = 0.0;
         if (!regression_slope) {
@@ -4556,19 +4115,15 @@ private:
             }
         }
         double dt = has_control_time_
-            ? std::chrono::duration<double>(now - last_control_time_).count()
-            : (regression_slope ? control_period
-                                : std::max(window_s, control_period));
-        const bool fll_unstable =
-            !fast &&
-            std::abs(average) >= params_.fll_fast_enter_abs_ppm;
+                        ? std::chrono::duration<double>(now - last_control_time_).count()
+                        : (regression_slope ? control_period : std::max(window_s, control_period));
+        const bool fll_unstable = !fast && std::abs(average) >= params_.fll_fast_enter_abs_ppm;
         if (!fast && !fll_unstable) {
             // Recovery cancels the downgrade dwell immediately, even when the
             // normal FLL control period has not elapsed yet.
             clear_degradation_candidate(TransitionReason::FllUnstable);
         }
-        if (fll_unstable &&
-            degradation_confirmed(TransitionReason::FllUnstable, now)) {
+        if (fll_unstable && degradation_confirmed(TransitionReason::FllUnstable, now)) {
             transition_to(Stage::FllFast, TransitionReason::FllUnstable, out);
             return out;
         }
@@ -4595,8 +4150,7 @@ private:
         }
 
         if (stage_ == Stage::FllSlow && phase_observation_is_fresh(obs) &&
-            frequency_source_ == FrequencySource::ToSlope &&
-            to_slope_valid_ &&
+            frequency_source_ == FrequencySource::ToSlope && to_slope_valid_ &&
             std::abs(average) <= params_.phase_enter_sfo_abs_ppm) {
             stable_time_s_ += dt;
             if (stable_time_s_ >= params_.phase_enter_hold_s) {
@@ -4609,23 +4163,15 @@ private:
 
         const bool now_fast = stage_ == Stage::FllFast;
         double delta = 0.0;
-        if (now_fast &&
-            params_.fll_fast_control_mode == FllFastControlMode::HalfStep) {
-            const double max_step =
-                params_.fll_fast_max_slew_ppm_per_s * dt;
-            delta = clamp(
-                0.5 * average,
-                -max_step,
-                max_step);
+        if (now_fast && params_.fll_fast_control_mode == FllFastControlMode::HalfStep) {
+            const double max_step = params_.fll_fast_max_slew_ppm_per_s * dt;
+            delta = clamp(0.5 * average, -max_step, max_step);
         } else {
             delta = velocity_pi_delta(
-                average,
-                now_fast ? params_.fll_fast_kp : params_.fll_slow_kp,
+                average, now_fast ? params_.fll_fast_kp : params_.fll_slow_kp,
                 now_fast ? params_.fll_fast_ki : params_.fll_slow_ki,
                 now_fast ? 0.0 : params_.fll_slow_deadzone_ppm,
-                now_fast ? params_.fll_fast_max_slew_ppm_per_s
-                         : params_.fll_slow_max_slew_ppm_per_s,
-                dt);
+                now_fast ? params_.fll_fast_max_slew_ppm_per_s : params_.fll_slow_max_slew_ppm_per_s, dt);
         }
         request_delta(delta, out);
         last_control_time_ = now;
@@ -4633,8 +4179,7 @@ private:
         return out;
     }
 
-    void anchor_to(const Observation& obs,
-                   std::chrono::steady_clock::time_point now) {
+    void anchor_to(const Observation& obs, std::chrono::steady_clock::time_point now) {
         to_anchor_valid_ = true;
         to_last_raw_ = obs.to_ue_samples;
         to_last_alignment_ = obs.to_alignment_samples;
@@ -4647,18 +4192,14 @@ private:
         alignment_feedforward_samples_ = 0.0;
     }
 
-    void ingest_new_to_report(const Observation& obs,
-                              std::chrono::steady_clock::time_point now,
+    void ingest_new_to_report(const Observation& obs, std::chrono::steady_clock::time_point now,
                               UpdateResult& out) {
-        if (!std::isfinite(obs.to_ue_samples) ||
-            obs.to_timeline_epoch == 0) {
+        if (!std::isfinite(obs.to_ue_samples) || obs.to_timeline_epoch == 0) {
             return;
         }
-        const bool same_timeline =
-            to_anchor_valid_ &&
-            obs.to_timeline_epoch == to_last_timeline_epoch_ &&
-            obs.to_sync_generation == to_last_sync_generation_ &&
-            obs.to_frame_seq > to_last_frame_seq_;
+        const bool same_timeline = to_anchor_valid_ && obs.to_timeline_epoch == to_last_timeline_epoch_ &&
+                                   obs.to_sync_generation == to_last_sync_generation_ &&
+                                   obs.to_frame_seq > to_last_frame_seq_;
         if (!same_timeline) {
             const bool replaced_existing_anchor = to_anchor_valid_;
             anchor_to(obs, now);
@@ -4673,8 +4214,8 @@ private:
                     }
                 } else {
                     to_setpoint_ = params_.phase_setpoint_mode == SetpointMode::Zero
-                        ? 0.0
-                        : params_.phase_setpoint_fixed_samples;
+                                       ? 0.0
+                                       : params_.phase_setpoint_fixed_samples;
                     to_setpoint_valid_ = true;
                 }
             }
@@ -4683,8 +4224,7 @@ private:
 
         const double raw_delta = obs.to_ue_samples - to_last_raw_;
         const double alignment_delta =
-            static_cast<double>(obs.to_alignment_samples) -
-            static_cast<double>(to_last_alignment_);
+            static_cast<double>(obs.to_alignment_samples) - static_cast<double>(to_last_alignment_);
         const double clock_delta = raw_delta - alignment_delta;
         alignment_feedforward_samples_ = -alignment_delta;
         to_last_raw_ = obs.to_ue_samples;
@@ -4701,17 +4241,13 @@ private:
         append_to_slope_point(obs.to_frame_seq, to_clock_, now);
     }
 
-    UpdateResult update_phase(const Observation& obs,
-                              std::chrono::steady_clock::time_point now,
+    UpdateResult update_phase(const Observation& obs, std::chrono::steady_clock::time_point now,
                               UpdateResult out) {
-        if (!phase_observation_is_fresh(obs) ||
-            (!uses_pps_phase() && !to_setpoint_valid_)) {
+        if (!phase_observation_is_fresh(obs) || (!uses_pps_phase() && !to_setpoint_valid_)) {
             return out;
         }
         out.frequency_source = FrequencySource::ToSlope;
-        out.frequency_error_ppm = to_slope_valid_
-            ? mode_b_frequency_error_ppm()
-            : 0.0;
+        out.frequency_error_ppm = to_slope_valid_ ? mode_b_frequency_error_ppm() : 0.0;
         if (uses_pps_phase()) {
             pps_phase_error_samples_ = obs.pps_phase_error_samples;
             pps_phase_valid_ = true;
@@ -4722,37 +4258,25 @@ private:
             return out;
         }
         double control_dt = has_control_time_
-            ? std::chrono::duration<double>(now - last_control_time_).count()
-            : params_.phase_control_period_s;
+                                ? std::chrono::duration<double>(now - last_control_time_).count()
+                                : params_.phase_control_period_s;
         if (has_control_time_ && control_dt < params_.phase_control_period_s) {
             return out;
         }
         control_dt = std::max(control_dt, params_.phase_control_period_s);
 
         const bool exit_confirmed =
-            to_slope_valid_ &&
-            std::abs(to_slope_ppm_) >= params_.phase_exit_sfo_abs_ppm;
-        phase_exit_time_s_ = exit_confirmed
-            ? phase_exit_time_s_ + control_dt
-            : 0.0;
+            to_slope_valid_ && std::abs(to_slope_ppm_) >= params_.phase_exit_sfo_abs_ppm;
+        phase_exit_time_s_ = exit_confirmed ? phase_exit_time_s_ + control_dt : 0.0;
         if (phase_exit_time_s_ >= params_.phase_exit_hold_s) {
-            transition_to(
-                Stage::FllFast,
-                TransitionReason::PhaseSfoConfirmed,
-                out);
+            transition_to(Stage::FllFast, TransitionReason::PhaseSfoConfirmed, out);
             return out;
         }
 
-        const double phase_error = uses_pps_phase()
-            ? obs.pps_phase_error_samples
-            : mode_b_to_phase_error_samples();
-        const double delta = velocity_pi_delta(
-            phase_error,
-            params_.phase_kp,
-            params_.phase_ki,
-            0.0,
-            params_.phase_max_slew_ppm_per_s,
-            control_dt);
+        const double phase_error =
+            uses_pps_phase() ? obs.pps_phase_error_samples : mode_b_to_phase_error_samples();
+        const double delta = velocity_pi_delta(phase_error, params_.phase_kp, params_.phase_ki, 0.0,
+                                               params_.phase_max_slew_ppm_per_s, control_dt);
         request_delta(delta, out);
         last_control_time_ = now;
         has_control_time_ = true;
@@ -4774,27 +4298,11 @@ private:
  */
 class OCXOPpsInitialAligner {
 public:
-    enum class CommandStatus {
-        Idle,
-        Queued,
-        InFlight,
-        Succeeded,
-        Failed
-    };
+    enum class CommandStatus { Idle, Queued, InFlight, Succeeded, Failed };
 
-    enum class QueueResult {
-        Queued,
-        Busy,
-        Failed
-    };
+    enum class QueueResult { Queued, Busy, Failed };
 
-    enum class State {
-        Armed,
-        WaitingForCommand,
-        Settling,
-        Done,
-        Failed
-    };
+    enum class State { Armed, WaitingForCommand, Settling, Done, Failed };
 
     struct Params {
         bool enable = true;
@@ -4831,8 +4339,7 @@ public:
 
     void configure(const Params& params) {
         params_ = params;
-        params_.max_abs_adjust_ns = std::clamp(
-            params_.max_abs_adjust_ns, 0.0, 500.0e6);
+        params_.max_abs_adjust_ns = std::clamp(params_.max_abs_adjust_ns, 0.0, 500.0e6);
         params_.settle_s = std::max(params_.settle_s, 0.0);
         params_.command_timeout_s = std::max(params_.command_timeout_s, 0.1);
         params_.deadzone_ns = std::max(params_.deadzone_ns, 0.0);
@@ -4846,9 +4353,7 @@ public:
     }
 
     State state() const { return state_; }
-    bool phase_control_ready() const {
-        return state_ == State::Done || state_ == State::Failed;
-    }
+    bool phase_control_ready() const { return state_ == State::Done || state_ == State::Failed; }
 
     bool notify_command_queue_result(QueueResult result) {
         const State before = state_;
@@ -4865,52 +4370,53 @@ public:
 
     static int state_code(State state) {
         switch (state) {
-            case State::Armed: return 0;
-            case State::WaitingForCommand: return 1;
-            case State::Settling: return 2;
-            case State::Done: return 3;
-            case State::Failed: return 4;
+        case State::Armed:
+            return 0;
+        case State::WaitingForCommand:
+            return 1;
+        case State::Settling:
+            return 2;
+        case State::Done:
+            return 3;
+        case State::Failed:
+            return 4;
         }
         return 4;
     }
 
     static const char* state_name(State state) {
         switch (state) {
-            case State::Armed: return "armed";
-            case State::WaitingForCommand: return "waiting_for_command";
-            case State::Settling: return "settling";
-            case State::Done: return "done";
-            case State::Failed: return "failed";
+        case State::Armed:
+            return "armed";
+        case State::WaitingForCommand:
+            return "waiting_for_command";
+        case State::Settling:
+            return "settling";
+        case State::Done:
+            return "done";
+        case State::Failed:
+            return "failed";
         }
         return "failed";
     }
 
-    UpdateResult update(const Observation& obs) {
-        return update_at(obs, std::chrono::steady_clock::now());
-    }
+    UpdateResult update(const Observation& obs) { return update_at(obs, std::chrono::steady_clock::now()); }
 
-    UpdateResult update_at(
-        const Observation& obs,
-        std::chrono::steady_clock::time_point now)
-    {
+    UpdateResult update_at(const Observation& obs, std::chrono::steady_clock::time_point now) {
         UpdateResult out;
         const State before = state_;
         const bool phase_entry = obs.phase_stage && !phase_stage_active_;
         phase_stage_active_ = obs.phase_stage;
-        const bool phase_observation_valid =
-            obs.phase_valid && std::isfinite(obs.phase_error_samples) &&
-            obs.sample_rate > 0.0 && std::isfinite(obs.sample_rate);
-        const double phase_error_ns = phase_observation_valid
-            ? obs.phase_error_samples * 1.0e9 / obs.sample_rate
-            : 0.0;
-        const bool command_terminal =
-            obs.command_status == CommandStatus::Idle ||
-            obs.command_status == CommandStatus::Succeeded ||
-            obs.command_status == CommandStatus::Failed;
-        const bool aligned_terminal_reentry =
-            phase_entry && params_.enable && phase_observation_valid &&
-            command_terminal &&
-            std::abs(phase_error_ns) <= params_.deadzone_ns;
+        const bool phase_observation_valid = obs.phase_valid && std::isfinite(obs.phase_error_samples) &&
+                                             obs.sample_rate > 0.0 && std::isfinite(obs.sample_rate);
+        const double phase_error_ns =
+            phase_observation_valid ? obs.phase_error_samples * 1.0e9 / obs.sample_rate : 0.0;
+        const bool command_terminal = obs.command_status == CommandStatus::Idle ||
+                                      obs.command_status == CommandStatus::Succeeded ||
+                                      obs.command_status == CommandStatus::Failed;
+        const bool aligned_terminal_reentry = phase_entry && params_.enable && phase_observation_valid &&
+                                              command_terminal &&
+                                              std::abs(phase_error_ns) <= params_.deadzone_ns;
         if (phase_entry) {
             arm_cycle();
             if (aligned_terminal_reentry) {
@@ -4921,11 +4427,9 @@ public:
             }
         }
         out.retry_count = retry_count_;
-        if (state_ == State::Armed && obs.phase_stage &&
-            phase_observation_valid &&
+        if (state_ == State::Armed && obs.phase_stage && phase_observation_valid &&
             obs.command_status == CommandStatus::Idle &&
-            (retry_count_ == 0 ||
-             obs.publication_generation > retry_after_publication_generation_)) {
+            (retry_count_ == 0 || obs.publication_generation > retry_after_publication_generation_)) {
             if (std::abs(phase_error_ns) <= params_.deadzone_ns) {
                 state_ = State::Done;
                 out.state_changed = state_ != before;
@@ -4933,11 +4437,9 @@ public:
                 out.phase_control_ready = true;
                 return out;
             }
-            const double requested_ns = std::clamp(
-                static_cast<double>(params_.command_polarity) *
-                    phase_error_ns,
-                -params_.max_abs_adjust_ns,
-                params_.max_abs_adjust_ns);
+            const double requested_ns =
+                std::clamp(static_cast<double>(params_.command_polarity) * phase_error_ns,
+                           -params_.max_abs_adjust_ns, params_.max_abs_adjust_ns);
             out.adjustment_ns = static_cast<int64_t>(std::llround(requested_ns));
             out.request_adjust = true;
             request_publication_generation_ = obs.publication_generation;
@@ -4951,25 +4453,21 @@ public:
                 // Do not deadlock Phase if AP transport fails. The PLL may still
                 // converge through SF, while diagnostics preserve the failure.
                 state_ = State::Failed;
-            } else if (std::chrono::duration<double>(
-                           now - request_started_).count() >=
+            } else if (std::chrono::duration<double>(now - request_started_).count() >=
                        params_.command_timeout_s + 0.5) {
                 // The serial worker owns the configured wall-clock deadline.
                 // This is only a guard for a missing terminal status update.
                 state_ = State::Failed;
             }
         } else if (state_ == State::Settling) {
-            const double elapsed_s = std::chrono::duration<double>(
-                now - settle_started_).count();
+            const double elapsed_s = std::chrono::duration<double>(now - settle_started_).count();
             if (elapsed_s >= params_.settle_s && obs.phase_valid &&
                 obs.publication_generation > request_publication_generation_) {
                 state_ = State::Done;
-            } else if (elapsed_s >=
-                       params_.settle_s + params_.command_timeout_s) {
+            } else if (elapsed_s >= params_.settle_s + params_.command_timeout_s) {
                 if (retry_count_ < params_.max_retries) {
                     ++retry_count_;
-                    retry_after_publication_generation_ =
-                        request_publication_generation_;
+                    retry_after_publication_generation_ = request_publication_generation_;
                     state_ = State::Armed;
                     out.request_hardware_rearm = true;
                 } else {
@@ -5028,11 +4526,9 @@ inline OCXODiscipliner::Params make_ocxo_discipliner_params(const Config& cfg) {
     p.coarse_max_slew_ppm_per_s = cfg.sync_tracking.ocxo_coarse_max_slew_ppm_per_s;
     p.fll_fast_obs_window_s = cfg.sync_tracking.ocxo_fll_fast_obs_window_s;
     p.fll_fast_control_period_s = cfg.sync_tracking.ocxo_fll_fast_control_period_s;
-    p.fll_fast_control_mode =
-        cfg.sync_tracking.ocxo_fll_fast_control_mode ==
-                kOCXOFllFastControlHalfStep
-            ? OCXODiscipliner::FllFastControlMode::HalfStep
-            : OCXODiscipliner::FllFastControlMode::Pi;
+    p.fll_fast_control_mode = cfg.sync_tracking.ocxo_fll_fast_control_mode == kOCXOFllFastControlHalfStep
+                                  ? OCXODiscipliner::FllFastControlMode::HalfStep
+                                  : OCXODiscipliner::FllFastControlMode::Pi;
     p.fll_fast_kp = cfg.sync_tracking.ocxo_fll_fast_kp;
     p.fll_fast_ki = cfg.sync_tracking.ocxo_fll_fast_ki;
     p.fll_fast_max_slew_ppm_per_s = cfg.sync_tracking.ocxo_fll_fast_max_slew_ppm_per_s;
@@ -5056,8 +4552,7 @@ inline OCXODiscipliner::Params make_ocxo_discipliner_params(const Config& cfg) {
     } else {
         p.phase_setpoint_mode = OCXODiscipliner::SetpointMode::FreezeOnLock;
     }
-    p.phase_setpoint_fixed_samples =
-        cfg.sync_tracking.ocxo_phase_setpoint_fixed_samples;
+    p.phase_setpoint_fixed_samples = cfg.sync_tracking.ocxo_phase_setpoint_fixed_samples;
     p.phase_kp = cfg.sync_tracking.ocxo_phase_kp;
     p.phase_ki = cfg.sync_tracking.ocxo_phase_ki;
     p.phase_max_slew_ppm_per_s = cfg.sync_tracking.ocxo_phase_max_slew_ppm_per_s;
@@ -5068,9 +4563,7 @@ inline OCXODiscipliner::Params make_ocxo_discipliner_params(const Config& cfg) {
     return p;
 }
 
-inline OCXOPpsInitialAligner::Params make_ocxo_pps_initial_aligner_params(
-    const Config& cfg)
-{
+inline OCXOPpsInitialAligner::Params make_ocxo_pps_initial_aligner_params(const Config& cfg) {
     OCXOPpsInitialAligner::Params p;
     p.enable = cfg.sync_tracking.ocxo_pps_initial_ap_enable;
     p.max_abs_adjust_ns = cfg.sync_tracking.ocxo_pps_initial_ap_max_abs_ns;
@@ -5094,20 +4587,15 @@ public:
      * @brief Construct a DelayProcessor with internal IFFT plan.
      * @param fft_size FFT size for the plan
      */
-    explicit DelayProcessor(size_t fft_size)
-        : _fft_size(fft_size),
-          _ifft_in(fft_size),
-          _ifft_out(fft_size)
-    {
+    explicit DelayProcessor(size_t fft_size) : _fft_size(fft_size), _ifft_in(fft_size), _ifft_out(fft_size) {
         _ifft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(fft_size),
-            reinterpret_cast<fftwf_complex*>(_ifft_in.data()),
-            reinterpret_cast<fftwf_complex*>(_ifft_out.data()),
-            FFTW_BACKWARD, FFTW_MEASURE);
+            static_cast<int>(fft_size), reinterpret_cast<fftwf_complex*>(_ifft_in.data()),
+            reinterpret_cast<fftwf_complex*>(_ifft_out.data()), FFTW_BACKWARD, FFTW_MEASURE);
     }
 
     ~DelayProcessor() {
-        if (_ifft_plan) fftwf_destroy_plan(_ifft_plan);
+        if (_ifft_plan)
+            fftwf_destroy_plan(_ifft_plan);
     }
 
     // Non-copyable due to FFTW plans
@@ -5116,11 +4604,8 @@ public:
 
     // Move constructible
     DelayProcessor(DelayProcessor&& other) noexcept
-        : _fft_size(other._fft_size),
-          _ifft_plan(other._ifft_plan),
-          _ifft_in(std::move(other._ifft_in)),
-          _ifft_out(std::move(other._ifft_out))
-    {
+        : _fft_size(other._fft_size), _ifft_plan(other._ifft_plan), _ifft_in(std::move(other._ifft_in)),
+          _ifft_out(std::move(other._ifft_out)) {
         other._ifft_plan = nullptr;
     }
 
@@ -5131,27 +4616,24 @@ public:
      * @param H_est Channel estimate (frequency domain)
      * @param delay_spectrum Output delay spectrum
      */
-    void compute_delay_spectrum(
-        const AlignedVector& H_est,
-        AlignedVector& delay_spectrum
-    ) {
+    void compute_delay_spectrum(const AlignedVector& H_est, AlignedVector& delay_spectrum) {
         // FFT shift (swap halves)
         const size_t half = _fft_size / 2;
-        
-        #pragma omp simd
+
+#pragma omp simd
         for (size_t i = 0; i < half; ++i) {
             _ifft_in[i] = H_est[i + half];
             _ifft_in[i + half] = H_est[i];
         }
-        
+
         // Execute IFFT
         fftwf_execute(_ifft_plan);
-        
+
         // Scale and copy to output
         const float scale = 1.0f / std::sqrt(static_cast<float>(_fft_size));
         delay_spectrum.resize(_fft_size);
-        
-        #pragma omp simd
+
+#pragma omp simd
         for (size_t i = 0; i < _fft_size; ++i) {
             delay_spectrum[i] = _ifft_out[i] * scale;
         }
@@ -5166,18 +4648,13 @@ public:
      * @param avg_mag Output: average magnitude
      * @param cp_length Cyclic prefix length (search range = CP length on both sides)
      */
-    static void find_peak(
-        const AlignedVector& delay_spectrum,
-        size_t& max_index,
-        float& max_mag,
-        float& avg_mag,
-        size_t cp_length = 0
-    ) {
+    static void find_peak(const AlignedVector& delay_spectrum, size_t& max_index, float& max_mag,
+                          float& avg_mag, size_t cp_length = 0) {
         const size_t fft_size = delay_spectrum.size();
         max_index = 0;
         max_mag = 0.0f;
         avg_mag = 0.0f;
-        
+
         // If cp_length is specified, search only within CP range
         // Range: [0, cp_length) and [fft_size - cp_length, fft_size)
         if (cp_length > 0 && cp_length < fft_size) {
@@ -5253,24 +4730,25 @@ public:
      */
     static float estimate_fractional_delay(const AlignedVector& spectrum, size_t max_index) {
         const size_t N = spectrum.size();
-        if (N < 3) return 0.0f;
-        
+        if (N < 3)
+            return 0.0f;
+
         const auto& d0 = spectrum[max_index];
         const auto& d_prev = spectrum[(max_index == 0) ? (N - 1) : (max_index - 1)];
         const auto& d_next = spectrum[(max_index == N - 1) ? 0 : (max_index + 1)];
         const auto magnitude = std::abs(d0);
-        
+
         constexpr float EPSILON = 1e-10f;
         if (magnitude < EPSILON) {
             return 0.0f;
         }
-        
+
         float alpha1 = 0.0f, alpha2 = 0.0f;
         {
             const float denom = std::real(std::conj(d0) * d0);
             const float num1 = std::real(std::conj(d_prev) * d0);
             const float num2 = std::real(std::conj(d_next) * d0);
-            
+
             if (denom > EPSILON) {
                 alpha1 = num1 / denom;
                 alpha2 = num2 / denom;
@@ -5278,23 +4756,23 @@ public:
                 alpha1 = std::abs(d_prev) / (magnitude + EPSILON);
                 alpha2 = std::abs(d_next) / (magnitude + EPSILON);
             }
-            
+
             // Limit ratio range
             alpha1 = std::max(-0.9999f, std::min(0.9999f, alpha1));
             alpha2 = std::max(-0.9999f, std::min(0.9999f, alpha2));
         }
-        
+
         const float delta1 = alpha1 / (1.0f - alpha1);
         const float delta2 = -alpha2 / (1.0f - alpha2);
-        
+
         // Fast NaN check compatible with -ffast-math.
         if (isNaN(delta1) || isNaN(delta2)) {
             return 0.0f;
         }
-        
+
         const float abs1 = std::abs(delta1);
         const float abs2 = std::abs(delta2);
-        
+
         float estimate = 0.0f;
         if (abs1 > 2.0f && abs2 > 2.0f) {
             estimate = 0.5f;
@@ -5326,9 +4804,7 @@ private:
  */
 class MTIFilter {
 public:
-    MTIFilter(size_t range_fft_size = 1024) {
-        resize(range_fft_size);
-    }
+    MTIFilter(size_t range_fft_size = 1024) { resize(range_fft_size); }
 
     void resize(size_t range_fft_size) {
         _range_fft_size = range_fft_size;
@@ -5352,16 +4828,14 @@ public:
      * @param num_symbols Number of symbols in the buffer
      */
     void apply(AlignedVector& buffer, size_t N_proc, size_t num_symbols) {
-        static const float SOS[8][6] = {
-            {0.993542f, -1.987084f, 0.993542f, 1.000000f, -1.993112f, 0.993951f},
-            {0.981889f, -1.963778f, 0.981889f, 1.000000f, -1.981389f, 0.982224f},
-            {0.971190f, -1.942380f, 0.971190f, 1.000000f, -1.970564f, 0.971395f},
-            {0.961860f, -1.923721f, 0.961860f, 1.000000f, -1.961077f, 0.961903f},
-            {0.954245f, -1.908491f, 0.954245f, 1.000000f, -1.953298f, 0.954121f},
-            {0.948614f, -1.897228f, 0.948614f, 1.000000f, -1.947526f, 0.948346f},
-            {0.945158f, -1.890316f, 0.945158f, 1.000000f, -1.943975f, 0.944795f},
-            {0.971593f, -0.971593f, 0.000000f, 1.000000f, -0.971389f, 0.000000f}
-        };
+        static const float SOS[8][6] = {{0.993542f, -1.987084f, 0.993542f, 1.000000f, -1.993112f, 0.993951f},
+                                        {0.981889f, -1.963778f, 0.981889f, 1.000000f, -1.981389f, 0.982224f},
+                                        {0.971190f, -1.942380f, 0.971190f, 1.000000f, -1.970564f, 0.971395f},
+                                        {0.961860f, -1.923721f, 0.961860f, 1.000000f, -1.961077f, 0.961903f},
+                                        {0.954245f, -1.908491f, 0.954245f, 1.000000f, -1.953298f, 0.954121f},
+                                        {0.948614f, -1.897228f, 0.948614f, 1.000000f, -1.947526f, 0.948346f},
+                                        {0.945158f, -1.890316f, 0.945158f, 1.000000f, -1.943975f, 0.944795f},
+                                        {0.971593f, -0.971593f, 0.000000f, 1.000000f, -0.971389f, 0.000000f}};
 
         const size_t N_alloc = _range_fft_size;
         const size_t scratch_needed = num_symbols * N_alloc;
@@ -5375,7 +4849,7 @@ public:
             const std::complex<float>* __restrict__ sd = buffer.data() + i * N_alloc;
             float* __restrict__ re = _buf_re.data() + i * N_alloc;
             float* __restrict__ im = _buf_im.data() + i * N_alloc;
-            #pragma omp simd
+#pragma omp simd
             for (size_t col = 0; col < N_proc; ++col) {
                 re[col] = sd[col].real();
                 im[col] = sd[col].imag();
@@ -5401,7 +4875,7 @@ public:
                 float* __restrict__ re = _buf_re.data() + i * N_alloc;
                 float* __restrict__ im = _buf_im.data() + i * N_alloc;
 
-                #pragma omp simd
+#pragma omp simd
                 for (size_t col = 0; col < N_proc; ++col) {
                     const float xr = re[col];
                     const float xi = im[col];
@@ -5428,7 +4902,7 @@ public:
             std::complex<float>* __restrict__ sd = buffer.data() + i * N_alloc;
             const float* __restrict__ re = _buf_re.data() + i * N_alloc;
             const float* __restrict__ im = _buf_im.data() + i * N_alloc;
-            #pragma omp simd
+#pragma omp simd
             for (size_t col = 0; col < N_proc; ++col) {
                 sd[col] = std::complex<float>(re[col], im[col]);
             }
@@ -5436,9 +4910,9 @@ public:
     }
 
 private:
-    AlignedFloatVector _state_re;   // 8 stages x 2 taps x range_fft_size
+    AlignedFloatVector _state_re; // 8 stages x 2 taps x range_fft_size
     AlignedFloatVector _state_im;
-    AlignedFloatVector _buf_re;     // deinterleave scratch (grows lazily)
+    AlignedFloatVector _buf_re; // deinterleave scratch (grows lazily)
     AlignedFloatVector _buf_im;
     size_t _range_fft_size;
 };
@@ -5452,10 +4926,7 @@ private:
  */
 class ZoomFFTProcessor {
 public:
-    enum class Direction {
-        Forward,
-        Backward
-    };
+    enum class Direction { Forward, Backward };
 
     struct Params {
         size_t input_size = 0;
@@ -5465,17 +4936,14 @@ public:
         Direction direction = Direction::Forward;
     };
 
-    explicit ZoomFFTProcessor(const Params& params)
-        : _params(params)
-    {
+    explicit ZoomFFTProcessor(const Params& params) : _params(params) {
         if (_params.input_size == 0 || _params.fft_length == 0 || _params.output_size == 0) {
             throw std::runtime_error("ZoomFFTProcessor requires non-zero input/output/FFT sizes.");
         }
         if (_params.input_size > _params.fft_length) {
             throw std::runtime_error("ZoomFFTProcessor input_size exceeds fft_length.");
         }
-        if (_params.output_start_bin >= _params.fft_length ||
-            _params.output_size > _params.fft_length ||
+        if (_params.output_start_bin >= _params.fft_length || _params.output_size > _params.fft_length ||
             _params.output_start_bin + _params.output_size > _params.fft_length) {
             throw std::runtime_error("ZoomFFTProcessor output bin range exceeds fft_length.");
         }
@@ -5488,17 +4956,11 @@ public:
         _output_chirp.resize(_params.output_size);
 
         _forward_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_conv_size),
-            reinterpret_cast<fftwf_complex*>(_time_buffer.data()),
-            reinterpret_cast<fftwf_complex*>(_freq_buffer.data()),
-            FFTW_FORWARD,
-            FFTW_MEASURE);
+            static_cast<int>(_conv_size), reinterpret_cast<fftwf_complex*>(_time_buffer.data()),
+            reinterpret_cast<fftwf_complex*>(_freq_buffer.data()), FFTW_FORWARD, FFTW_MEASURE);
         _inverse_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_conv_size),
-            reinterpret_cast<fftwf_complex*>(_freq_buffer.data()),
-            reinterpret_cast<fftwf_complex*>(_time_buffer.data()),
-            FFTW_BACKWARD,
-            FFTW_MEASURE);
+            static_cast<int>(_conv_size), reinterpret_cast<fftwf_complex*>(_freq_buffer.data()),
+            reinterpret_cast<fftwf_complex*>(_time_buffer.data()), FFTW_BACKWARD, FFTW_MEASURE);
 
         initialize_kernel();
     }
@@ -5518,16 +4980,10 @@ public:
     ZoomFFTProcessor& operator=(const ZoomFFTProcessor&) = delete;
 
     ZoomFFTProcessor(ZoomFFTProcessor&& other) noexcept
-        : _params(other._params),
-          _conv_size(other._conv_size),
-          _forward_plan(other._forward_plan),
-          _inverse_plan(other._inverse_plan),
-          _time_buffer(std::move(other._time_buffer)),
-          _freq_buffer(std::move(other._freq_buffer)),
-          _kernel_fft(std::move(other._kernel_fft)),
-          _input_chirp(std::move(other._input_chirp)),
-          _output_chirp(std::move(other._output_chirp))
-    {
+        : _params(other._params), _conv_size(other._conv_size), _forward_plan(other._forward_plan),
+          _inverse_plan(other._inverse_plan), _time_buffer(std::move(other._time_buffer)),
+          _freq_buffer(std::move(other._freq_buffer)), _kernel_fft(std::move(other._kernel_fft)),
+          _input_chirp(std::move(other._input_chirp)), _output_chirp(std::move(other._output_chirp)) {
         other._forward_plan = nullptr;
         other._inverse_plan = nullptr;
         other._conv_size = 0;
@@ -5541,12 +4997,8 @@ public:
      * @param output Pointer to the first complex output sample
      * @param output_stride Stride, in complex samples, between consecutive outputs
      */
-    void execute(
-        const std::complex<float>* input,
-        size_t input_stride,
-        std::complex<float>* output,
-        size_t output_stride = 1)
-    {
+    void execute(const std::complex<float>* input, size_t input_stride, std::complex<float>* output,
+                 size_t output_stride = 1) {
         if (input == nullptr || output == nullptr) {
             return;
         }
@@ -5558,7 +5010,7 @@ public:
 
         fftwf_execute(_forward_plan);
 
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t i = 0; i < _conv_size; ++i) {
             _freq_buffer[i] *= _kernel_fft[i];
         }
@@ -5568,8 +5020,7 @@ public:
         const float scale = 1.0f / static_cast<float>(_conv_size);
         const size_t output_offset = _params.input_size - 1;
         for (size_t k = 0; k < _params.output_size; ++k) {
-            output[k * output_stride] =
-                _time_buffer[output_offset + k] * _output_chirp[k] * scale;
+            output[k * output_stride] = _time_buffer[output_offset + k] * _output_chirp[k] * scale;
         }
     }
 
@@ -5593,8 +5044,7 @@ private:
 
         for (size_t n = 0; n < _params.input_size; ++n) {
             const double nd = static_cast<double>(n);
-            const double phase =
-                sign * (two_pi_over_n * start_bin * nd + pi_over_n * nd * nd);
+            const double phase = sign * (two_pi_over_n * start_bin * nd + pi_over_n * nd * nd);
             _input_chirp[n] = std::polar(1.0f, static_cast<float>(phase));
         }
 
@@ -5606,10 +5056,8 @@ private:
 
         std::fill(_time_buffer.begin(), _time_buffer.end(), std::complex<float>(0.0f, 0.0f));
         for (int64_t diff = -static_cast<int64_t>(_params.input_size) + 1;
-             diff <= static_cast<int64_t>(_params.output_size) - 1;
-             ++diff) {
-            const size_t idx = static_cast<size_t>(
-                diff + static_cast<int64_t>(_params.input_size) - 1);
+             diff <= static_cast<int64_t>(_params.output_size) - 1; ++diff) {
+            const size_t idx = static_cast<size_t>(diff + static_cast<int64_t>(_params.input_size) - 1);
             const double delta = static_cast<double>(diff);
             const double phase = -sign * pi_over_n * delta * delta;
             _time_buffer[idx] = std::polar(1.0f, static_cast<float>(phase));
@@ -5630,7 +5078,6 @@ private:
     AlignedVector _output_chirp;
 };
 
-
 /**
  * @brief Remove residual common phase from CPU dense bistatic CSI before MTI.
  * Requires a stable LoS path and no relative motion between TX and RX.
@@ -5642,8 +5089,7 @@ public:
     SensingPhaseReference(size_t bins, size_t max_rows)
         : _weights(bins), _reference_weights(bins), _rotations(max_rows) {
         for (size_t k = 0; k < bins; ++k) {
-            _weights[k] = bins > 1
-                ? 0.54f - 0.46f * std::cos(2.0 * M_PI * k / (bins - 1)) : 1.0f;
+            _weights[k] = bins > 1 ? 0.54f - 0.46f * std::cos(2.0 * M_PI * k / (bins - 1)) : 1.0f;
             _weight_sum += _weights[k];
         }
         set_user_delay_offset(0.0f);
@@ -5654,7 +5100,8 @@ public:
      * @return False for non-finite shifts or an empty reference geometry.
      */
     bool set_user_delay_offset(float samples) {
-        if (!finite(samples) || _weights.empty()) return false;
+        if (!finite(samples) || _weights.empty())
+            return false;
         const double delay = std::remainder(double(samples), double(_weights.size()));
         for (size_t k = 0; k < _weights.size(); ++k) {
             const double bin = double(k) - double(_weights.size() / 2);
@@ -5669,12 +5116,13 @@ public:
      * @param weakest_coherence Minimum reference coherence inspected in this batch.
      * @return True when every row has a finite, sufficiently coherent reference.
      */
-    bool apply(std::complex<float>* data, size_t rows, size_t row_stride,
-               float min_coherence, float& weakest_coherence) {
+    bool apply(std::complex<float>* data, size_t rows, size_t row_stride, float min_coherence,
+               float& weakest_coherence) {
         weakest_coherence = 0.0f;
         if (!data || rows == 0 || rows > _rotations.size() || _weights.empty() ||
-            row_stride < _weights.size() || !finite(min_coherence) ||
-            min_coherence <= 0.0f || min_coherence > 1.0f) return false;
+            row_stride < _weights.size() || !finite(min_coherence) || min_coherence <= 0.0f ||
+            min_coherence > 1.0f)
+            return false;
         weakest_coherence = 1.0f;
         for (size_t m = 0; m < rows; ++m) {
             const auto* row = data + m * row_stride;
@@ -5692,16 +5140,18 @@ public:
             }
             const double reference_power = re * re + im * im;
             const float coherence = power > 1e-20 * _weight_sum
-                ? static_cast<float>(reference_power / (_weight_sum * power)) : 0.0f;
+                                        ? static_cast<float>(reference_power / (_weight_sum * power))
+                                        : 0.0f;
             weakest_coherence = std::min(weakest_coherence, coherence);
-            if (coherence < min_coherence) return false;
+            if (coherence < min_coherence)
+                return false;
             const double scale = 1.0 / std::sqrt(reference_power);
             _rotations[m] = {static_cast<float>(re * scale), static_cast<float>(-im * scale)};
         }
         for (size_t m = 0; m < rows; ++m) {
             auto* row = data + m * row_stride;
             const float cr = _rotations[m].real(), ci = _rotations[m].imag();
-            #pragma omp simd
+#pragma omp simd
             for (size_t k = 0; k < _weights.size(); ++k) {
                 const float re = row[k].real(), im = row[k].imag();
                 row[k] = {re * cr - im * ci, re * ci + im * cr};
@@ -5743,49 +5193,46 @@ public:
     explicit SensingProcessor(const Params& params)
         : _params(params),
           _channel_buffer(params.range_fft_size * params.doppler_fft_size, std::complex<float>(0.0f, 0.0f)),
-          _mti_filter(params.range_fft_size)
-    {
+          _mti_filter(params.range_fft_size) {
         // Create batch Range IFFT plan
         const int fft_size_int = static_cast<int>(params.range_fft_size);
         const int doppler_fft_size_int = static_cast<int>(params.doppler_fft_size);
-        
-        _range_ifft_plan = fftwf_plan_many_dft(
-            1,                         // rank
-            &fft_size_int,             // n (FFT size)
-            doppler_fft_size_int,      // howmany (number of symbols)
-            reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
-            nullptr,                   // inembed (contiguous)
-            1,                         // istride
-            fft_size_int,              // idist (distance between FFTs)
-            reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
-            nullptr,                   // onembed
-            1,                         // ostride
-            fft_size_int,              // odist
-            FFTW_BACKWARD,             // sign (IFFT)
-            FFTW_MEASURE
-        );
-        
+
+        _range_ifft_plan = fftwf_plan_many_dft(1,                    // rank
+                                               &fft_size_int,        // n (FFT size)
+                                               doppler_fft_size_int, // howmany (number of symbols)
+                                               reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
+                                               nullptr,      // inembed (contiguous)
+                                               1,            // istride
+                                               fft_size_int, // idist (distance between FFTs)
+                                               reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
+                                               nullptr,       // onembed
+                                               1,             // ostride
+                                               fft_size_int,  // odist
+                                               FFTW_BACKWARD, // sign (IFFT)
+                                               FFTW_MEASURE);
+
         // Create Doppler FFT plan
-        _doppler_fft_plan = fftwf_plan_many_dft(
-            1,                         // rank
-            &doppler_fft_size_int,     // n (number of symbols)
-            fft_size_int,              // howmany (number of subcarriers)
-            reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
-            nullptr,                   // inembed
-            fft_size_int,              // istride (stride between symbols)
-            1,                         // idist (distance between subcarriers)
-            reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
-            nullptr,                   // onembed
-            fft_size_int,              // ostride
-            1,                         // odist
-            FFTW_FORWARD,              // sign (FFT)
-            FFTW_MEASURE
-        );
+        _doppler_fft_plan = fftwf_plan_many_dft(1,                     // rank
+                                                &doppler_fft_size_int, // n (number of symbols)
+                                                fft_size_int,          // howmany (number of subcarriers)
+                                                reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
+                                                nullptr,      // inembed
+                                                fft_size_int, // istride (stride between symbols)
+                                                1,            // idist (distance between subcarriers)
+                                                reinterpret_cast<fftwf_complex*>(_channel_buffer.data()),
+                                                nullptr,      // onembed
+                                                fft_size_int, // ostride
+                                                1,            // odist
+                                                FFTW_FORWARD, // sign (FFT)
+                                                FFTW_MEASURE);
     }
 
     ~SensingProcessor() {
-        if (_range_ifft_plan) fftwf_destroy_plan(_range_ifft_plan);
-        if (_doppler_fft_plan) fftwf_destroy_plan(_doppler_fft_plan);
+        if (_range_ifft_plan)
+            fftwf_destroy_plan(_range_ifft_plan);
+        if (_doppler_fft_plan)
+            fftwf_destroy_plan(_doppler_fft_plan);
     }
 
     // Non-copyable due to FFTW plans
@@ -5794,11 +5241,8 @@ public:
 
     // Move constructible
     SensingProcessor(SensingProcessor&& other) noexcept
-        : _params(other._params),
-          _range_ifft_plan(other._range_ifft_plan),
-          _doppler_fft_plan(other._doppler_fft_plan),
-          _channel_buffer(std::move(other._channel_buffer))
-    {
+        : _params(other._params), _range_ifft_plan(other._range_ifft_plan),
+          _doppler_fft_plan(other._doppler_fft_plan), _channel_buffer(std::move(other._channel_buffer)) {
         other._range_ifft_plan = nullptr;
         other._doppler_fft_plan = nullptr;
     }
@@ -5812,22 +5256,18 @@ public:
     /**
      * @brief Execute Range IFFT on internal channel buffer.
      */
-    void execute_range_ifft() {
-        fftwf_execute(_range_ifft_plan);
-    }
+    void execute_range_ifft() { fftwf_execute(_range_ifft_plan); }
 
     /**
      * @brief Execute Doppler FFT on internal channel buffer.
      */
-    void execute_doppler_fft() {
-        fftwf_execute(_doppler_fft_plan);
-    }
+    void execute_doppler_fft() { fftwf_execute(_doppler_fft_plan); }
 
     /**
      * @brief Clear the channel buffer to zeros.
      */
     void clear_channel_buffer() {
-        _channel_buffer.assign(_params.range_fft_size * _params.doppler_fft_size, 
+        _channel_buffer.assign(_params.range_fft_size * _params.doppler_fft_size,
                                std::complex<float>(0.0f, 0.0f));
     }
 
@@ -5864,7 +5304,8 @@ public:
      * @param fft_output FFT output data to copy
      */
     void copy_fft_result_to_buffer(size_t symbol_idx, const AlignedVector& fft_output) {
-        if (symbol_idx >= _params.doppler_fft_size) return;
+        if (symbol_idx >= _params.doppler_fft_size)
+            return;
         auto* dest = _channel_buffer.data() + symbol_idx * _params.range_fft_size;
         std::copy(fft_output.begin(), fft_output.end(), dest);
         if (_params.range_fft_size > _params.fft_size) {
@@ -5880,8 +5321,8 @@ public:
      */
     void apply_mti(bool enabled, size_t symbol_count = 0) {
         if (enabled) {
-            const size_t num_symbols =
-                (symbol_count > 0) ? std::min(symbol_count, _params.sensing_symbol_num) : _params.sensing_symbol_num;
+            const size_t num_symbols = (symbol_count > 0) ? std::min(symbol_count, _params.sensing_symbol_num)
+                                                          : _params.sensing_symbol_num;
             _mti_filter.apply(_channel_buffer, _params.fft_size, num_symbols);
         }
     }
@@ -5900,30 +5341,28 @@ public:
         for (size_t i = 0; i < num_symbols; ++i) {
             auto* __restrict__ ch_data = _channel_buffer.data() + i * _params.range_fft_size;
             const auto* __restrict__ tx_data = tx_symbols[i].data();
-            
-            // Combined: channel estimation with multiplication + FFT shift
-            #pragma omp simd simdlen(16) aligned(ch_data, tx_data: 64)
+
+// Combined: channel estimation with multiplication + FFT shift
+#pragma omp simd simdlen(16) aligned(ch_data, tx_data : 64)
             for (size_t k = 0; k < half_size; ++k) {
                 // First half
                 float ch_real = ch_data[k].real();
                 float ch_imag = ch_data[k].imag();
                 float tx_real = tx_data[k].real();
                 float tx_imag = tx_data[k].imag();
-                
+
                 float est_real = ch_real * tx_real + ch_imag * tx_imag;
                 float est_imag = ch_imag * tx_real - ch_real * tx_imag;
-                
+
                 // Second half
                 float ch2_real = ch_data[k + half_size].real();
                 float ch2_imag = ch_data[k + half_size].imag();
                 float tx2_real = tx_data[k + half_size].real();
                 float tx2_imag = tx_data[k + half_size].imag();
-                
+
                 // FFT shift: swap halves
-                ch_data[k] = std::complex<float>(
-                    ch2_real * tx2_real + ch2_imag * tx2_imag,
-                    ch2_imag * tx2_real - ch2_real * tx2_imag
-                );
+                ch_data[k] = std::complex<float>(ch2_real * tx2_real + ch2_imag * tx2_imag,
+                                                 ch2_imag * tx2_real - ch2_real * tx2_imag);
                 ch_data[k + half_size] = std::complex<float>(est_real, est_imag);
             }
             if (_params.range_fft_size > fft_size) {
@@ -5936,14 +5375,10 @@ public:
     /**
      * @brief Apply range and Doppler windows to channel buffer.
      */
-    void apply_windows(
-        AlignedVector& buffer,
-        const AlignedFloatVector& range_window,
-        const AlignedFloatVector& doppler_window,
-        size_t symbol_count = 0
-    ) {
-        const size_t num_symbols =
-            (symbol_count > 0) ? std::min(symbol_count, _params.sensing_symbol_num) : _params.sensing_symbol_num;
+    void apply_windows(AlignedVector& buffer, const AlignedFloatVector& range_window,
+                       const AlignedFloatVector& doppler_window, size_t symbol_count = 0) {
+        const size_t num_symbols = (symbol_count > 0) ? std::min(symbol_count, _params.sensing_symbol_num)
+                                                      : _params.sensing_symbol_num;
         // Fuse range and Doppler windows into a single contiguous per-symbol pass.
         // The Doppler weight is constant across a symbol row (broadcast scalar), so
         // symbol_data[j] *= range_window[j] * doppler_window[i] yields the same product
@@ -5953,7 +5388,7 @@ public:
         for (size_t i = 0; i < num_symbols; ++i) {
             auto* __restrict__ symbol_data = buffer.data() + i * _params.range_fft_size;
             const float dw = doppler_window[i];
-            #pragma omp simd simdlen(16) aligned(symbol_data: 64)
+#pragma omp simd simdlen(16) aligned(symbol_data : 64)
             for (size_t j = 0; j < _params.fft_size; ++j) {
                 symbol_data[j] *= range_window[j] * dw;
             }
@@ -5972,19 +5407,12 @@ public:
     static constexpr size_t kFftSize = 256;
 
     explicit MicroDopplerState(size_t buffer_length = kBufferLength)
-        : _buffer_length(buffer_length),
-          _ring(buffer_length, std::complex<float>(0.0f, 0.0f)),
-          _window(kWindowLength),
-          _fft_in(kFftSize),
-          _fft_out(kFftSize)
-    {
+        : _buffer_length(buffer_length), _ring(buffer_length, std::complex<float>(0.0f, 0.0f)),
+          _window(kWindowLength), _fft_in(kFftSize), _fft_out(kFftSize) {
         WindowGenerator::generate_hamming(_window, kWindowLength);
-        _fft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(kFftSize),
-            reinterpret_cast<fftwf_complex*>(_fft_in.data()),
-            reinterpret_cast<fftwf_complex*>(_fft_out.data()),
-            FFTW_FORWARD,
-            FFTW_MEASURE);
+        _fft_plan =
+            fftwf_plan_dft_1d(static_cast<int>(kFftSize), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
+                              reinterpret_cast<fftwf_complex*>(_fft_out.data()), FFTW_FORWARD, FFTW_MEASURE);
     }
 
     ~MicroDopplerState() {
@@ -5998,16 +5426,10 @@ public:
     MicroDopplerState& operator=(const MicroDopplerState&) = delete;
 
     MicroDopplerState(MicroDopplerState&& other) noexcept
-        : _buffer_length(other._buffer_length),
-          _ring(std::move(other._ring)),
-          _write_pos(other._write_pos),
-          _size(other._size),
-          _window(std::move(other._window)),
-          _fft_in(std::move(other._fft_in)),
-          _fft_out(std::move(other._fft_out)),
-          _signal_scratch(std::move(other._signal_scratch)),
-          _fft_plan(other._fft_plan)
-    {
+        : _buffer_length(other._buffer_length), _ring(std::move(other._ring)), _write_pos(other._write_pos),
+          _size(other._size), _window(std::move(other._window)), _fft_in(std::move(other._fft_in)),
+          _fft_out(std::move(other._fft_out)), _signal_scratch(std::move(other._signal_scratch)),
+          _fft_plan(other._fft_plan) {
         other._fft_plan = nullptr;
         other._write_pos = 0;
         other._size = 0;
@@ -6034,12 +5456,8 @@ public:
         }
     }
 
-    bool compute_spectrum(
-        std::vector<float>& out_spectrum,
-        uint32_t& out_rows,
-        uint32_t& out_cols,
-        std::array<float, 4>& out_extent)
-    {
+    bool compute_spectrum(std::vector<float>& out_spectrum, uint32_t& out_rows, uint32_t& out_cols,
+                          std::array<float, 4>& out_extent) {
         out_spectrum.clear();
         out_rows = 0;
         out_cols = 0;
@@ -6049,8 +5467,7 @@ public:
         }
 
         _signal_scratch.resize(_size);
-        const size_t start =
-            (_size == _buffer_length) ? _write_pos : 0;
+        const size_t start = (_size == _buffer_length) ? _write_pos : 0;
         for (size_t i = 0; i < _size; ++i) {
             _signal_scratch[i] = _ring[(start + i) % _buffer_length];
         }
@@ -6068,7 +5485,7 @@ public:
         for (size_t frame_idx = 0; frame_idx < n_frames; ++frame_idx) {
             const size_t start_idx = frame_idx * kStep;
             std::fill(_fft_in.begin(), _fft_in.end(), std::complex<float>(0.0f, 0.0f));
-            #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
             for (size_t i = 0; i < kWindowLength; ++i) {
                 _fft_in[i] = _signal_scratch[start_idx + i] * _window[i];
             }
@@ -6082,12 +5499,9 @@ public:
         }
 
         const float x0 = 0.0f;
-        const float x1 = (n_frames > 1)
-            ? static_cast<float>((n_frames - 1) * kStep)
-            : 1.0f;
+        const float x1 = (n_frames > 1) ? static_cast<float>((n_frames - 1) * kStep) : 1.0f;
         const float y0 = -0.5f;
-        const float y1 = (static_cast<float>(half_fft) - 1.0f) /
-            static_cast<float>(kFftSize);
+        const float y1 = (static_cast<float>(half_fft) - 1.0f) / static_cast<float>(kFftSize);
         out_extent = {x0, x1, y0, y1};
         return true;
     }
@@ -6104,12 +5518,8 @@ private:
     fftwf_plan _fft_plan = nullptr;
 };
 
-inline void compute_shifted_magnitude_db(
-    const std::complex<float>* rd_data,
-    size_t rows,
-    size_t cols,
-    AlignedFloatVector& out_db)
-{
+inline void compute_shifted_magnitude_db(const std::complex<float>* rd_data, size_t rows, size_t cols,
+                                         AlignedFloatVector& out_db) {
     out_db.resize(rows * cols);
     if (rd_data == nullptr || rows == 0 || cols == 0) {
         return;
@@ -6119,7 +5529,7 @@ inline void compute_shifted_magnitude_db(
         const size_t shifted_row = (row + half_rows) % rows;
         const auto* __restrict__ src = rd_data + shifted_row * cols;
         auto* __restrict__ dst = out_db.data() + row * cols;
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t col = 0; col < cols; ++col) {
             const float re = src[col].real();
             const float im = src[col].imag();
@@ -6128,13 +5538,8 @@ inline void compute_shifted_magnitude_db(
     }
 }
 
-inline void extract_range_bin_trace(
-    const std::complex<float>* range_time_rows,
-    size_t num_symbols,
-    size_t stride,
-    size_t range_bin,
-    AlignedVector& out_trace)
-{
+inline void extract_range_bin_trace(const std::complex<float>* range_time_rows, size_t num_symbols,
+                                    size_t stride, size_t range_bin, AlignedVector& out_trace) {
     out_trace.resize(num_symbols);
     if (range_time_rows == nullptr || stride == 0) {
         return;
@@ -6145,16 +5550,10 @@ inline void extract_range_bin_trace(
     }
 }
 
-inline void run_ca_cfar_2d_full(
-    const AlignedFloatVector& rd_db,
-    size_t rows,
-    size_t cols,
-    const SensingCfarParams& params,
-    std::vector<SensingDetectionPoint>& out_points,
-    uint32_t& raw_hits,
-    uint32_t& shown_hits,
-    SensingCfarStats& out_stats)
-{
+inline void run_ca_cfar_2d_full(const AlignedFloatVector& rd_db, size_t rows, size_t cols,
+                                const SensingCfarParams& params,
+                                std::vector<SensingDetectionPoint>& out_points, uint32_t& raw_hits,
+                                uint32_t& shown_hits, SensingCfarStats& out_stats) {
     out_points.clear();
     raw_hits = 0;
     shown_hits = 0;
@@ -6171,17 +5570,14 @@ inline void run_ca_cfar_2d_full(
     const int gr = std::max(0, params.guard_range);
     const int outer_h = td + gd;
     const int outer_w = tr + gr;
-    if (rows <= static_cast<size_t>(2 * outer_h) ||
-        cols <= static_cast<size_t>(2 * outer_w)) {
+    if (rows <= static_cast<size_t>(2 * outer_h) || cols <= static_cast<size_t>(2 * outer_w)) {
         return;
     }
 
-    const double alpha = std::max(
-        1e-12,
-        std::pow(10.0, static_cast<double>(params.alpha_db) / 10.0));
+    const double alpha = std::max(1e-12, std::pow(10.0, static_cast<double>(params.alpha_db) / 10.0));
     const double eps = 1e-12;
     std::vector<double> power(rows * cols, 0.0);
-    #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
     for (size_t idx = 0; idx < rd_db.size(); ++idx) {
         power[idx] = std::pow(10.0, static_cast<double>(rd_db[idx]) / 10.0);
     }
@@ -6192,8 +5588,7 @@ inline void run_ca_cfar_2d_full(
         const size_t row_offset = row * cols;
         for (size_t col = 0; col < cols; ++col) {
             row_accum += power[row_offset + col];
-            integral[(row + 1) * (cols + 1) + (col + 1)] =
-                integral[row * (cols + 1) + (col + 1)] + row_accum;
+            integral[(row + 1) * (cols + 1) + (col + 1)] = integral[row * (cols + 1) + (col + 1)] + row_accum;
         }
     }
 
@@ -6202,10 +5597,8 @@ inline void run_ca_cfar_2d_full(
         const size_t left_u = static_cast<size_t>(left);
         const size_t bottom_u = static_cast<size_t>(bottom + 1);
         const size_t right_u = static_cast<size_t>(right + 1);
-        return integral[bottom_u * (cols + 1) + right_u]
-             - integral[top_u * (cols + 1) + right_u]
-             - integral[bottom_u * (cols + 1) + left_u]
-             + integral[top_u * (cols + 1) + left_u];
+        return integral[bottom_u * (cols + 1) + right_u] - integral[top_u * (cols + 1) + right_u] -
+               integral[bottom_u * (cols + 1) + left_u] + integral[top_u * (cols + 1) + left_u];
     };
 
     const int outer_cells = (2 * outer_h + 1) * (2 * outer_w + 1);
@@ -6232,23 +5625,13 @@ inline void run_ca_cfar_2d_full(
             if (params.min_range_bin > 0 && col < params.min_range_bin) {
                 continue;
             }
-            if (params.dc_exclusion_bins > 0 &&
-                std::abs(row - center_row) <= params.dc_exclusion_bins) {
+            if (params.dc_exclusion_bins > 0 && std::abs(row - center_row) <= params.dc_exclusion_bins) {
                 continue;
             }
 
-            const double outer_sum = rect_sum(
-                row - outer_h,
-                col - outer_w,
-                row + outer_h,
-                col + outer_w);
-            const double guard_sum = rect_sum(
-                row - gd,
-                col - gr,
-                row + gd,
-                col + gr);
-            const double noise_mean = (outer_sum - guard_sum) /
-                static_cast<double>(training_cells);
+            const double outer_sum = rect_sum(row - outer_h, col - outer_w, row + outer_h, col + outer_w);
+            const double guard_sum = rect_sum(row - gd, col - gr, row + gd, col + gr);
+            const double noise_mean = (outer_sum - guard_sum) / static_cast<double>(training_cells);
             const double cut_power = power[static_cast<size_t>(row) * cols + static_cast<size_t>(col)];
             const bool finite = std::isfinite(noise_mean) && std::isfinite(cut_power);
             const bool positive = noise_mean > eps;
@@ -6269,8 +5652,7 @@ inline void run_ca_cfar_2d_full(
             thresh_min = std::min(thresh_min, threshold);
             thresh_max = std::max(thresh_max, threshold);
 
-            const float value_db =
-                rd_db[static_cast<size_t>(row) * cols + static_cast<size_t>(col)];
+            const float value_db = rd_db[static_cast<size_t>(row) * cols + static_cast<size_t>(col)];
             if (value_db < params.min_power_db || cut_power <= threshold) {
                 continue;
             }
@@ -6284,12 +5666,8 @@ inline void run_ca_cfar_2d_full(
     }
 
     raw_hits = static_cast<uint32_t>(ranked_points.size());
-    std::sort(
-        ranked_points.begin(),
-        ranked_points.end(),
-        [](const RankedPoint& lhs, const RankedPoint& rhs) {
-            return lhs.value_db > rhs.value_db;
-        });
+    std::sort(ranked_points.begin(), ranked_points.end(),
+              [](const RankedPoint& lhs, const RankedPoint& rhs) { return lhs.value_db > rhs.value_db; });
     if (ranked_points.size() > static_cast<size_t>(std::max(1, params.max_points))) {
         ranked_points.resize(static_cast<size_t>(std::max(1, params.max_points)));
     }
@@ -6316,16 +5694,10 @@ inline void run_ca_cfar_2d_full(
     out_stats.power_min_db = params.min_power_db;
 }
 
-inline void run_os_cfar_2d_full(
-    const AlignedFloatVector& rd_db,
-    size_t rows,
-    size_t cols,
-    const SensingCfarParams& params,
-    std::vector<SensingDetectionPoint>& out_points,
-    uint32_t& raw_hits,
-    uint32_t& shown_hits,
-    SensingCfarStats& out_stats)
-{
+inline void run_os_cfar_2d_full(const AlignedFloatVector& rd_db, size_t rows, size_t cols,
+                                const SensingCfarParams& params,
+                                std::vector<SensingDetectionPoint>& out_points, uint32_t& raw_hits,
+                                uint32_t& shown_hits, SensingCfarStats& out_stats) {
     out_points.clear();
     raw_hits = 0;
     shown_hits = 0;
@@ -6342,17 +5714,14 @@ inline void run_os_cfar_2d_full(
     const int gr = std::max(0, params.guard_range);
     const int outer_h = td + gd;
     const int outer_w = tr + gr;
-    if (rows <= static_cast<size_t>(2 * outer_h) ||
-        cols <= static_cast<size_t>(2 * outer_w)) {
+    if (rows <= static_cast<size_t>(2 * outer_h) || cols <= static_cast<size_t>(2 * outer_w)) {
         return;
     }
 
-    const double alpha = std::max(
-        1e-12,
-        std::pow(10.0, static_cast<double>(params.alpha_db) / 10.0));
+    const double alpha = std::max(1e-12, std::pow(10.0, static_cast<double>(params.alpha_db) / 10.0));
     const double eps = 1e-12;
     std::vector<double> power(rows * cols, 0.0);
-    #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
     for (size_t idx = 0; idx < rd_db.size(); ++idx) {
         power[idx] = std::pow(10.0, static_cast<double>(rd_db[idx]) / 10.0);
     }
@@ -6377,8 +5746,8 @@ inline void run_os_cfar_2d_full(
     }
 
     const double clamped_rank = std::clamp(static_cast<double>(params.os_rank_percent), 0.0, 100.0);
-    const size_t rank_index = static_cast<size_t>(std::llround(
-        (clamped_rank / 100.0) * static_cast<double>(training_cells - 1)));
+    const size_t rank_index =
+        static_cast<size_t>(std::llround((clamped_rank / 100.0) * static_cast<double>(training_cells - 1)));
     const int center_row = static_cast<int>(rows / 2);
 
     struct CandidatePoint {
@@ -6387,22 +5756,17 @@ inline void run_os_cfar_2d_full(
         int col = 0;
     };
     std::vector<CandidatePoint> candidates;
-    candidates.reserve((rows - static_cast<size_t>(2 * outer_h)) *
-                       (cols - static_cast<size_t>(2 * outer_w)));
+    candidates.reserve((rows - static_cast<size_t>(2 * outer_h)) * (cols - static_cast<size_t>(2 * outer_w)));
     for (int row = outer_h; row < static_cast<int>(rows) - outer_h; ++row) {
-        if (params.dc_exclusion_bins > 0 &&
-            std::abs(row - center_row) <= params.dc_exclusion_bins) {
+        if (params.dc_exclusion_bins > 0 && std::abs(row - center_row) <= params.dc_exclusion_bins) {
             continue;
         }
         for (int col = outer_w; col < static_cast<int>(cols) - outer_w; ++col) {
             if (params.min_range_bin > 0 && col < params.min_range_bin) {
                 continue;
             }
-            candidates.push_back(CandidatePoint{
-                rd_db[static_cast<size_t>(row) * cols + static_cast<size_t>(col)],
-                row,
-                col
-            });
+            candidates.push_back(
+                CandidatePoint{rd_db[static_cast<size_t>(row) * cols + static_cast<size_t>(col)], row, col});
         }
     }
     if (candidates.empty()) {
@@ -6411,17 +5775,13 @@ inline void run_os_cfar_2d_full(
 
     const size_t candidate_limit = std::min<size_t>(
         candidates.size(),
-        std::max<size_t>(
-            static_cast<size_t>(std::max(1, params.max_points)) * static_cast<size_t>(32),
-            static_cast<size_t>(1024)));
+        std::max<size_t>(static_cast<size_t>(std::max(1, params.max_points)) * static_cast<size_t>(32),
+                         static_cast<size_t>(1024)));
     auto candidate_desc = [](const CandidatePoint& lhs, const CandidatePoint& rhs) {
         return lhs.value_db > rhs.value_db;
     };
-    std::partial_sort(
-        candidates.begin(),
-        candidates.begin() + candidate_limit,
-        candidates.end(),
-        candidate_desc);
+    std::partial_sort(candidates.begin(), candidates.begin() + candidate_limit, candidates.end(),
+                      candidate_desc);
     candidates.resize(candidate_limit);
 
     const int active_rows = static_cast<int>(rows) - 2 * outer_h;
@@ -6461,9 +5821,8 @@ inline void run_os_cfar_2d_full(
 
         training_values.clear();
         for (const auto& offset : training_offsets) {
-            const double value = power[
-                static_cast<size_t>(candidate.row + offset.row) * cols +
-                static_cast<size_t>(candidate.col + offset.col)];
+            const double value = power[static_cast<size_t>(candidate.row + offset.row) * cols +
+                                       static_cast<size_t>(candidate.col + offset.col)];
             if (std::isfinite(value)) {
                 training_values.push_back(value);
             }
@@ -6475,10 +5834,9 @@ inline void run_os_cfar_2d_full(
         }
 
         const size_t local_rank_index = std::min(rank_index, training_values.size() - 1);
-        std::nth_element(
-            training_values.begin(),
-            training_values.begin() + static_cast<std::ptrdiff_t>(local_rank_index),
-            training_values.end());
+        std::nth_element(training_values.begin(),
+                         training_values.begin() + static_cast<std::ptrdiff_t>(local_rank_index),
+                         training_values.end());
         const double noise_order = training_values[local_rank_index];
         if (!std::isfinite(noise_order)) {
             ++nonfinite_cells;
@@ -6497,8 +5855,8 @@ inline void run_os_cfar_2d_full(
         thresh_min = std::min(thresh_min, threshold);
         thresh_max = std::max(thresh_max, threshold);
 
-        const double cut_power = power[
-            static_cast<size_t>(candidate.row) * cols + static_cast<size_t>(candidate.col)];
+        const double cut_power =
+            power[static_cast<size_t>(candidate.row) * cols + static_cast<size_t>(candidate.col)];
         if (cut_power <= threshold) {
             continue;
         }
@@ -6514,12 +5872,10 @@ inline void run_os_cfar_2d_full(
         const int lo_c = std::max(0, local_col - suppress_r);
         const int hi_c = std::min(active_cols, local_col + suppress_r + 1);
         for (int row = lo_r; row < hi_r; ++row) {
-            auto* suppress_row = suppressed.data() +
-                static_cast<size_t>(row) * static_cast<size_t>(active_cols);
-            std::fill(
-                suppress_row + static_cast<size_t>(lo_c),
-                suppress_row + static_cast<size_t>(hi_c),
-                static_cast<uint8_t>(1));
+            auto* suppress_row =
+                suppressed.data() + static_cast<size_t>(row) * static_cast<size_t>(active_cols);
+            std::fill(suppress_row + static_cast<size_t>(lo_c), suppress_row + static_cast<size_t>(hi_c),
+                      static_cast<uint8_t>(1));
         }
     }
 
@@ -6550,14 +5906,10 @@ inline void run_os_cfar_2d_full(
     out_stats.power_min_db = params.min_power_db;
 }
 
-inline std::vector<SensingCluster> cluster_detected_targets(
-    const std::vector<SensingDetectionPoint>& points,
-    const AlignedFloatVector& rd_db,
-    size_t rows,
-    size_t cols,
-    int doppler_gap = 2,
-    int range_gap = 2)
-{
+inline std::vector<SensingCluster> cluster_detected_targets(const std::vector<SensingDetectionPoint>& points,
+                                                            const AlignedFloatVector& rd_db, size_t rows,
+                                                            size_t cols, int doppler_gap = 2,
+                                                            int range_gap = 2) {
     if (points.empty() || rd_db.empty() || rows == 0 || cols == 0) {
         return {};
     }
@@ -6567,9 +5919,7 @@ inline std::vector<SensingCluster> cluster_detected_targets(
     clusters.reserve(points.size());
 
     auto rd_value = [&](int row, int col) -> float {
-        if (row < 0 || col < 0 ||
-            row >= static_cast<int>(rows) ||
-            col >= static_cast<int>(cols)) {
+        if (row < 0 || col < 0 || row >= static_cast<int>(rows) || col >= static_cast<int>(cols)) {
             return -std::numeric_limits<float>::infinity();
         }
         return rd_db[static_cast<size_t>(row) * cols + static_cast<size_t>(col)];
@@ -6641,15 +5991,11 @@ inline std::vector<SensingCluster> cluster_detected_targets(
         clusters.push_back(cluster);
     }
 
-    std::sort(
-        clusters.begin(),
-        clusters.end(),
-        [](const SensingCluster& lhs, const SensingCluster& rhs) {
-            return lhs.peak_strength_db > rhs.peak_strength_db;
-        });
+    std::sort(clusters.begin(), clusters.end(), [](const SensingCluster& lhs, const SensingCluster& rhs) {
+        return lhs.peak_strength_db > rhs.peak_strength_db;
+    });
     return clusters;
 }
-
 
 // ============== Pure Signal Processing Functions ==============
 
@@ -6664,11 +6010,9 @@ inline std::vector<SensingCluster> cluster_detected_targets(
  */
 template <typename T>
 std::pair<float, float> weightedlinearRegression(const std::vector<T>& x_values,
-                                         const std::vector<float>& y_values,
-                                         const std::vector<float>& weights) {
-    if (x_values.size() != y_values.size() || 
-        x_values.size() != weights.size() || 
-        x_values.empty()) {
+                                                 const std::vector<float>& y_values,
+                                                 const std::vector<float>& weights) {
+    if (x_values.size() != y_values.size() || x_values.size() != weights.size() || x_values.empty()) {
         return std::make_pair(0.0f, 0.0f);
     }
     float sum_w = 0.0f, sum_wx = 0.0f, sum_wy = 0.0f;
@@ -6679,8 +6023,11 @@ std::pair<float, float> weightedlinearRegression(const std::vector<T>& x_values,
         const float w = weights[i];
         const float x = static_cast<float>(x_values[i]);
         const float y = y_values[i];
-        sum_w += w; sum_wx += w * x; sum_wy += w * y;
-        sum_wxx += w * x * x; sum_wxy += w * x * y;
+        sum_w += w;
+        sum_wx += w * x;
+        sum_wy += w * y;
+        sum_wxx += w * x * x;
+        sum_wxy += w * x * y;
     }
 
     float beta = 0.0f, alpha = 0.0f;
@@ -6701,8 +6048,7 @@ std::pair<float, float> weightedlinearRegression(const std::vector<T>& x_values,
  * @return std::pair<float, float> {slope (beta), intercept (alpha)}
  */
 template <typename T>
-std::pair<float, float> linearRegression(const std::vector<T>& x_values,
-                                         const std::vector<float>& y_values) {
+std::pair<float, float> linearRegression(const std::vector<T>& x_values, const std::vector<float>& y_values) {
     if (x_values.size() != y_values.size() || x_values.empty()) {
         return std::make_pair(0.0f, 0.0f);
     }
@@ -6712,7 +6058,10 @@ std::pair<float, float> linearRegression(const std::vector<T>& x_values,
     for (int i = 0; i < N; ++i) {
         const float x = static_cast<float>(x_values[i]);
         const float y = y_values[i];
-        sum_x += x; sum_y += y; sum_xx += x * x; sum_xy += x * y;
+        sum_x += x;
+        sum_y += y;
+        sum_xx += x * x;
+        sum_xy += x * y;
     }
 
     float beta = 0.0f, alpha = 0.0f;
@@ -6737,11 +6086,8 @@ private:
     size_t index;
 
 public:
-    FIRFilter(const std::vector<float>& coefficients) 
-        : coeffs(coefficients), 
-          buffer(coefficients.size(), 0.0f),
-          order(coefficients.size()),
-          index(0) {}
+    FIRFilter(const std::vector<float>& coefficients)
+        : coeffs(coefficients), buffer(coefficients.size(), 0.0f), order(coefficients.size()), index(0) {}
 
     float process(float input) {
         buffer[index] = input;
@@ -6755,7 +6101,7 @@ public:
         }
         return output;
     }
-    
+
     void warm_up(float value, size_t samples = 50) {
         for (size_t i = 0; i < samples; i++) {
             process(value);
@@ -6772,8 +6118,8 @@ public:
 inline void unwrap(std::vector<float>& phase) {
     if (phase.size() > 1) {
         std::vector<float> diffs(phase.size());
-        
-        #pragma omp simd simdlen(16)
+
+#pragma omp simd simdlen(16)
         for (size_t i = 1; i < phase.size(); ++i) {
             float d = phase[i] - phase[i - 1];
             float k = std::round(d / (2 * (float)M_PI));
@@ -6799,10 +6145,8 @@ inline void unwrap(std::vector<float>& phase) {
  */
 class SFOEstimator {
 public:
-    explicit SFOEstimator(size_t window_size) 
-        : _window_size(window_size),
-          _delay_offsets(window_size, 0.0f),
-          _delay_offsets_indices(window_size) {
+    explicit SFOEstimator(size_t window_size)
+        : _window_size(window_size), _delay_offsets(window_size, 0.0f), _delay_offsets_indices(window_size) {
         std::iota(_delay_offsets_indices.begin(), _delay_offsets_indices.end(), 0);
         reset();
     }
@@ -6880,10 +6224,10 @@ private:
     size_t _count = 0;
     size_t _err_large_count = 0;
     float _pd = 1e-5;
-    
+
     std::vector<float> _delay_offsets;
     std::vector<int> _delay_offsets_indices;
-    
+
     float _cumulative_delay_offset = 0.0f;
     bool _first_delay_offset_reading = true;
     float _sfo_per_frame = 0.0f;
@@ -6924,7 +6268,7 @@ struct ArqFeedback {
     static constexpr char kMagic[kMagicLen + 1] = "ARQ1";
     static constexpr size_t kPayloadSize = 15; // 4 magic + 1 dir + 2 base + 8 bitmap
 
-    uint8_t direction = 0;     // 0=downlink, 1=uplink
+    uint8_t direction = 0; // 0=downlink, 1=uplink
     uint16_t ack_base = 0;
     uint64_t ack_bitmap = 0;
 
@@ -6942,10 +6286,13 @@ struct ArqFeedback {
 
     /** Try to unpack from decoded payload bytes. Returns true on success. */
     static bool try_unpack(const uint8_t* data, size_t len, ArqFeedback& out) {
-        if (len < kPayloadSize) return false;
-        if (std::memcmp(data, kMagic, kMagicLen) != 0) return false;
+        if (len < kPayloadSize)
+            return false;
+        if (std::memcmp(data, kMagic, kMagicLen) != 0)
+            return false;
         out.direction = data[4];
-        if (out.direction > 1) return false;
+        if (out.direction > 1)
+            return false;
         out.ack_base = static_cast<uint16_t>(data[5]) | (static_cast<uint16_t>(data[6]) << 8);
         out.ack_bitmap = 0;
         for (int i = 0; i < 8; ++i) {
@@ -6989,10 +6336,9 @@ public:
 
     void configure(const NetworkOutputConfig& net) {
         std::lock_guard<std::mutex> lock(_mutex);
-        _window_size = static_cast<uint16_t>(
-            std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
-        _rto_ms = net.arq_retransmit_timeout_ms > 0
-            ? net.arq_retransmit_timeout_ms : 100;
+        _window_size =
+            static_cast<uint16_t>(std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
+        _rto_ms = net.arq_retransmit_timeout_ms > 0 ? net.arq_retransmit_timeout_ms : 100;
         _max_retries = net.arq_max_retries;
         // direction left unchanged; use reset() or set_direction()
     }
@@ -7014,19 +6360,18 @@ public:
     void reset(const NetworkOutputConfig& net, uint8_t direction) {
         std::lock_guard<std::mutex> lock(_mutex);
         _entries.clear();
-        _window_size = static_cast<uint16_t>(
-            std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
-        _rto_ms = net.arq_retransmit_timeout_ms > 0
-            ? net.arq_retransmit_timeout_ms : 100;
+        _window_size =
+            static_cast<uint16_t>(std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
+        _rto_ms = net.arq_retransmit_timeout_ms > 0 ? net.arq_retransmit_timeout_ms : 100;
         _max_retries = net.arq_max_retries;
         _direction = direction;
     }
 
     /** Insert a new packet. Returns false if window is full (backpressure). */
-    bool try_insert(uint16_t seq, const uint8_t* payload, size_t len,
-                    int64_t now_ms) {
+    bool try_insert(uint16_t seq, const uint8_t* payload, size_t len, int64_t now_ms) {
         std::lock_guard<std::mutex> lock(_mutex);
-        if (!has_room_unlocked()) return false;
+        if (!has_room_unlocked())
+            return false;
         ArqTxEntry entry;
         entry.seq = seq;
         entry.last_tx_time_ms = now_ms;
@@ -7037,10 +6382,11 @@ public:
     }
 
     /** Insert with pre-encoded QPSK for cheap retransmission. */
-    bool try_insert_encoded(uint16_t seq, const uint8_t* payload, size_t len,
-                            AlignedIntVector encoded_qpsk, int64_t now_ms) {
+    bool try_insert_encoded(uint16_t seq, const uint8_t* payload, size_t len, AlignedIntVector encoded_qpsk,
+                            int64_t now_ms) {
         std::lock_guard<std::mutex> lock(_mutex);
-        if (!has_room_unlocked()) return false;
+        if (!has_room_unlocked())
+            return false;
         ArqTxEntry entry;
         entry.seq = seq;
         entry.last_tx_time_ms = now_ms;
@@ -7091,12 +6437,12 @@ public:
      * Collect seqs that need retransmission (RTO expired).
      * Returns at most max_count seq numbers.
      */
-    void get_retransmit(std::vector<uint16_t>& out, int64_t now_ms,
-                        size_t max_count = 16) const {
+    void get_retransmit(std::vector<uint16_t>& out, int64_t now_ms, size_t max_count = 16) const {
         std::lock_guard<std::mutex> lock(_mutex);
         out.clear();
         for (const auto& [seq, entry] : _entries) {
-            if (out.size() >= max_count) break;
+            if (out.size() >= max_count)
+                break;
             if ((now_ms - entry.last_tx_time_ms) >= _rto_ms) {
                 if (_max_retries <= 0 || entry.retry_count < _max_retries) {
                     out.push_back(seq);
@@ -7118,7 +6464,8 @@ public:
     bool get_entry_copy(uint16_t seq, ArqTxEntry& out) const {
         std::lock_guard<std::mutex> lock(_mutex);
         auto it = _entries.find(seq);
-        if (it == _entries.end()) return false;
+        if (it == _entries.end())
+            return false;
         out = it->second;
         return true;
     }
@@ -7138,20 +6485,18 @@ public:
         return _entries.find(seq) != _entries.end();
     }
 
-    bool has_room_unlocked() const {
-        return _entries.size() < static_cast<size_t>(_window_size);
-    }
+    bool has_room_unlocked() const { return _entries.size() < static_cast<size_t>(_window_size); }
 
     uint16_t window_size() const { return _window_size; }
     /** Drop entries that exceeded max_retries (if nonzero). Returns count. */
     size_t drop_abandoned(int64_t now_ms) {
         std::lock_guard<std::mutex> lock(_mutex);
-        if (_max_retries <= 0) return 0;
+        if (_max_retries <= 0)
+            return 0;
         size_t dropped = 0;
         auto it = _entries.begin();
         while (it != _entries.end()) {
-            if (it->second.retry_count >= _max_retries &&
-                (now_ms - it->second.last_tx_time_ms) >= _rto_ms) {
+            if (it->second.retry_count >= _max_retries && (now_ms - it->second.last_tx_time_ms) >= _rto_ms) {
                 it = _entries.erase(it);
                 ++dropped;
             } else {
@@ -7195,8 +6540,8 @@ public:
     ArqRxWindow() = default;
 
     void configure(const NetworkOutputConfig& net) {
-        _window_size = static_cast<uint16_t>(
-            std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
+        _window_size =
+            static_cast<uint16_t>(std::max(1, std::min<int>(net.arq_window_packets, kMaxArqWindowPackets)));
         _ordered = net.arq_ordered_delivery;
         _feedback_interval_ms = net.arq_feedback_interval_ms;
         _max_reorder_buf = static_cast<size_t>(_window_size);
@@ -7244,8 +6589,7 @@ public:
             _dup_count++;
             return false;
         }
-        if (adjusted_bit_idx >= static_cast<int16_t>(_window_size) ||
-            adjusted_bit_idx >= 64) {
+        if (adjusted_bit_idx >= static_cast<int16_t>(_window_size) || adjusted_bit_idx >= 64) {
             _outside_window_drop_count++;
             return false;
         }
@@ -7278,10 +6622,12 @@ public:
      */
     void get_deliverable(std::vector<std::vector<uint8_t>>& out) {
         out.clear();
-        if (!_ordered) return;
+        if (!_ordered)
+            return;
         while (true) {
             auto it = _reorder_buffer.find(_expected_seq);
-            if (it == _reorder_buffer.end()) break;
+            if (it == _reorder_buffer.end())
+                break;
             out.push_back(std::move(it->second));
             _reorder_buffer.erase(it);
             _expected_seq = static_cast<uint16_t>(_expected_seq + 1);
@@ -7303,14 +6649,14 @@ public:
      * Check if enough time has elapsed since the last ACK was sent.
      */
     bool should_send_ack(int64_t now_ms) const {
-        if (!_got_any) return false;
-        if (_last_ack_time_ms == 0) return true;
+        if (!_got_any)
+            return false;
+        if (_last_ack_time_ms == 0)
+            return true;
         return (now_ms - _last_ack_time_ms) >= _feedback_interval_ms;
     }
 
-    void mark_ack_sent(int64_t now_ms) {
-        _last_ack_time_ms = now_ms;
-    }
+    void mark_ack_sent(int64_t now_ms) { _last_ack_time_ms = now_ms; }
 
     uint16_t expected_seq() const { return _expected_seq; }
     uint16_t ack_base() const { return _ack_base; }
@@ -7324,10 +6670,9 @@ public:
 
 private:
     void _skip_to_include(uint16_t seq) {
-        const uint16_t ack_span = static_cast<uint16_t>(
-            std::min<size_t>(static_cast<size_t>(_window_size), 64u));
-        const uint16_t new_ack_base = static_cast<uint16_t>(
-            seq - static_cast<uint16_t>(ack_span - 1));
+        const uint16_t ack_span =
+            static_cast<uint16_t>(std::min<size_t>(static_cast<size_t>(_window_size), 64u));
+        const uint16_t new_ack_base = static_cast<uint16_t>(seq - static_cast<uint16_t>(ack_span - 1));
         if (arq_seq_diff(new_ack_base, _ack_base) <= 0) {
             return;
         }
@@ -7349,7 +6694,7 @@ private:
         if (arq_seq_diff(_expected_seq, _ack_base) < 0) {
             _expected_seq = _ack_base;
         }
-        for (auto it = _reorder_buffer.begin(); it != _reorder_buffer.end(); ) {
+        for (auto it = _reorder_buffer.begin(); it != _reorder_buffer.end();) {
             if (arq_seq_diff(it->first, _ack_base) < 0) {
                 it = _reorder_buffer.erase(it);
                 _skip_buffer_drop_count++;
@@ -7389,9 +6734,8 @@ private:
 // Convenience: current time in milliseconds for ARQ timestamps
 inline int64_t arq_now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
 }
-
-
 
 #endif // OFDM_CORE_HPP

@@ -3,7 +3,8 @@
 
 using namespace udp_link_test;
 static void check(bool value, const char* message) {
-    if (!value) throw std::runtime_error(message);
+    if (!value)
+        throw std::runtime_error(message);
 }
 
 int main() {
@@ -19,11 +20,14 @@ int main() {
         check(read_header(received.data(), received.size(), header), "payload errors rejected");
         check(bit_errors(received.data(), original.data(), original.size()) == 10, "payload BER count");
         received = original;
-        received[0] ^= 1; received[33] ^= 2; received[66] ^= 4;
+        received[0] ^= 1;
+        received[33] ^= 2;
+        received[66] ^= 4;
         check(read_header(received.data(), received.size(), header), "majority header recovery failed");
         check(bit_errors(received.data(), original.data(), original.size()) == 3, "header BER count");
         received = original;
-        for (size_t i = 0; i < kCopies; ++i) received[i * kHeaderBytes] ^= 1;
+        for (size_t i = 0; i < kCopies; ++i)
+            received[i * kHeaderBytes] ^= 1;
         check(!read_header(received.data(), received.size(), header), "unrecoverable header accepted");
         check(!read_header(original.data(), 90, header), "short datagram accepted");
 
@@ -51,7 +55,9 @@ int main() {
         check(empty.expected() == 6 && empty.lost() == 5, "blackout after first RX not counted");
 
         SequenceStats reset(32);
-        reset.record(10); reset.record(12); reset.confirm(14);
+        reset.record(10);
+        reset.record(12);
+        reset.confirm(14);
         check(reset.expected() == 4 && reset.lost() == 2, "first RX sequence is not the origin");
         reset.reset_loss(16);
         check(reset.expected() == 0 && reset.lost() == 0 && reset.unique == 2,
@@ -59,11 +65,14 @@ int main() {
         reset.confirm(15);
         check(reset.record(11) && reset.lost() == 0, "old late packet changed reset loss");
         check(!reset.record(12), "loss reset forgot duplicate history");
-        reset.record(16); reset.record(18); reset.confirm(20);
+        reset.record(16);
+        reset.record(18);
+        reset.confirm(20);
         check(reset.expected() == 4 && reset.lost() == 2, "post-reset loss denominator");
         reset.record(17);
         check(reset.lost() == 1, "post-reset late recovery");
-        reset.reset_loss(); reset.confirm(23);
+        reset.reset_loss();
+        reset.confirm(23);
         check(reset.expected() == 3 && reset.lost() == 3, "reset after blackout moved origin backwards");
         std::cout << "UDP packet, bit-error and sequence accounting tests passed\n";
         return 0;

@@ -19,8 +19,7 @@ struct LDPCCodec::Impl {
     AlignedIntVector tmp_in;
     AlignedIntVector tmp_out;
 
-    explicit Impl(const LDPCConfig& config)
-        : cfg(config) {
+    explicit Impl(const LDPCConfig& config) : cfg(config) {
         LdpcDecodeConfig decode_cfg;
         decode_cfg.decoder_iterations = cfg.decoder_iterations;
         decode_cfg.nms_normalization_factor = cfg.nms_normalization_factor;
@@ -79,14 +78,22 @@ struct LDPCCodec::Impl {
                       << cfg.nms_normalization_factor;
         std::vector<std::string> args = {
             "LDPCEncoder",
-            "--enc-type", cfg.enc_type,
-            "--enc-g-method", cfg.enc_g_method,
-            "--dec-type", cfg.dec_type,
-            "--dec-implem", cfg.dec_implem,
-            "--dec-ite", std::to_string(cfg.decoder_iterations),
-            "--dec-norm", normalization.str(),
-            "--dec-synd-depth", "1",
-            "--dec-h-path", cfg.h_matrix_path,
+            "--enc-type",
+            cfg.enc_type,
+            "--enc-g-method",
+            cfg.enc_g_method,
+            "--dec-type",
+            cfg.dec_type,
+            "--dec-implem",
+            cfg.dec_implem,
+            "--dec-ite",
+            std::to_string(cfg.decoder_iterations),
+            "--dec-norm",
+            normalization.str(),
+            "--dec-synd-depth",
+            "1",
+            "--dec-h-path",
+            cfg.h_matrix_path,
         };
         if (!cfg.dec_simd.empty()) {
             args.push_back("--dec-simd");
@@ -114,8 +121,7 @@ struct LDPCCodec::Impl {
     }
 };
 
-LDPCCodec::LDPCCodec(const LDPCConfig& config)
-    : impl_(std::make_unique<Impl>(config)) {}
+LDPCCodec::LDPCCodec(const LDPCConfig& config) : impl_(std::make_unique<Impl>(config)) {}
 
 LDPCCodec::~LDPCCodec() = default;
 
@@ -129,15 +135,10 @@ void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& e
         impl_->custom_input_bytes.resize(input.size());
         std::copy(input.begin(), input.end(), impl_->custom_input_bytes.begin());
 
-        impl_->custom_encoder->encode_bytes(
-            impl_->custom_input_bytes,
-            impl_->custom_encoded_bits);
+        impl_->custom_encoder->encode_bytes(impl_->custom_input_bytes, impl_->custom_encoded_bits);
 
         encoded_bits.resize(impl_->custom_encoded_bits.size());
-        std::copy(
-            impl_->custom_encoded_bits.begin(),
-            impl_->custom_encoded_bits.end(),
-            encoded_bits.begin());
+        std::copy(impl_->custom_encoded_bits.begin(), impl_->custom_encoded_bits.end(), encoded_bits.begin());
         return;
     }
 
@@ -153,26 +154,17 @@ void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& e
 
     size_t i = 0;
     for (; i + batch <= total_frames; i += batch) {
-        encoder.encode(
-            impl_->unpacked_bits.data() + i * K,
-            encoded_bits.data() + i * N,
-            -1,
-            false);
+        encoder.encode(impl_->unpacked_bits.data() + i * K, encoded_bits.data() + i * N, -1, false);
     }
 
     const size_t remaining = total_frames - i;
     if (remaining > 0) {
         impl_->tmp_in.assign(batch * K, 0);
         impl_->tmp_out.assign(batch * N, 0);
-        std::memcpy(
-            impl_->tmp_in.data(),
-            impl_->unpacked_bits.data() + i * K,
-            remaining * K * sizeof(int32_t));
+        std::memcpy(impl_->tmp_in.data(), impl_->unpacked_bits.data() + i * K,
+                    remaining * K * sizeof(int32_t));
         encoder.encode(impl_->tmp_in.data(), impl_->tmp_out.data(), -1, false);
-        std::memcpy(
-            encoded_bits.data() + i * N,
-            impl_->tmp_out.data(),
-            remaining * N * sizeof(int32_t));
+        std::memcpy(encoded_bits.data() + i * N, impl_->tmp_out.data(), remaining * N * sizeof(int32_t));
     }
 }
 
@@ -205,8 +197,7 @@ void LDPCCodec::decode_frame(const AlignedFloatVector& llr_input, AlignedByteVec
 
 void LDPCCodec::decode_frame(const AlignedShortVector& llr_input, AlignedByteVector& decoded_bytes) {
     if (!impl_->codec_q16) {
-        throw std::runtime_error(
-            "LDPCCodec::decode_frame(int16) requires LDPCConfig::fixed_point = true");
+        throw std::runtime_error("LDPCCodec::decode_frame(int16) requires LDPCConfig::fixed_point = true");
     }
     auto& decoder = impl_->codec_q16->get_decoder_siho();
     const size_t N = decoder.get_N();
@@ -256,7 +247,7 @@ void LDPCCodec::pack_bits_qpsk(const AlignedIntVector& bits, AlignedIntVector& q
     const size_t symbol_count = (bit_count + 1) / 2;
     qpsk_ints.resize(symbol_count);
     const size_t even_pairs = bit_count / 2;
-    #pragma omp simd
+#pragma omp simd
     for (size_t k = 0; k < even_pairs; ++k) {
         int b0 = bits[2 * k] & 1;
         int b1 = bits[2 * k + 1] & 1;
@@ -269,7 +260,7 @@ void LDPCCodec::pack_bits_qpsk(const AlignedIntVector& bits, AlignedIntVector& q
 
 void LDPCCodec::unpack_bits(const AlignedByteVector& input_data, AlignedIntVector& unpacked_bits) {
     const int input_bytes = static_cast<int>(input_data.size());
-    #pragma omp simd
+#pragma omp simd
     for (int byte_idx = 0; byte_idx < input_bytes; ++byte_idx) {
         uint8_t byte = static_cast<uint8_t>(input_data[byte_idx]);
         unpacked_bits[byte_idx * 8 + 0] = (byte >> 7) & 1;
@@ -285,7 +276,7 @@ void LDPCCodec::unpack_bits(const AlignedByteVector& input_data, AlignedIntVecto
 
 void LDPCCodec::pack_bits(const AlignedIntVector& bits, AlignedByteVector& output_data) {
     const int output_bytes = static_cast<int>(output_data.size());
-    #pragma omp simd
+#pragma omp simd
     for (int byte_idx = 0; byte_idx < output_bytes; ++byte_idx) {
         uint8_t byte = 0;
         byte |= (bits[byte_idx * 8 + 0] & 1) << 7;

@@ -29,7 +29,7 @@ while (($# > 0)); do
             DRY_RUN=1
             shift
             ;;
-        -h|--help)
+        -h | --help)
             usage
             exit 0
             ;;
@@ -46,8 +46,8 @@ NIC_RING_SIZE="${OPENISAC_NIC_RING_SIZE:-4096}"
 NIC_MTU="${OPENISAC_NIC_MTU:-9000}"
 TARGET_IFACES="${OPENISAC_TARGET_IFACES:-}"
 
-if [[ ! "$MIN_NIC_SPEED_MBPS" =~ ^[0-9]+$ ]] || [[ ! "$NIC_RING_SIZE" =~ ^[0-9]+$ ]] || \
-   [[ ! "$NIC_MTU" =~ ^[0-9]+$ ]]; then
+if [[ ! "$MIN_NIC_SPEED_MBPS" =~ ^[0-9]+$ ]] || [[ ! "$NIC_RING_SIZE" =~ ^[0-9]+$ ]] ||
+    [[ ! "$NIC_MTU" =~ ^[0-9]+$ ]]; then
     echo "Numeric environment overrides are invalid." >&2
     exit 1
 fi
@@ -76,7 +76,7 @@ get_high_speed_ifaces() {
     local -a selected=()
 
     if [[ -n "$TARGET_IFACES" ]]; then
-        IFS=',' read -ra requested <<< "$TARGET_IFACES"
+        IFS=',' read -ra requested <<<"$TARGET_IFACES"
         for iface in "${requested[@]}"; do
             [[ -n "$iface" ]] && target_map["$iface"]=1
         done
@@ -91,7 +91,7 @@ get_high_speed_ifaces() {
         [[ -n "$TARGET_IFACES" && -z "${target_map[$iface]:-}" ]] && continue
         [[ ! -r "/sys/class/net/$iface/speed" ]] && continue
         speed="$(<"/sys/class/net/$iface/speed")"
-        if [[ "$speed" =~ ^[0-9]+$ ]] && (( speed >= MIN_NIC_SPEED_MBPS )); then
+        if [[ "$speed" =~ ^[0-9]+$ ]] && ((speed >= MIN_NIC_SPEED_MBPS)); then
             selected+=("$iface")
         fi
     done
@@ -107,7 +107,7 @@ configure_cpufreq() {
 
     echo "Setting CPU frequency governor to performance..."
     local i
-    for ((i=0; i<$(nproc --all); ++i)); do
+    for ((i = 0; i < $(nproc --all); ++i)); do
         run_priv cpufreq-set -c "$i" -r -g performance
     done
 }

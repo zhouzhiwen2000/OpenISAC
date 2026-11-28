@@ -10,6 +10,7 @@ The script sweeps fft_size × num_symbols × sample_rate, injects UDP traffic in
 the BS, and parses the "[Latency]" log lines emitted by _tx_proc.
 Results are written to measurement/bs_latency_bench/latency_summary.csv.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,6 +40,7 @@ from bench_bs_cpu import (
 # ---------------------------------------------------------------------------
 # UDP traffic injector
 # ---------------------------------------------------------------------------
+
 
 def _udp_sender(ip: str, port: int, payload_size: int, stop_event: threading.Event) -> None:
     """Send UDP packets as fast as possible until stop_event is set."""
@@ -73,18 +75,21 @@ def parse_latency_from_log(log_bytes: bytes) -> list[dict[str, float]]:
     text = log_bytes.decode(errors="ignore")
     results: list[dict[str, float]] = []
     for match in _LATENCY_BLOCK_RE.finditer(text):
-        results.append({
-            "ldpc_ms": float(match.group(1)),
-            "mod_ms": float(match.group(2)),
-            "tx_wait_ms": float(match.group(3)),
-            "e2e_ms": float(match.group(4)),
-        })
+        results.append(
+            {
+                "ldpc_ms": float(match.group(1)),
+                "mod_ms": float(match.group(2)),
+                "tx_wait_ms": float(match.group(3)),
+                "e2e_ms": float(match.group(4)),
+            }
+        )
     return results
 
 
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Benchmark BS E2E latency across configurations.")
@@ -98,14 +103,21 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--isolate-script", type=Path, default=Path("scripts/isolate_cpus.py"))
     p.add_argument("--sample-rates", default="50e6,100e6,200e6")
     p.add_argument("--fft-sizes", default="1024")
-    p.add_argument("--num-symbols-list", default="50,100,200",
-                   help="Comma-separated num_symbols values to sweep")
-    p.add_argument("--payload-bytes", type=int, default=1024,
-                   help="UDP payload size in bytes for injected traffic")
-    p.add_argument("--warmup", type=float, default=30.0,
-                   help="Seconds to wait after launch before collecting latency samples")
-    p.add_argument("--collect", type=float, default=30.0,
-                   help="Seconds to collect latency samples after warmup")
+    p.add_argument(
+        "--num-symbols-list", default="50,100,200", help="Comma-separated num_symbols values to sweep"
+    )
+    p.add_argument(
+        "--payload-bytes", type=int, default=1024, help="UDP payload size in bytes for injected traffic"
+    )
+    p.add_argument(
+        "--warmup",
+        type=float,
+        default=30.0,
+        help="Seconds to wait after launch before collecting latency samples",
+    )
+    p.add_argument(
+        "--collect", type=float, default=30.0, help="Seconds to collect latency samples after warmup"
+    )
     p.add_argument("--output-dir", type=Path, default=Path("measurement/bs_latency_bench"))
     return p.parse_args()
 
@@ -113,6 +125,7 @@ def parse_args() -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def _find_base_config() -> dict:
     candidates = [
@@ -125,9 +138,7 @@ def _find_base_config() -> dict:
         if p.exists():
             print(f"Using base config: {p}")
             return load_yaml(p)
-    raise FileNotFoundError(
-        "No BS YAML found. Pass --mod-config explicitly."
-    )
+    raise FileNotFoundError("No BS YAML found. Pass --mod-config explicitly.")
 
 
 def main() -> None:
@@ -143,10 +154,7 @@ def main() -> None:
     for sample_rate in sample_rates:
         for fft_size in fft_sizes:
             for num_symbols in num_symbols_list:
-                run_id = (
-                    f"lat_sr{safe_stem(str(int(sample_rate)))}"
-                    f"_fft{fft_size}_sym{num_symbols}"
-                )
+                run_id = f"lat_sr{safe_stem(str(int(sample_rate)))}_fft{fft_size}_sym{num_symbols}"
                 run_dir = args.output_dir / run_id
                 run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -173,8 +181,11 @@ def main() -> None:
 
                 try:
                     mod_proc, _pid, log_since = launch_bs_with_isolation(
-                        args.build_dir, run_dir, args.isolate_script,
-                        isolated_cpu_spec, unit_name,
+                        args.build_dir,
+                        run_dir,
+                        args.isolate_script,
+                        isolated_cpu_spec,
+                        unit_name,
                     )
                     sender_thread.start()
                     time.sleep(args.warmup)
@@ -211,33 +222,45 @@ def main() -> None:
                     f"  e2e={_avg('e2e_ms'):.3f}±{_std('e2e_ms'):.3f} ms"
                 )
 
-                summary_rows.append({
-                    "run_id": run_id,
-                    "sample_rate": sample_rate,
-                    "fft_size": fft_size,
-                    "num_symbols": num_symbols,
-                    "payload_bytes": args.payload_bytes,
-                    "lat_reports": len(reports),
-                    "avg_ldpc_ms": _avg("ldpc_ms"),
-                    "std_ldpc_ms": _std("ldpc_ms"),
-                    "avg_mod_ms": _avg("mod_ms"),
-                    "std_mod_ms": _std("mod_ms"),
-                    "avg_tx_wait_ms": _avg("tx_wait_ms"),
-                    "std_tx_wait_ms": _std("tx_wait_ms"),
-                    "avg_e2e_ms": _avg("e2e_ms"),
-                    "std_e2e_ms": _std("e2e_ms"),
-                    "run_dir": str(run_dir),
-                })
+                summary_rows.append(
+                    {
+                        "run_id": run_id,
+                        "sample_rate": sample_rate,
+                        "fft_size": fft_size,
+                        "num_symbols": num_symbols,
+                        "payload_bytes": args.payload_bytes,
+                        "lat_reports": len(reports),
+                        "avg_ldpc_ms": _avg("ldpc_ms"),
+                        "std_ldpc_ms": _std("ldpc_ms"),
+                        "avg_mod_ms": _avg("mod_ms"),
+                        "std_mod_ms": _std("mod_ms"),
+                        "avg_tx_wait_ms": _avg("tx_wait_ms"),
+                        "std_tx_wait_ms": _std("tx_wait_ms"),
+                        "avg_e2e_ms": _avg("e2e_ms"),
+                        "std_e2e_ms": _std("e2e_ms"),
+                        "run_dir": str(run_dir),
+                    }
+                )
 
     write_csv(
         args.output_dir / "latency_summary.csv",
-        ["run_id", "sample_rate", "fft_size", "num_symbols", "payload_bytes",
-         "lat_reports",
-         "avg_ldpc_ms", "std_ldpc_ms",
-         "avg_mod_ms",  "std_mod_ms",
-         "avg_tx_wait_ms", "std_tx_wait_ms",
-         "avg_e2e_ms",  "std_e2e_ms",
-         "run_dir"],
+        [
+            "run_id",
+            "sample_rate",
+            "fft_size",
+            "num_symbols",
+            "payload_bytes",
+            "lat_reports",
+            "avg_ldpc_ms",
+            "std_ldpc_ms",
+            "avg_mod_ms",
+            "std_mod_ms",
+            "avg_tx_wait_ms",
+            "std_tx_wait_ms",
+            "avg_e2e_ms",
+            "std_e2e_ms",
+            "run_dir",
+        ],
         summary_rows,
     )
     print(f"\nSummary written to {args.output_dir / 'latency_summary.csv'}")

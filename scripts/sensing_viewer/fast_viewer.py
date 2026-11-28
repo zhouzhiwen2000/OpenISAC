@@ -52,8 +52,11 @@ from viewer_endpoint_store import load_endpoint, save_endpoint, save_settings
 from sensing_plot_axes import SensingPlotAxes
 from sensing_micro_history import TimestampedSensingHistory
 from sensing_physical_axes import (
-    image_bounds_from_centers, physical_axes, display_doppler_mapping,
-    parse_velocity_carrier_ghz, format_doppler_readout,
+    image_bounds_from_centers,
+    physical_axes,
+    display_doppler_mapping,
+    parse_velocity_carrier_ghz,
+    format_doppler_readout,
 )
 
 from sensing_detection import (
@@ -174,11 +177,7 @@ CLEAN_PSF_THRESHOLD_DB = -35.0
 CLEAN_MIN_HALF_WIDTH = 3
 LOCAL_DETECTOR_CLEAN = "clean"
 LOCAL_DETECTOR_OS_CFAR = "os_cfar"
-local_detector_mode = (
-    LOCAL_DETECTOR_OS_CFAR
-    if VIEWER_CONFIG.supports_os_cfar
-    else LOCAL_DETECTOR_CLEAN
-)
+local_detector_mode = LOCAL_DETECTOR_OS_CFAR if VIEWER_CONFIG.supports_os_cfar else LOCAL_DETECTOR_CLEAN
 DELAY_ESTIMATOR_FFT = "fft"
 DELAY_ESTIMATOR_MUSIC = "music"
 DELAY_ESTIMATOR_CAPON = "capon"
@@ -310,12 +309,7 @@ def get_micro_doppler_display_amplitude_norm(viewer_params, nperseg):
 
     # Match the MD STFT amplitude scale to the calibrated RD convention by
     # removing the range coherent gain before the slow-time STFT coherent gain.
-    norm = (
-        float(raw_cols)
-        * rd_range_window_gain
-        * float(nperseg)
-        * md_window_gain
-    )
+    norm = float(raw_cols) * rd_range_window_gain * float(nperseg) * md_window_gain
     return max(float(norm), 1e-12)
 
 
@@ -326,10 +320,7 @@ def get_local_detector_label():
 
 
 def local_clean_disables_windows():
-    return (
-        delay_estimator_mode == DELAY_ESTIMATOR_FFT
-        and local_detector_mode == LOCAL_DETECTOR_CLEAN
-    )
+    return delay_estimator_mode == DELAY_ESTIMATOR_FFT and local_detector_mode == LOCAL_DETECTOR_CLEAN
 
 
 def get_delay_estimator_label():
@@ -530,7 +521,6 @@ def parse_args():
         ),
     )
     return parser.parse_args()
-
 
 
 class ChannelRuntime:
@@ -941,8 +931,7 @@ def send_skip_command():
 def send_startup_backend_sync(strd_value, mti_enabled, tx_gain_value, rx_gain_value):
     if IS_BI_MODE:
         print(
-            f"[CTRL] Syncing startup backend controls: "
-            f"SKIP=1 MTI={1 if mti_enabled else 0} STRD={strd_value}"
+            f"[CTRL] Syncing startup backend controls: SKIP=1 MTI={1 if mti_enabled else 0} STRD={strd_value}"
         )
     else:
         print(
@@ -1022,11 +1011,11 @@ def _handle_viewer_params(target_channels, params, prefix):
     # on the main thread (center_freq, sample_rate, antenna_spacing).
     radio = {"frame_decimation": params.frame_decimation}
     if params.center_freq_hz > 0.0:
-        radio['center_freq_hz'] = params.center_freq_hz
+        radio["center_freq_hz"] = params.center_freq_hz
     if params.sample_rate_hz > 0.0:
-        radio['sample_rate_hz'] = params.sample_rate_hz
+        radio["sample_rate_hz"] = params.sample_rate_hz
     if params.antenna_spacing_m > 0.0:
-        radio['antenna_spacing_m'] = params.antenna_spacing_m
+        radio["antenna_spacing_m"] = params.antenna_spacing_m
     if radio:
         try:
             radio_params_queue.put_nowait(radio)
@@ -1153,8 +1142,7 @@ def control_receiver():
                     )
             elif command == READY_COMMAND:
                 if CHANNELS and (
-                    get_viewer_params(CHANNELS[0]).version == 0
-                    or CHANNELS[0].last_param_error is not None
+                    get_viewer_params(CHANNELS[0]).version == 0 or CHANNELS[0].last_param_error is not None
                 ):
                     request_viewer_params(0)
         except Exception as e:
@@ -1171,6 +1159,7 @@ def control_receiver():
 
 def udp_receiver(port):
     import time as _time
+
     sock = None
     poller = None
     local_generation = -1
@@ -1227,7 +1216,9 @@ def udp_receiver(port):
         if sock not in events:
             # Periodic params retry so a viewer started mid-run converges
             # without waiting for the next READY heartbeat.
-            _request_params_if_needed(f"{STREAM_PREFIX} Viewer params not yet received; requesting from backend...")
+            _request_params_if_needed(
+                f"{STREAM_PREFIX} Viewer params not yet received; requesting from backend..."
+            )
             continue
 
         try:
@@ -1235,7 +1226,9 @@ def udp_receiver(port):
             if frame is None:
                 continue
             data_payload, metadata_payload = frame
-            _request_params_if_needed(f"{STREAM_PREFIX} Viewer params not yet received; requesting from backend...")
+            _request_params_if_needed(
+                f"{STREAM_PREFIX} Viewer params not yet received; requesting from backend..."
+            )
 
             viewer_params = get_viewer_params(CHANNELS[0]) if CHANNELS else PENDING_VIEWER_PARAMS
 
@@ -1288,7 +1281,9 @@ def udp_receiver(port):
                     "%s dropping non-aggregated sensing frame; legacy per-channel mode is unsupported",
                     STREAM_PREFIX,
                 )
-                print(f"{STREAM_PREFIX} Ignoring non-aggregated sensing frame; legacy per-channel mode is no longer supported")
+                print(
+                    f"{STREAM_PREFIX} Ignoring non-aggregated sensing frame; legacy per-channel mode is no longer supported"
+                )
                 continue
             _dispatch_aggregate_payload(int(0), data_payload, viewer_params, STREAM_PREFIX)
 
@@ -1349,7 +1344,9 @@ def get_doppler_window(length):
     _doppler_window_cache[length] = cached
     return cached
 
+
 if HAVE_NUMBA:
+
     @njit(parallel=True, fastmath=True)
     def cpu_prep_range_fft(frame_data, window, fft_size, range_fft_size):
         num_symbols = frame_data.shape[0]
@@ -1367,13 +1364,14 @@ if HAVE_NUMBA:
                 out[i, j] = range_time[i, j] * window[i, 0]
         return out
 
+
 def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
     if backend_stream_unsupported(viewer_params):
         raise ValueError("Backend sensing output is not supported in fast sensing viewers")
 
     if viewer_params.is_dense_range_doppler():
         rd_complex = np.asarray(
-            frame_data[:viewer_params.wire_rows, :viewer_params.wire_cols],
+            frame_data[: viewer_params.wire_rows, : viewer_params.wire_cols],
             dtype=np.complex64,
         )
         rd_shifted = np.fft.fftshift(rd_complex, axes=0)
@@ -1402,8 +1400,14 @@ def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
     )
 
     if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else cp.ones((raw_rows, 1), dtype=cp.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else cp.ones((raw_rows, 1), dtype=cp.float32)
+        )
         frame_data_gpu = cp.asarray(raw_frame, dtype=cp.complex64)
         windowed_data = frame_data_gpu * range_win
 
@@ -1411,7 +1415,9 @@ def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
         padded_data[:, :raw_cols] = windowed_data
         range_time = cp.fft.ifft(padded_data, axis=1) * range_fft_size
 
-        range_time_view = range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        range_time_view = (
+            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        )
         doppler_windowed = range_time_view * doppler_win
         view_width = range_time_view.shape[1]
 
@@ -1429,13 +1435,21 @@ def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
         )
 
     if USE_APPLE_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else mx.ones((raw_rows, 1), dtype=mx.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else mx.ones((raw_rows, 1), dtype=mx.float32)
+        )
         frame_data_gpu = mx.array(raw_frame, dtype=mx.complex64)
         windowed_data = frame_data_gpu * range_win
         range_time = mx.fft.ifft(windowed_data, n=range_fft_size, axis=1) * range_fft_size
 
-        range_time_view = range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        range_time_view = (
+            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        )
         doppler_windowed = range_time_view * doppler_win
         doppler_fft = mx.fft.fft(doppler_windowed, n=doppler_fft_size, axis=0)
         doppler_shifted = mx.fft.fftshift(doppler_fft, axes=(0,))
@@ -1448,27 +1462,41 @@ def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
             np.array(doppler_shifted, copy=False).astype(np.complex64, copy=False),
         )
 
-    range_win = get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    doppler_win = get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    range_win = (
+        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
+    )
+    doppler_win = (
+        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    )
 
     if HAVE_NUMBA:
         padded_data = cpu_prep_range_fft(raw_frame, range_win, raw_cols, range_fft_size)
         range_time = np.fft.ifft(padded_data, axis=1) * range_fft_size
-        range_time_view = range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        range_time_view = (
+            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        )
         view_width = range_time_view.shape[1]
 
-        padded_doppler = cpu_prep_doppler_fft(range_time_view, doppler_win, raw_rows, doppler_fft_size, view_width)
+        padded_doppler = cpu_prep_doppler_fft(
+            range_time_view, doppler_win, raw_rows, doppler_fft_size, view_width
+        )
         doppler_fft = np.fft.fft(padded_doppler, axis=0)
         doppler_shifted = np.fft.fftshift(doppler_fft, axes=0)
         magnitude_db = 20.0 * np.log10(np.abs(doppler_shifted) / rd_display_norm + 1e-12)
-        return magnitude_db.astype(np.float32, copy=False), range_time_view, doppler_shifted.astype(np.complex64, copy=False)
+        return (
+            magnitude_db.astype(np.float32, copy=False),
+            range_time_view,
+            doppler_shifted.astype(np.complex64, copy=False),
+        )
 
     windowed_data = raw_frame * range_win
     padded_data = np.zeros((raw_rows, range_fft_size), dtype=np.complex64)
     padded_data[:, :raw_cols] = windowed_data
     range_time = np.fft.ifft(padded_data, axis=1) * range_fft_size
 
-    range_time_view = range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+    range_time_view = (
+        range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+    )
     view_width = range_time_view.shape[1]
 
     doppler_windowed = range_time_view * doppler_win
@@ -1478,7 +1506,11 @@ def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
     doppler_shifted = np.fft.fftshift(doppler_fft, axes=0)
 
     magnitude_db = 20.0 * np.log10(np.abs(doppler_shifted) / rd_display_norm + 1e-12)
-    return magnitude_db.astype(np.float32, copy=False), range_time_view, doppler_shifted.astype(np.complex64, copy=False)
+    return (
+        magnitude_db.astype(np.float32, copy=False),
+        range_time_view,
+        doppler_shifted.astype(np.complex64, copy=False),
+    )
 
 
 def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bins=None):
@@ -1542,8 +1574,14 @@ def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bi
     )
 
     if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else cp.ones((raw_rows, 1), dtype=cp.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else cp.ones((raw_rows, 1), dtype=cp.float32)
+        )
         range_win_3d = cp.reshape(range_win, (1, 1, raw_cols))
         doppler_win_3d = cp.reshape(doppler_win, (1, raw_rows, 1))
         batch_gpu = cp.asarray(raw_batch, dtype=cp.complex64)
@@ -1552,9 +1590,13 @@ def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bi
         padded_data = cp.zeros((batch_gpu.shape[0], raw_rows, range_fft_size), dtype=cp.complex64)
         padded_data[:, :, :raw_cols] = windowed_batch
         range_time = cp.fft.ifft(padded_data, axis=2) * range_fft_size
-        range_time_view = range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        range_time_view = (
+            range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        )
 
-        padded_doppler = cp.zeros((batch_gpu.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=cp.complex64)
+        padded_doppler = cp.zeros(
+            (batch_gpu.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=cp.complex64
+        )
         padded_doppler[:, :raw_rows, :] = range_time_view * doppler_win_3d
         doppler_fft = cp.fft.fft(padded_doppler, axis=1)
         doppler_shifted = cp.fft.fftshift(doppler_fft, axes=1)
@@ -1569,14 +1611,22 @@ def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bi
         return results
 
     if USE_APPLE_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else mx.ones((raw_rows, 1), dtype=mx.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else mx.ones((raw_rows, 1), dtype=mx.float32)
+        )
         range_win_3d = mx.reshape(range_win, (1, 1, raw_cols))
         doppler_win_3d = mx.reshape(doppler_win, (1, raw_rows, 1))
         batch_gpu = mx.array(raw_batch, dtype=mx.complex64)
         windowed_batch = batch_gpu * range_win_3d
         range_time = mx.fft.ifft(windowed_batch, n=range_fft_size, axis=2) * range_fft_size
-        range_time_view = range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        range_time_view = (
+            range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+        )
         doppler_windowed = range_time_view * doppler_win_3d
         doppler_fft = mx.fft.fft(doppler_windowed, n=doppler_fft_size, axis=1)
         doppler_shifted = mx.fft.fftshift(doppler_fft, axes=(1,))
@@ -1592,14 +1642,22 @@ def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bi
             )
         return results
 
-    range_win = get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    doppler_win = get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    range_win = (
+        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
+    )
+    doppler_win = (
+        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    )
     windowed_batch = raw_batch * range_win.reshape(1, 1, raw_cols)
     padded_data = np.zeros((raw_batch.shape[0], raw_rows, range_fft_size), dtype=np.complex64)
     padded_data[:, :, :raw_cols] = windowed_batch
     range_time = np.fft.ifft(padded_data, axis=2) * range_fft_size
-    range_time_view = range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-    padded_doppler = np.zeros((raw_batch.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=np.complex64)
+    range_time_view = (
+        range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
+    )
+    padded_doppler = np.zeros(
+        (raw_batch.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=np.complex64
+    )
     padded_doppler[:, :raw_rows, :] = range_time_view * doppler_win.reshape(1, raw_rows, 1)
     doppler_fft = np.fft.fft(padded_doppler, axis=1)
     doppler_shifted = np.fft.fftshift(doppler_fft, axes=1)
@@ -1641,8 +1699,14 @@ def process_doppler_frequency_input(frame_data, viewer_params):
     doppler_window_active = enable_doppler_window and not local_clean_disables_windows()
 
     if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else cp.ones((raw_rows, 1), dtype=cp.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else cp.ones((raw_rows, 1), dtype=cp.float32)
+        )
         frame_gpu = cp.asarray(raw_frame, dtype=cp.complex64)
         freq_windowed = frame_gpu * range_win
         doppler_input = freq_windowed * doppler_win
@@ -1652,16 +1716,26 @@ def process_doppler_frequency_input(frame_data, viewer_params):
         return to_cpu_array(doppler_shifted, dtype=np.complex64)
 
     if USE_APPLE_GPU:
-        range_win = get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        doppler_win = get_doppler_window(raw_rows) if doppler_window_active else mx.ones((raw_rows, 1), dtype=mx.float32)
+        range_win = (
+            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
+        )
+        doppler_win = (
+            get_doppler_window(raw_rows)
+            if doppler_window_active
+            else mx.ones((raw_rows, 1), dtype=mx.float32)
+        )
         frame_gpu = mx.array(raw_frame, dtype=mx.complex64)
         freq_windowed = frame_gpu * range_win
         doppler_input = freq_windowed * doppler_win
         doppler_shifted = mx.fft.fftshift(mx.fft.fft(doppler_input, n=doppler_fft_size, axis=0), axes=(0,))
         return np.asarray(doppler_shifted, dtype=np.complex64)
 
-    range_win = get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    doppler_win = get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    range_win = (
+        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
+    )
+    doppler_win = (
+        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
+    )
     freq_windowed = raw_frame * range_win
     doppler_input = freq_windowed * doppler_win
     doppler_shifted = np.fft.fftshift(np.fft.fft(doppler_input, n=doppler_fft_size, axis=0), axes=0)
@@ -1849,9 +1923,7 @@ def _limit_point_algorithm_rows_by_power(row_powers, candidate_indices, max_rows
     if candidate_indices.size <= max_rows:
         return candidate_indices
     row_powers = np.asarray(row_powers, dtype=np.float64).reshape(-1)
-    valid_indices = candidate_indices[
-        (candidate_indices >= 0) & (candidate_indices < row_powers.shape[0])
-    ]
+    valid_indices = candidate_indices[(candidate_indices >= 0) & (candidate_indices < row_powers.shape[0])]
     if valid_indices.size == 0:
         return np.empty((0,), dtype=np.int32)
     order = np.argsort(row_powers[valid_indices])[::-1][:max_rows]
@@ -1909,16 +1981,16 @@ def _prepare_delay_superresolution_gpu_common(
         source_counts_cpu = cp.asnumpy(source_counts).astype(np.int32, copy=False)
         valid_rows_cpu = cp.asnumpy(valid_rows).astype(bool, copy=False)
         return {
-            'display_rows': display_rows,
-            'row_count': row_count,
-            'vector_len': vector_len,
-            'row_powers_cpu': cp.asnumpy(row_powers).astype(np.float64, copy=False),
-            'subarray_len': subarray_len,
-            'snapshot_count': snapshot_count,
-            'covariance': covariance,
-            'eigenvectors_desc': eigenvectors_desc,
-            'source_counts_cpu': source_counts_cpu,
-            'valid_rows_cpu': valid_rows_cpu,
+            "display_rows": display_rows,
+            "row_count": row_count,
+            "vector_len": vector_len,
+            "row_powers_cpu": cp.asnumpy(row_powers).astype(np.float64, copy=False),
+            "subarray_len": subarray_len,
+            "snapshot_count": snapshot_count,
+            "covariance": covariance,
+            "eigenvectors_desc": eigenvectors_desc,
+            "source_counts_cpu": source_counts_cpu,
+            "valid_rows_cpu": valid_rows_cpu,
         }
     except Exception:
         return None
@@ -1966,26 +2038,24 @@ def _run_delay_superresolution_gpu_spectrum(
         return None
 
     try:
-        if (
-            processing_generation_snapshot is not None
-            and get_processing_generation() != int(processing_generation_snapshot)
+        if processing_generation_snapshot is not None and get_processing_generation() != int(
+            processing_generation_snapshot
         ):
             return None
-        row_count = int(precomputed['row_count'])
-        vector_len = int(precomputed['vector_len'])
-        subarray_len = int(precomputed['subarray_len'])
-        covariance = precomputed['covariance']
-        eigenvectors_desc = precomputed['eigenvectors_desc']
-        source_counts_cpu = precomputed['source_counts_cpu']
-        valid_rows_cpu = precomputed['valid_rows_cpu']
+        row_count = int(precomputed["row_count"])
+        vector_len = int(precomputed["vector_len"])
+        subarray_len = int(precomputed["subarray_len"])
+        covariance = precomputed["covariance"]
+        eigenvectors_desc = precomputed["eigenvectors_desc"]
+        source_counts_cpu = precomputed["source_counts_cpu"]
+        valid_rows_cpu = precomputed["valid_rows_cpu"]
 
         spectrum_db_gpu = cp.full((row_count, display_range_bins), -cp.inf, dtype=cp.float32)
         for source_count in sorted(set(source_counts_cpu[valid_rows_cpu].tolist())):
             if int(source_count) <= 0 or int(source_count) >= subarray_len:
                 continue
-            if (
-                processing_generation_snapshot is not None
-                and get_processing_generation() != int(processing_generation_snapshot)
+            if processing_generation_snapshot is not None and get_processing_generation() != int(
+                processing_generation_snapshot
             ):
                 return None
             group_indices_cpu = np.flatnonzero(valid_rows_cpu & (source_counts_cpu == int(source_count)))
@@ -1994,12 +2064,16 @@ def _run_delay_superresolution_gpu_spectrum(
             group_indices_gpu = cp.asarray(group_indices_cpu, dtype=cp.int32)
             covariance_group = covariance[group_indices_gpu]
             if delay_estimator_mode == DELAY_ESTIMATOR_MUSIC:
-                noise_subspace = eigenvectors_desc[group_indices_gpu][:, :, int(source_count):]
+                noise_subspace = eigenvectors_desc[group_indices_gpu][:, :, int(source_count) :]
                 projector = noise_subspace @ cp.conjugate(cp.transpose(noise_subspace, (0, 2, 1)))
-                denominator = _quadratic_form_fft_grid_batch_gpu(projector, range_fft_size)[:, :display_range_bins]
+                denominator = _quadratic_form_fft_grid_batch_gpu(projector, range_fft_size)[
+                    :, :display_range_bins
+                ]
             else:
                 inverse_covariance = cp.linalg.inv(covariance_group)
-                denominator = _quadratic_form_fft_grid_batch_gpu(inverse_covariance, range_fft_size)[:, :display_range_bins]
+                denominator = _quadratic_form_fft_grid_batch_gpu(inverse_covariance, range_fft_size)[
+                    :, :display_range_bins
+                ]
             spectrum_group = 20.0 * cp.log10(1.0 / cp.maximum(denominator, 1e-12))
             spectrum_db_gpu[group_indices_gpu] = spectrum_group.astype(cp.float32, copy=False)
 
@@ -2033,24 +2107,24 @@ def _run_delay_superresolution_gpu_spectrum(
         rows_detected = int(len(np.unique(detected_points[:, 0]))) if detected_points.size > 0 else 0
         source_counts_valid = source_counts_cpu[valid_rows_cpu]
         summary = {
-            'mode': get_delay_estimator_label(),
-            'rows_total': int(row_count),
-            'rows_processed': int(np.count_nonzero(valid_rows_cpu)),
-            'rows_skipped': int(row_count - np.count_nonzero(valid_rows_cpu)),
-            'rows_detected': int(rows_detected),
-            'source_count_max': int(np.max(source_counts_valid)) if source_counts_valid.size > 0 else 0,
-            'source_count_mean': float(np.mean(source_counts_valid)) if source_counts_valid.size > 0 else 0.0,
-            'threshold_db': float(peak_threshold_db),
-            'subcarrier_count': int(vector_len),
-            'compute_backend': 'gpu-cupy',
+            "mode": get_delay_estimator_label(),
+            "rows_total": int(row_count),
+            "rows_processed": int(np.count_nonzero(valid_rows_cpu)),
+            "rows_skipped": int(row_count - np.count_nonzero(valid_rows_cpu)),
+            "rows_detected": int(rows_detected),
+            "source_count_max": int(np.max(source_counts_valid)) if source_counts_valid.size > 0 else 0,
+            "source_count_mean": float(np.mean(source_counts_valid)) if source_counts_valid.size > 0 else 0.0,
+            "threshold_db": float(peak_threshold_db),
+            "subcarrier_count": int(vector_len),
+            "compute_backend": "gpu-cupy",
         }
         return {
-            'rd': rd_display,
-            'rd_levels': rd_levels,
-            'superres_rd': rd_display,
-            'points': detected_points,
-            'strengths_db': detected_strengths_db.astype(np.float32, copy=False),
-            'summary': summary,
+            "rd": rd_display,
+            "rd_levels": rd_levels,
+            "superres_rd": rd_display,
+            "points": detected_points,
+            "strengths_db": detected_strengths_db.astype(np.float32, copy=False),
+            "summary": summary,
         }
     except Exception:
         return None
@@ -2069,19 +2143,18 @@ def _run_delay_superresolution_gpu_points(
         return None
 
     try:
-        if (
-            processing_generation_snapshot is not None
-            and get_processing_generation() != int(processing_generation_snapshot)
+        if processing_generation_snapshot is not None and get_processing_generation() != int(
+            processing_generation_snapshot
         ):
             return None
-        display_rows = precomputed['display_rows']
-        row_count = int(precomputed['row_count'])
-        vector_len = int(precomputed['vector_len'])
-        row_powers_cpu = precomputed['row_powers_cpu']
-        subarray_len = int(precomputed['subarray_len'])
-        eigenvectors_desc = precomputed['eigenvectors_desc']
-        source_counts_cpu = precomputed['source_counts_cpu']
-        valid_rows_cpu = precomputed['valid_rows_cpu']
+        display_rows = precomputed["display_rows"]
+        row_count = int(precomputed["row_count"])
+        vector_len = int(precomputed["vector_len"])
+        row_powers_cpu = precomputed["row_powers_cpu"]
+        subarray_len = int(precomputed["subarray_len"])
+        eigenvectors_desc = precomputed["eigenvectors_desc"]
+        source_counts_cpu = precomputed["source_counts_cpu"]
+        valid_rows_cpu = precomputed["valid_rows_cpu"]
 
         point_candidates = []
         point_strength_candidates = []
@@ -2102,16 +2175,15 @@ def _run_delay_superresolution_gpu_points(
             group_indices_cpu = limited_group_indices_cpu
             if group_indices_cpu.size == 0:
                 continue
-            if (
-                processing_generation_snapshot is not None
-                and get_processing_generation() != int(processing_generation_snapshot)
+            if processing_generation_snapshot is not None and get_processing_generation() != int(
+                processing_generation_snapshot
             ):
                 return None
             group_indices_gpu = cp.asarray(group_indices_cpu, dtype=cp.int32)
             candidate_row_indices = []
             candidate_delay_sets = []
             if delay_estimator_mode == DELAY_ESTIMATOR_ROOTMUSIC:
-                noise_subspace = eigenvectors_desc[group_indices_gpu][:, :, int(source_count):]
+                noise_subspace = eigenvectors_desc[group_indices_gpu][:, :, int(source_count) :]
                 coeffs_cpu = cp.asnumpy(
                     _trace_coeffs_from_matrix_batch_gpu(
                         noise_subspace @ cp.conjugate(cp.transpose(noise_subspace, (0, 2, 1)))
@@ -2130,7 +2202,7 @@ def _run_delay_superresolution_gpu_points(
                     candidate_delay_sets.append(valid_delays)
             else:
                 signal_subspaces_cpu = cp.asnumpy(
-                    eigenvectors_desc[group_indices_gpu][:, :, :int(source_count)]
+                    eigenvectors_desc[group_indices_gpu][:, :, : int(source_count)]
                 ).astype(np.complex128, copy=False)
                 for local_idx, signal_subspace in enumerate(signal_subspaces_cpu):
                     delays = _delays_from_esprit(signal_subspace, int(source_count), range_fft_size)
@@ -2154,9 +2226,8 @@ def _run_delay_superresolution_gpu_points(
             ).tolist()
             if not candidate_row_indices:
                 continue
-            if (
-                processing_generation_snapshot is not None
-                and get_processing_generation() != int(processing_generation_snapshot)
+            if processing_generation_snapshot is not None and get_processing_generation() != int(
+                processing_generation_snapshot
             ):
                 return None
             allowed_rows = set(int(row_idx) for row_idx in candidate_row_indices)
@@ -2174,20 +2245,23 @@ def _run_delay_superresolution_gpu_points(
             needed_indices_gpu = cp.asarray(candidate_row_indices, dtype=cp.int32)
             row_vectors_cpu = cp.asnumpy(display_rows[needed_indices_gpu]).astype(np.complex64, copy=False)
             total_cpu_rows_fetched += int(len(candidate_row_indices))
-            for row_idx_cpu, row_vector, delays in zip(candidate_row_indices, row_vectors_cpu, candidate_delay_sets):
-                if (
-                    processing_generation_snapshot is not None
-                    and get_processing_generation() != int(processing_generation_snapshot)
+            for row_idx_cpu, row_vector, delays in zip(
+                candidate_row_indices, row_vectors_cpu, candidate_delay_sets
+            ):
+                if processing_generation_snapshot is not None and get_processing_generation() != int(
+                    processing_generation_snapshot
                 ):
                     return None
                 strengths_db = _estimate_point_strengths(row_vector, delays, range_fft_size)
                 for delay_value, strength_db in zip(delays, strengths_db.tolist()):
                     if not np.isfinite(strength_db):
                         continue
-                    point_candidates.append((
-                        int(row_idx_cpu),
-                        int(np.clip(round(delay_value), 0, display_range_bins - 1)),
-                    ))
+                    point_candidates.append(
+                        (
+                            int(row_idx_cpu),
+                            int(np.clip(round(delay_value), 0, display_range_bins - 1)),
+                        )
+                    )
                     point_strength_candidates.append(float(strength_db))
 
         if point_candidates:
@@ -2220,26 +2294,26 @@ def _run_delay_superresolution_gpu_points(
         rows_detected = int(len(np.unique(detected_points[:, 0]))) if detected_points.size > 0 else 0
         source_counts_valid = source_counts_cpu[valid_rows_cpu]
         summary = {
-            'mode': get_delay_estimator_label(),
-            'rows_total': int(row_count),
-            'rows_processed': int(np.count_nonzero(valid_rows_cpu)),
-            'rows_skipped': int(row_count - np.count_nonzero(valid_rows_cpu)),
-            'rows_detected': int(rows_detected),
-            'source_count_max': int(np.max(source_counts_valid)) if source_counts_valid.size > 0 else 0,
-            'source_count_mean': float(np.mean(source_counts_valid)) if source_counts_valid.size > 0 else 0.0,
-            'threshold_db': float(peak_threshold_db),
-            'subcarrier_count': int(vector_len),
-            'compute_backend': 'gpu-cupy-partial',
-            'cpu_rows_fetched': int(total_cpu_rows_fetched),
-            'rows_capped': int(rows_capped),
+            "mode": get_delay_estimator_label(),
+            "rows_total": int(row_count),
+            "rows_processed": int(np.count_nonzero(valid_rows_cpu)),
+            "rows_skipped": int(row_count - np.count_nonzero(valid_rows_cpu)),
+            "rows_detected": int(rows_detected),
+            "source_count_max": int(np.max(source_counts_valid)) if source_counts_valid.size > 0 else 0,
+            "source_count_mean": float(np.mean(source_counts_valid)) if source_counts_valid.size > 0 else 0.0,
+            "threshold_db": float(peak_threshold_db),
+            "subcarrier_count": int(vector_len),
+            "compute_backend": "gpu-cupy-partial",
+            "cpu_rows_fetched": int(total_cpu_rows_fetched),
+            "rows_capped": int(rows_capped),
         }
         return {
-            'rd': np.zeros((row_count, display_range_bins), dtype=np.float32),
-            'rd_levels': (0.0, 1.0),
-            'superres_rd': None,
-            'points': detected_points,
-            'strengths_db': detected_strengths_db.astype(np.float32, copy=False),
-            'summary': summary,
+            "rd": np.zeros((row_count, display_range_bins), dtype=np.float32),
+            "rd_levels": (0.0, 1.0),
+            "superres_rd": None,
+            "points": detected_points,
+            "strengths_db": detected_strengths_db.astype(np.float32, copy=False),
+            "summary": summary,
         }
     except Exception:
         return None
@@ -2337,7 +2411,7 @@ def _limit_ranked_points(points, strengths_db, max_points):
         strengths_db = strengths_db[:limit]
     order = np.argsort(strengths_db)[::-1]
     if points.shape[0] > int(max_points):
-        order = order[:int(max_points)]
+        order = order[: int(max_points)]
     return points[order], strengths_db[order]
 
 
@@ -2356,21 +2430,21 @@ def run_delay_superresolution(
     if doppler_frequency_matrix is None:
         blank = np.zeros((display_doppler_bins, display_range_bins), dtype=np.float32)
         return {
-            'rd': blank,
-            'rd_levels': (0.0, 1.0),
-            'superres_rd': None,
-            'points': np.empty((0, 2), dtype=np.int32),
-            'strengths_db': np.empty((0,), dtype=np.float32),
-            'summary': {
-                'mode': get_delay_estimator_label(),
-                'rows_total': 0,
-                'rows_processed': 0,
-                'rows_skipped': 0,
-                'rows_detected': 0,
-                'source_count_max': 0,
-                'source_count_mean': 0.0,
-                'threshold_db': peak_threshold_db,
-                'reason': 'unsupported_frame_format',
+            "rd": blank,
+            "rd_levels": (0.0, 1.0),
+            "superres_rd": None,
+            "points": np.empty((0, 2), dtype=np.int32),
+            "strengths_db": np.empty((0,), dtype=np.float32),
+            "summary": {
+                "mode": get_delay_estimator_label(),
+                "rows_total": 0,
+                "rows_processed": 0,
+                "rows_skipped": 0,
+                "rows_detected": 0,
+                "source_count_max": 0,
+                "source_count_mean": 0.0,
+                "threshold_db": peak_threshold_db,
+                "reason": "unsupported_frame_format",
             },
         }
 
@@ -2409,21 +2483,21 @@ def run_delay_superresolution(
     if display_rows.size == 0:
         blank = np.zeros((0, display_range_bins), dtype=np.float32)
         return {
-            'rd': blank,
-            'rd_levels': (0.0, 1.0),
-            'superres_rd': None,
-            'points': np.empty((0, 2), dtype=np.int32),
-            'strengths_db': np.empty((0,), dtype=np.float32),
-            'summary': {
-                'mode': get_delay_estimator_label(),
-                'rows_total': 0,
-                'rows_processed': 0,
-                'rows_skipped': 0,
-                'rows_detected': 0,
-                'source_count_max': 0,
-                'source_count_mean': 0.0,
-                'threshold_db': peak_threshold_db,
-                'reason': 'empty_display_window',
+            "rd": blank,
+            "rd_levels": (0.0, 1.0),
+            "superres_rd": None,
+            "points": np.empty((0, 2), dtype=np.int32),
+            "strengths_db": np.empty((0,), dtype=np.float32),
+            "summary": {
+                "mode": get_delay_estimator_label(),
+                "rows_total": 0,
+                "rows_processed": 0,
+                "rows_skipped": 0,
+                "rows_detected": 0,
+                "source_count_max": 0,
+                "source_count_mean": 0.0,
+                "threshold_db": peak_threshold_db,
+                "reason": "empty_display_window",
             },
         }
 
@@ -2451,27 +2525,26 @@ def run_delay_superresolution(
         row_priority_set = None
 
     for row_idx, row_vector in enumerate(display_rows):
-        if (
-            processing_generation_snapshot is not None
-            and get_processing_generation() != int(processing_generation_snapshot)
+        if processing_generation_snapshot is not None and get_processing_generation() != int(
+            processing_generation_snapshot
         ):
             return {
-                'rd': np.zeros((0, display_range_bins), dtype=np.float32),
-                'rd_levels': (0.0, 1.0),
-                'superres_rd': None,
-                'points': np.empty((0, 2), dtype=np.int32),
-                'strengths_db': np.empty((0,), dtype=np.float32),
-                'summary': {
-                    'mode': get_delay_estimator_label(),
-                    'rows_total': int(display_rows.shape[0]),
-                    'rows_processed': 0,
-                    'rows_skipped': int(display_rows.shape[0]),
-                    'rows_detected': 0,
-                    'source_count_max': 0,
-                    'source_count_mean': 0.0,
-                    'threshold_db': float(peak_threshold_db),
-                    'subcarrier_count': int(vector_len),
-                    'compute_backend': 'cpu-cancelled',
+                "rd": np.zeros((0, display_range_bins), dtype=np.float32),
+                "rd_levels": (0.0, 1.0),
+                "superres_rd": None,
+                "points": np.empty((0, 2), dtype=np.int32),
+                "strengths_db": np.empty((0,), dtype=np.float32),
+                "summary": {
+                    "mode": get_delay_estimator_label(),
+                    "rows_total": int(display_rows.shape[0]),
+                    "rows_processed": 0,
+                    "rows_skipped": int(display_rows.shape[0]),
+                    "rows_detected": 0,
+                    "source_count_max": 0,
+                    "source_count_mean": 0.0,
+                    "threshold_db": float(peak_threshold_db),
+                    "subcarrier_count": int(vector_len),
+                    "compute_backend": "cpu-cancelled",
                 },
             }
         if row_priority_set is not None and int(row_idx) not in row_priority_set:
@@ -2526,7 +2599,9 @@ def run_delay_superresolution(
                     continue
                 if delay_value < 0.0 or delay_value >= float(display_range_bins):
                     continue
-                point_candidates.append((int(row_idx), int(np.clip(round(delay_value), 0, display_range_bins - 1))))
+                point_candidates.append(
+                    (int(row_idx), int(np.clip(round(delay_value), 0, display_range_bins - 1)))
+                )
                 point_strength_candidates.append(float(strength_db))
         elif estimator == DELAY_ESTIMATOR_ESPRIT:
             delays = _delays_from_esprit(signal_subspace, source_count, range_fft_size)
@@ -2536,7 +2611,9 @@ def run_delay_superresolution(
                     continue
                 if delay_value < 0.0 or delay_value >= float(display_range_bins):
                     continue
-                point_candidates.append((int(row_idx), int(np.clip(round(delay_value), 0, display_range_bins - 1))))
+                point_candidates.append(
+                    (int(row_idx), int(np.clip(round(delay_value), 0, display_range_bins - 1)))
+                )
                 point_strength_candidates.append(float(strength_db))
 
     detected_points = np.empty((0, 2), dtype=np.int32)
@@ -2598,25 +2675,25 @@ def run_delay_superresolution(
 
     rows_detected = int(len(np.unique(detected_points[:, 0]))) if detected_points.size > 0 else 0
     summary = {
-        'mode': get_delay_estimator_label(),
-        'rows_total': int(display_rows.shape[0]),
-        'rows_processed': int(rows_processed),
-        'rows_skipped': int(rows_skipped),
-        'rows_detected': int(rows_detected),
-        'source_count_max': int(max(source_counts)) if source_counts else 0,
-        'source_count_mean': float(np.mean(source_counts)) if source_counts else 0.0,
-        'threshold_db': float(peak_threshold_db),
-        'subcarrier_count': int(vector_len),
-        'compute_backend': 'cpu',
-        'rows_capped': int(rows_capped),
+        "mode": get_delay_estimator_label(),
+        "rows_total": int(display_rows.shape[0]),
+        "rows_processed": int(rows_processed),
+        "rows_skipped": int(rows_skipped),
+        "rows_detected": int(rows_detected),
+        "source_count_max": int(max(source_counts)) if source_counts else 0,
+        "source_count_mean": float(np.mean(source_counts)) if source_counts else 0.0,
+        "threshold_db": float(peak_threshold_db),
+        "subcarrier_count": int(vector_len),
+        "compute_backend": "cpu",
+        "rows_capped": int(rows_capped),
     }
     return {
-        'rd': rd_display.astype(np.float32, copy=False),
-        'rd_levels': rd_levels,
-        'superres_rd': None if superres_rd is None else np.asarray(superres_rd, dtype=np.float32),
-        'points': detected_points,
-        'strengths_db': detected_strengths_db.astype(np.float32, copy=False),
-        'summary': summary,
+        "rd": rd_display.astype(np.float32, copy=False),
+        "rd_levels": rd_levels,
+        "superres_rd": None if superres_rd is None else np.asarray(superres_rd, dtype=np.float32),
+        "points": detected_points,
+        "strengths_db": detected_strengths_db.astype(np.float32, copy=False),
+        "summary": summary,
     }
 
 
@@ -2660,10 +2737,10 @@ def _batched_micro_doppler_stft(
     Zxx = np.empty((batch_size, nfft, n_frames), dtype=np.complex64)
     for frame_idx in range(n_frames):
         start = frame_idx * step
-        seg = signal_batch[:, start:start + nperseg]
+        seg = signal_batch[:, start : start + nperseg]
         if seg.shape[1] < nperseg:
             padded_seg = np.zeros((batch_size, nperseg), dtype=np.complex64)
-            padded_seg[:, :seg.shape[1]] = seg
+            padded_seg[:, : seg.shape[1]] = seg
             seg = padded_seg
         buf = np.zeros((batch_size, nfft), dtype=np.complex64)
         buf[:, :nperseg] = seg * window[None, :]
@@ -2778,7 +2855,7 @@ def _finalize_channel_result(
     raw_cols = max(1, int(viewer_params.active_cols))
     range_fft_size = max(raw_cols, get_processing_range_fft_size())
     doppler_fft_size = max(raw_rows, get_processing_doppler_fft_size())
-    detector_mode = 'local_clean'
+    detector_mode = "local_clean"
 
     rd_complex_plot, _, _, _ = build_detection_views(
         rd_complex,
@@ -2818,31 +2895,33 @@ def _finalize_channel_result(
         except Exception as exc:
             print(f"[CH{ch.ch_id + 1}] Delay superresolution error: {exc}")
             superres_result = {
-                'rd': np.zeros((min(display_doppler_bins, doppler_fft_size), display_range_bins), dtype=np.float32),
-                'rd_levels': (0.0, 1.0),
-                'superres_rd': None,
-                'points': np.empty((0, 2), dtype=np.int32),
-                'strengths_db': np.empty((0,), dtype=np.float32),
-                'summary': {
-                    'mode': get_delay_estimator_label(),
-                    'rows_total': 0,
-                    'rows_processed': 0,
-                    'rows_skipped': 0,
-                    'rows_detected': 0,
-                    'source_count_max': 0,
-                    'source_count_mean': 0.0,
-                    'threshold_db': float(superres_peak_rel_threshold_db),
-                    'reason': str(exc),
+                "rd": np.zeros(
+                    (min(display_doppler_bins, doppler_fft_size), display_range_bins), dtype=np.float32
+                ),
+                "rd_levels": (0.0, 1.0),
+                "superres_rd": None,
+                "points": np.empty((0, 2), dtype=np.int32),
+                "strengths_db": np.empty((0,), dtype=np.float32),
+                "summary": {
+                    "mode": get_delay_estimator_label(),
+                    "rows_total": 0,
+                    "rows_processed": 0,
+                    "rows_skipped": 0,
+                    "rows_detected": 0,
+                    "source_count_max": 0,
+                    "source_count_mean": 0.0,
+                    "threshold_db": float(superres_peak_rel_threshold_db),
+                    "reason": str(exc),
                 },
             }
 
-        rd_spectrum_plot_cpu = np.asarray(superres_result.get('rd'), dtype=np.float32)
-        rd_levels = superres_result.get('rd_levels')
-        superres_rd = superres_result.get('superres_rd')
-        detected_points = np.asarray(superres_result.get('points'), dtype=np.int32)
-        detected_strengths_db = np.asarray(superres_result.get('strengths_db'), dtype=np.float32)
-        detector_summary = dict(superres_result.get('summary') or {})
-        detector_summary['mode'] = get_delay_estimator_label()
+        rd_spectrum_plot_cpu = np.asarray(superres_result.get("rd"), dtype=np.float32)
+        rd_levels = superres_result.get("rd_levels")
+        superres_rd = superres_result.get("superres_rd")
+        detected_points = np.asarray(superres_result.get("points"), dtype=np.int32)
+        detected_strengths_db = np.asarray(superres_result.get("strengths_db"), dtype=np.float32)
+        detector_summary = dict(superres_result.get("summary") or {})
+        detector_summary["mode"] = get_delay_estimator_label()
         cfar_points = detected_points
         cfar_hits = int(detected_points.shape[0])
         cfar_shown_hits = int(detected_points.shape[0])
@@ -2855,7 +2934,7 @@ def _finalize_channel_result(
         )
         detected_targets = list(target_clusters)
     elif local_detector_mode == LOCAL_DETECTOR_OS_CFAR:
-        detector_mode = 'local_os_cfar'
+        detector_mode = "local_os_cfar"
         os_pad_rows = max(0, int(cfar_train_doppler)) + max(0, int(cfar_guard_doppler))
         os_pad_cols = max(0, int(cfar_train_range)) + max(0, int(cfar_guard_range))
         rd_spectrum_plot, rd_spectrum_os, cfar_row_offset, cfar_col_offset = build_detection_views(
@@ -2969,7 +3048,7 @@ def _finalize_channel_result(
     with ch.range_time_lock:
         ch.range_time_data = range_time_view_cpu
 
-    if detector_mode == 'local_os_cfar':
+    if detector_mode == "local_os_cfar":
         if cfar_points.size > 0:
             target_clusters = cluster_detected_targets(cfar_points, rd_spectrum_plot_cpu)
     elif clean_component_points.size > 0:
@@ -3003,11 +3082,11 @@ def _finalize_channel_result(
         detected_points = np.asarray(cfar_points, dtype=np.int32)
         detected_targets = list(target_clusters)
         detector_summary = {
-            'mode': get_local_detector_label(),
-            'enabled': bool(cfar_enabled),
-            'backend': cfar_backend,
-            'raw_hits': int(cfar_hits),
-            'shown_hits': int(cfar_shown_hits),
+            "mode": get_local_detector_label(),
+            "enabled": bool(cfar_enabled),
+            "backend": cfar_backend,
+            "raw_hits": int(cfar_hits),
+            "shown_hits": int(cfar_shown_hits),
         }
         if isinstance(cfar_stats, dict):
             detector_summary.update(cfar_stats)
@@ -3015,39 +3094,44 @@ def _finalize_channel_result(
     dsp_time = time.time() - t_start
 
     result = {
-        'ch_id': ch.ch_id,
-        'frame_id': int(frame_id),
-        'raw': raw_frame,
-        'rd': rd_spectrum_plot_cpu,
-        'rd_levels': rd_levels,
-        'rd_complex': rd_complex_plot_cpu,
-        'superres_rd': superres_rd,
-        'delay_estimator_mode': delay_estimator_mode,
-        'detected_points': detected_points,
-        'detected_strengths_db': detected_strengths_db,
-        'detected_targets': detected_targets,
-        'cluster_points': cluster_points,
-        'detector_summary': detector_summary,
-        'cfar_points': cfar_points,
-        'cfar_hits': cfar_hits,
-        'cfar_shown_hits': cfar_shown_hits,
-        'cfar_backend': cfar_backend,
-        'cfar_stats': cfar_stats,
-        'detector_mode': detector_mode,
-        'target_clusters': target_clusters,
-        'md': md_spectrum,
-        'md_extent': md_extent,
-        'dsp_time': dsp_time,
-        'viewer_params': viewer_params,
-        'range_fft_size': (viewer_params.range_fft_size if viewer_params.is_dense_range_doppler() else range_fft_size),
-        'doppler_fft_size': (viewer_params.doppler_fft_size if viewer_params.is_dense_range_doppler() else doppler_fft_size),
-        'source_doppler_rows': rd_spectrum.shape[0],
-        'display_doppler_bins': display_doppler_bins,
-        'display_downsample': DISPLAY_DOWNSAMPLE,
-        'display_range_downsample': 1 if delay_estimator_uses_superres() else DISPLAY_DOWNSAMPLE,
+        "ch_id": ch.ch_id,
+        "frame_id": int(frame_id),
+        "raw": raw_frame,
+        "rd": rd_spectrum_plot_cpu,
+        "rd_levels": rd_levels,
+        "rd_complex": rd_complex_plot_cpu,
+        "superres_rd": superres_rd,
+        "delay_estimator_mode": delay_estimator_mode,
+        "detected_points": detected_points,
+        "detected_strengths_db": detected_strengths_db,
+        "detected_targets": detected_targets,
+        "cluster_points": cluster_points,
+        "detector_summary": detector_summary,
+        "cfar_points": cfar_points,
+        "cfar_hits": cfar_hits,
+        "cfar_shown_hits": cfar_shown_hits,
+        "cfar_backend": cfar_backend,
+        "cfar_stats": cfar_stats,
+        "detector_mode": detector_mode,
+        "target_clusters": target_clusters,
+        "md": md_spectrum,
+        "md_extent": md_extent,
+        "dsp_time": dsp_time,
+        "viewer_params": viewer_params,
+        "range_fft_size": (
+            viewer_params.range_fft_size if viewer_params.is_dense_range_doppler() else range_fft_size
+        ),
+        "doppler_fft_size": (
+            viewer_params.doppler_fft_size if viewer_params.is_dense_range_doppler() else doppler_fft_size
+        ),
+        "source_doppler_rows": rd_spectrum.shape[0],
+        "display_doppler_bins": display_doppler_bins,
+        "display_downsample": DISPLAY_DOWNSAMPLE,
+        "display_range_downsample": 1 if delay_estimator_uses_superres() else DISPLAY_DOWNSAMPLE,
     }
 
     return result
+
 
 def dsp_worker():
     global latest_phase_bundle_frame_id, latest_phase_bundle_rd_complex
@@ -3102,6 +3186,7 @@ def dsp_worker():
         except Exception as e:
             print(f"[DSP] Batched range-doppler processing error: {e}")
             import traceback
+
             traceback.print_exc()
             batch_outputs = {}
 
@@ -3116,7 +3201,9 @@ def dsp_worker():
             ch = CHANNELS[ch_idx]
             previous = getattr(ch, "last_micro_frame_symbol", None)
             if IS_BI_MODE and sensing_history_discontinuous(
-                viewer_params, previous, int(frame_id),
+                viewer_params,
+                previous,
+                int(frame_id),
                 getattr(ch, "last_micro_frame_decimation", 1),
             ):
                 ch.micro_doppler_buffer.clear()
@@ -3136,7 +3223,7 @@ def dsp_worker():
                     md_result=None,
                 )
                 bundle_results[ch_idx] = result
-                bundle_rd_complex[ch_idx] = result.get('rd_complex')
+                bundle_rd_complex[ch_idx] = result.get("rd_complex")
             except Exception as e:
                 LOGGER.warning(
                     "CH%d dropped aggregate frame %d after DSP finalization failed: %s",
@@ -3146,6 +3233,7 @@ def dsp_worker():
                 )
                 print(f"[CH{ch.ch_id + 1}] DSP Worker Error: {e}")
                 import traceback
+
                 traceback.print_exc()
 
         if show_micro_doppler and batch_outputs:
@@ -3163,10 +3251,10 @@ def dsp_worker():
                 if ch_idx >= len(bundle_results) or bundle_results[ch_idx] is None:
                     continue
                 _, _, Pxx, md_extent = md_result
-                bundle_results[ch_idx]['md'] = Pxx
-                bundle_results[ch_idx]['md_extent'] = md_extent
+                bundle_results[ch_idx]["md"] = Pxx
+                bundle_results[ch_idx]["md_extent"] = md_extent
 
-        if all(rd is not None for rd in bundle_rd_complex[:len(CHANNELS)]):
+        if all(rd is not None for rd in bundle_rd_complex[: len(CHANNELS)]):
             with phase_bundle_lock:
                 latest_phase_bundle_frame_id = int(frame_id)
                 latest_phase_bundle_rd_complex = bundle_rd_complex
@@ -3248,7 +3336,9 @@ def send_system_response_calibration_command():
         return
     if IS_BI_MODE:
         send_shared_control_command(CALIBRATE_SYSTEM_RESPONSE_COMMAND, 0)
-        print("Requested bistatic Hsys calibration. Keep RF TX/RX directly connected until backend reports completion.")
+        print(
+            "Requested bistatic Hsys calibration. Keep RF TX/RX directly connected until backend reports completion."
+        )
         return
     send_control_command(b"ALCH", int(target), target)
     send_control_command(CALIBRATE_SYSTEM_RESPONSE_COMMAND, 0, target)
@@ -3305,17 +3395,20 @@ class MainWindow(QtWidgets.QMainWindow):
         targets_layout = QtWidgets.QVBoxLayout(self.targets_window)
         self.target_sector_plot = pg.PlotWidget(title="Target Sector View")
         style_spectrum_plot(self.target_sector_plot)
-        self.target_sector_plot.setLabel('left', 'Forward Range (bin)')
-        self.target_sector_plot.setLabel('bottom', 'Cross-Range (bin)')
+        self.target_sector_plot.setLabel("left", "Forward Range (bin)")
+        self.target_sector_plot.setLabel("bottom", "Cross-Range (bin)")
         self.target_sector_plot.showGrid(x=True, y=True, alpha=0.2)
         self.target_sector_plot.setAspectLocked(True)
         self.target_sector_plot.setMouseEnabled(x=False, y=False)
         self.target_sector_plot.setMenuEnabled(False)
         self.target_sector_plot.setMinimumHeight(360)
         self.target_sector_sensor_item = pg.ScatterPlotItem(
-            [0.0], [0.0], symbol='t', size=14,
+            [0.0],
+            [0.0],
+            symbol="t",
+            size=14,
             pen=pg.mkPen(VIEWER_COLORS["text"], width=1.5),
-            brush=pg.mkBrush(VIEWER_COLORS["text"])
+            brush=pg.mkBrush(VIEWER_COLORS["text"]),
         )
         self.target_sector_outline_item = pg.PlotCurveItem(pen=pg.mkPen((140, 160, 180, 180), width=1.4))
         self.target_sector_base_item = pg.PlotCurveItem(pen=pg.mkPen((90, 105, 120, 150), width=1.0))
@@ -3328,9 +3421,11 @@ class MainWindow(QtWidgets.QMainWindow):
             for _ in (-60.0, -30.0, 0.0, 30.0, 60.0)
         ]
         self.target_sector_points_item = pg.ScatterPlotItem(
-            [], [], size=14,
+            [],
+            [],
+            size=14,
             pen=pg.mkPen(VIEWER_COLORS["window"], width=1.2),
-            brush=pg.mkBrush(VIEWER_COLORS["target"])
+            brush=pg.mkBrush(VIEWER_COLORS["target"]),
         )
         self.target_sector_label_items = []
         self.target_sector_plot.addItem(self.target_sector_outline_item)
@@ -3370,7 +3465,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # Plot Area
         plot_widget = QtWidgets.QWidget()
-        plot_widget.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+        plot_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding
+        )
         plot_layout = QtWidgets.QVBoxLayout(plot_widget)
         main_layout.addWidget(plot_widget, stretch=1)
 
@@ -3382,10 +3479,11 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         style_spectrum_plot(self.rd_plot)
         # RD uses col-major mapping: x <- first index(doppler), y <- second index(range)
-        self.rd_img = pg.ImageItem(axisOrder='col-major')
+        self.rd_img = pg.ImageItem(axisOrder="col-major")
         self.rd_plot.addItem(self.rd_img)
         self.strongest_target_label = pg.TextItem(
-            "", color="#facc15", anchor=(1, 0), fill=pg.mkBrush(7, 16, 29, 190))
+            "", color="#facc15", anchor=(1, 0), fill=pg.mkBrush(7, 16, 29, 190)
+        )
         target_font = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
         target_font.setPointSize(13)
         target_font.setBold(True)
@@ -3395,22 +3493,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rd_plot.addItem(self.strongest_target_label, ignoreBounds=True)
         self.rd_plot.getViewBox().sigRangeChanged.connect(self._position_strongest_target_label)
         self.rd_plot.getViewBox().sigResized.connect(self._position_strongest_target_label)
-        self.rd_plot.setLabel('left', 'Range / Relative Delay (waiting for parameters)')
-        self.rd_plot.setLabel('bottom', 'Doppler Frequency (Hz)')
+        self.rd_plot.setLabel("left", "Range / Relative Delay (waiting for parameters)")
+        self.rd_plot.setLabel("bottom", "Doppler Frequency (Hz)")
         spectrum_cmap = sensing_colormap()
         self.rd_img.setLookupTable(spectrum_cmap.getLookupTable())
         rd_default_db_levels = get_delay_doppler_display_db_range()
-        self.rd_colorbar = pg.ColorBarItem(values=rd_default_db_levels, colorMap=spectrum_cmap, interactive=False)
+        self.rd_colorbar = pg.ColorBarItem(
+            values=rd_default_db_levels, colorMap=spectrum_cmap, interactive=False
+        )
         self.rd_colorbar.setImageItem(self.rd_img, insert_in=self.rd_plot.plotItem)
         self.rd_img.setLevels(rd_default_db_levels)
 
         self.rd_click_marker = pg.ScatterPlotItem(
-            [], [], symbol='x', size=12, pen=pg.mkPen(VIEWER_COLORS["text"], width=2)
+            [], [], symbol="x", size=12, pen=pg.mkPen(VIEWER_COLORS["text"], width=2)
         )
         self.rd_cfar_marker = pg.ScatterPlotItem(
-            [], [], symbol='o', size=4,
+            [],
+            [],
+            symbol="o",
+            size=4,
             pen=pg.mkPen(185, 28, 28, 230, width=1.0),
-            brush=pg.mkBrush(239, 68, 68, 220)
+            brush=pg.mkBrush(239, 68, 68, 220),
         )
         self.rd_plot.addItem(self.rd_cfar_marker)
         self.rd_plot.addItem(self.rd_click_marker)
@@ -3425,13 +3528,15 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         style_spectrum_plot(self.md_plot)
         # MD uses row-major mapping: x <- second index(time), y <- first index(doppler)
-        self.md_img = pg.ImageItem(axisOrder='row-major')
+        self.md_img = pg.ImageItem(axisOrder="row-major")
         self.md_plot.addItem(self.md_img)
-        self.md_plot.setLabel('left', 'Doppler Frequency (Hz)')
-        self.md_plot.setLabel('bottom', 'Time')
+        self.md_plot.setLabel("left", "Doppler Frequency (Hz)")
+        self.md_plot.setLabel("bottom", "Time")
         self.md_img.setLookupTable(spectrum_cmap.getLookupTable())
         md_default_db_levels = get_micro_doppler_display_db_range()
-        self.md_colorbar = pg.ColorBarItem(values=md_default_db_levels, colorMap=spectrum_cmap, interactive=False)
+        self.md_colorbar = pg.ColorBarItem(
+            values=md_default_db_levels, colorMap=spectrum_cmap, interactive=False
+        )
         self.md_colorbar.setImageItem(self.md_img, insert_in=self.md_plot.plotItem)
         self.md_img.setLevels(md_default_db_levels)
         plot_layout.addWidget(self.md_plot)
@@ -3439,16 +3544,21 @@ class MainWindow(QtWidgets.QMainWindow):
         # Phase-Channel Curve Plot
         self.phase_curve_plot = pg.PlotWidget(title="Phase-Channel Curve @ Top Target")
         style_spectrum_plot(self.phase_curve_plot)
-        self.phase_curve_plot.setLabel('left', 'Phase (rad, unwrapped)')
-        self.phase_curve_plot.setLabel('bottom', 'Channel Index')
+        self.phase_curve_plot.setLabel("left", "Phase (rad, unwrapped)")
+        self.phase_curve_plot.setLabel("bottom", "Channel Index")
         self.phase_curve_plot.showGrid(x=True, y=True, alpha=0.3)
         self.phase_curve_plot.setYRange(-10.0, 10.0, padding=0.0)
         self.phase_curve_plot.addLegend(offset=(8, 8))
         self.phase_curve_raw_item = self.phase_curve_plot.plot(
-            [], [], pen=pg.mkPen(VIEWER_COLORS["raw"], width=2), symbol='o', symbolSize=6, name='Raw'
+            [], [], pen=pg.mkPen(VIEWER_COLORS["raw"], width=2), symbol="o", symbolSize=6, name="Raw"
         )
         self.phase_curve_comp_item = self.phase_curve_plot.plot(
-            [], [], pen=pg.mkPen(VIEWER_COLORS["calibrated"], width=2), symbol='x', symbolSize=7, name='Calibrated'
+            [],
+            [],
+            pen=pg.mkPen(VIEWER_COLORS["calibrated"], width=2),
+            symbol="x",
+            symbolSize=7,
+            name="Calibrated",
         )
         plot_layout.addWidget(self.phase_curve_plot)
 
@@ -3460,7 +3570,9 @@ class MainWindow(QtWidgets.QMainWindow):
         control_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
         control_scroll = QtWidgets.QScrollArea()
         self.control_scroll = control_scroll
-        control_scroll.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Expanding)
+        control_scroll.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Expanding
+        )
         control_scroll.setWidgetResizable(True)
         control_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         control_scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
@@ -3550,7 +3662,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_velocity_carrier_ghz.setToolTip(
             "Actual radiated RF carrier, including any external frequency conversion. "
             "Displays v = f_D c / (2 f_c) in m/s; sign follows Doppler. "
-            "This display setting does not tune the USRP. Clear to return to Hz.")
+            "This display setting does not tune the USRP. Clear to return to Hz."
+        )
         velocity_layout.addWidget(self.txt_velocity_carrier_ghz)
         btn_velocity_carrier = QtWidgets.QPushButton("Set")
         btn_velocity_carrier.clicked.connect(self.set_velocity_carrier)
@@ -3825,7 +3938,14 @@ class MainWindow(QtWidgets.QMainWindow):
         align_sec.addLayout(align_layout)
 
         quick_layout = QtWidgets.QHBoxLayout()
-        for label, val in [('+57600', 57600), ('-57600', -57600), ('+10', 10), ('-10', -10), ('+1', 1), ('-1', -1)]:
+        for label, val in [
+            ("+57600", 57600),
+            ("-57600", -57600),
+            ("+10", 10),
+            ("-10", -10),
+            ("+1", 1),
+            ("-1", -1),
+        ]:
             btn = QtWidgets.QPushButton(label)
             btn.clicked.connect(lambda ch, v=val: send_alignment_command(v))
             quick_layout.addWidget(btn)
@@ -3852,7 +3972,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spin_frame_decimation.setValue(1)
         self.spin_frame_decimation.setToolTip(
             "Process/output one complete sensing frame out of N. "
-            "1 keeps all frames; STRD and within-frame Doppler sampling stay unchanged.")
+            "1 keeps all frames; STRD and within-frame Doppler sampling stay unchanged."
+        )
         decimation_layout.addWidget(self.spin_frame_decimation)
         btn_decimation = QtWidgets.QPushButton("Set")
         btn_decimation.clicked.connect(self.set_frame_decimation)
@@ -3971,14 +4092,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.targets_window.show()
 
         self.combo_delay_estimator.blockSignals(True)
-        self.combo_delay_estimator.setCurrentIndex(
-            self.combo_delay_estimator.findData(delay_estimator_mode)
-        )
+        self.combo_delay_estimator.setCurrentIndex(self.combo_delay_estimator.findData(delay_estimator_mode))
         self.combo_delay_estimator.blockSignals(False)
         self.combo_local_detector.blockSignals(True)
-        self.combo_local_detector.setCurrentIndex(
-            self.combo_local_detector.findData(local_detector_mode)
-        )
+        self.combo_local_detector.setCurrentIndex(self.combo_local_detector.findData(local_detector_mode))
         self.combo_local_detector.blockSignals(False)
         self.local_detector_controls.setVisible(True)
         self.local_os_cfar_controls.setVisible(local_detector_mode == LOCAL_DETECTOR_OS_CFAR)
@@ -4107,7 +4224,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not VIEWER_CONFIG.supports_superresolution:
             delay_estimator_mode = DELAY_ESTIMATOR_FFT
             self.combo_delay_estimator.blockSignals(True)
-            self.combo_delay_estimator.setCurrentIndex(self.combo_delay_estimator.findData(DELAY_ESTIMATOR_FFT))
+            self.combo_delay_estimator.setCurrentIndex(
+                self.combo_delay_estimator.findData(DELAY_ESTIMATOR_FFT)
+            )
             self.combo_delay_estimator.blockSignals(False)
         selected_detector = self.combo_local_detector.currentData()
         if selected_detector in {LOCAL_DETECTOR_CLEAN, LOCAL_DETECTOR_OS_CFAR}:
@@ -4115,7 +4234,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not VIEWER_CONFIG.supports_os_cfar:
             local_detector_mode = LOCAL_DETECTOR_CLEAN
             self.combo_local_detector.blockSignals(True)
-            self.combo_local_detector.setCurrentIndex(self.combo_local_detector.findData(LOCAL_DETECTOR_CLEAN))
+            self.combo_local_detector.setCurrentIndex(
+                self.combo_local_detector.findData(LOCAL_DETECTOR_CLEAN)
+            )
             self.combo_local_detector.blockSignals(False)
         saved_display_channel = s.get("display_channel")
         if saved_display_channel is not None:
@@ -4246,9 +4367,7 @@ class MainWindow(QtWidgets.QMainWindow):
             lambda _idx: s.set("delay_estimator", self.combo_delay_estimator.currentData())
         )
         self.combo_local_detector.currentIndexChanged.connect(_save_detector_choice)
-        self.combo_display_channel.currentIndexChanged.connect(
-            lambda idx: s.set("display_channel", int(idx))
-        )
+        self.combo_display_channel.currentIndexChanged.connect(lambda idx: s.set("display_channel", int(idx)))
         self.btn_md.clicked.connect(lambda: s.set("show_micro_doppler", self.btn_md.isChecked()))
         self.btn_cfar.clicked.connect(lambda: s.set("cfar_enabled", self.btn_cfar.isChecked()))
         self.btn_mti.clicked.connect(lambda: s.set("enable_mti", enable_mti))
@@ -4266,9 +4385,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ("toggles", self.section_toggles),
         ]:
             sec_attr.header_button().clicked.connect(
-                lambda _checked, n=sec_name, sec=sec_attr: s.set(
-                    f"section_{n}_collapsed", sec.is_collapsed()
-                )
+                lambda _checked, n=sec_name, sec=sec_attr: s.set(f"section_{n}_collapsed", sec.is_collapsed())
             )
 
     def _compute_control_panel_width(self):
@@ -4283,7 +4400,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_control_panel_width(self):
         self._control_panel_width = self._compute_control_panel_width()
-        self._status_label_text_width = max(self._scale_px(180), self._control_panel_width - self._scale_px(24))
+        self._status_label_text_width = max(
+            self._scale_px(180), self._control_panel_width - self._scale_px(24)
+        )
         self.control_panel.setFixedWidth(self._control_panel_width)
         self.control_scroll.setFixedWidth(self._control_scroll_width())
         for lbl in self._status_labels:
@@ -4293,9 +4412,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _set_status_label_text(self, label, text):
         elided = label.fontMetrics().elidedText(
-            text,
-            QtCore.Qt.TextElideMode.ElideRight,
-            self._status_label_text_width
+            text, QtCore.Qt.TextElideMode.ElideRight, self._status_label_text_width
         )
         label.setText(elided)
         label.setToolTip(text)
@@ -4430,7 +4547,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.local_detector_selector.setVisible((not using_superres) and VIEWER_CONFIG.supports_os_cfar)
         self.cluster_controls.setVisible(not using_superres)
         self.btn_cfar.setVisible(not using_superres)
-        self.local_clean_controls.setVisible((not using_superres) and local_detector_mode == LOCAL_DETECTOR_CLEAN)
+        self.local_clean_controls.setVisible(
+            (not using_superres) and local_detector_mode == LOCAL_DETECTOR_CLEAN
+        )
         self.local_os_cfar_controls.setVisible(
             (not using_superres)
             and VIEWER_CONFIG.supports_os_cfar
@@ -4618,11 +4737,11 @@ class MainWindow(QtWidgets.QMainWindow):
         if not cfar_enabled:
             for ch in CHANNELS:
                 if isinstance(ch.current_display_data, dict):
-                    ch.current_display_data['cfar_points'] = np.empty((0, 2), dtype=np.int32)
-                    ch.current_display_data['detected_points'] = np.empty((0, 2), dtype=np.int32)
-                    ch.current_display_data['cluster_points'] = np.empty((0, 2), dtype=np.int32)
-                    ch.current_display_data['target_clusters'] = []
-                    ch.current_display_data['detected_targets'] = []
+                    ch.current_display_data["cfar_points"] = np.empty((0, 2), dtype=np.int32)
+                    ch.current_display_data["detected_points"] = np.empty((0, 2), dtype=np.int32)
+                    ch.current_display_data["cluster_points"] = np.empty((0, 2), dtype=np.int32)
+                    ch.current_display_data["target_clusters"] = []
+                    ch.current_display_data["detected_targets"] = []
             self.rd_cfar_marker.setData([], [])
 
     def apply_clean_settings(self):
@@ -4705,8 +4824,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
             for ch in CHANNELS:
                 if isinstance(ch.current_display_data, dict):
-                    ch.current_display_data.pop('target_clusters', None)
-                    ch.current_display_data.pop('cluster_points', None)
+                    ch.current_display_data.pop("target_clusters", None)
+                    ch.current_display_data.pop("cluster_points", None)
             self._last_top_targets_key = None
             self._force_ui_refresh = True
             reset_processing_state()
@@ -4746,7 +4865,8 @@ class MainWindow(QtWidgets.QMainWindow):
             carrier = parse_velocity_carrier_ghz(self.txt_velocity_carrier_ghz.text())
         except ValueError:
             self.lbl_velocity_carrier_error.setText(
-                "Enter a finite positive RF carrier in GHz, or leave blank for Hz. Previous setting retained.")
+                "Enter a finite positive RF carrier in GHz, or leave blank for Hz. Previous setting retained."
+            )
             self.lbl_velocity_carrier_error.show()
             return
         self.velocity_carrier_hz = carrier
@@ -4772,8 +4892,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rd_plot.setLabel("bottom", axis_label)
         self.md_plot.setLabel("left", axis_label)
         if IS_BI_MODE:
-            delay = (f"{strongest['range_idx'] * range_scale:.2f} ns"
-                     if strongest is not None and range_unit == "ns" else "N/A ns")
+            delay = (
+                f"{strongest['range_idx'] * range_scale:.2f} ns"
+                if strongest is not None and range_unit == "ns"
+                else "N/A ns"
+            )
             doppler = f"{strongest['doppler_hz']:+.2f} Hz" if strongest is not None else "N/A Hz"
             summary = f"Strongest Target\nDelay: {delay}\nf_D: {doppler}"
         elif strongest is None:
@@ -4781,27 +4904,35 @@ class MainWindow(QtWidgets.QMainWindow):
             summary = f"Strongest Target\nR: N/A m\n{motion_label}"
         else:
             # Match the main plot's origin, independently of the sector-view offset.
-            distance = strongest['range_idx'] * range_scale
-            motion = format_doppler_readout(strongest['doppler_hz'], self.velocity_carrier_hz, precision=1)
+            distance = strongest["range_idx"] * range_scale
+            motion = format_doppler_readout(strongest["doppler_hz"], self.velocity_carrier_hz, precision=1)
             summary = f"Strongest Target\nR: {distance:.1f} {range_unit}\n{motion.replace('=', ': ', 1)}"
         self.strongest_target_label.setText(summary, color="#facc15")
         self._position_strongest_target_label()
         self.rd_plot.setTitle(base)
-        self.md_plot.setTitle("Micro-Velocity Spectrum" if carrier_hz is not None
-                              else "Micro-Doppler Spectrum")
+        self.md_plot.setTitle(
+            "Micro-Velocity Spectrum" if carrier_hz is not None else "Micro-Doppler Spectrum"
+        )
 
     def _target_doppler_hz(self, latest_disp, doppler_idx):
         """Convert a detected image row using the displayed frame's FFT geometry."""
-        axes = physical_axes(latest_disp['viewer_params'], latest_disp['range_fft_size'],
-                             latest_disp['doppler_fft_size'])
-        rows = latest_disp['rd'].shape[0]
+        axes = physical_axes(
+            latest_disp["viewer_params"], latest_disp["range_fft_size"], latest_disp["doppler_fft_size"]
+        )
+        rows = latest_disp["rd"].shape[0]
         factor, offset = display_doppler_mapping(
-            latest_disp['source_doppler_rows'], latest_disp['display_doppler_bins'], rows,
-            latest_disp['display_downsample'], axes.doppler_bin_hz)
+            latest_disp["source_doppler_rows"],
+            latest_disp["display_doppler_bins"],
+            rows,
+            latest_disp["display_downsample"],
+            axes.doppler_bin_hz,
+        )
         return (doppler_idx - rows / 2.0) * factor + offset
 
     def _target_doppler_text(self, latest_disp, doppler_idx):
-        return format_doppler_readout(self._target_doppler_hz(latest_disp, doppler_idx), self.velocity_carrier_hz)
+        return format_doppler_readout(
+            self._target_doppler_hz(latest_disp, doppler_idx), self.velocity_carrier_hz
+        )
 
     def set_center_freq(self):
         try:
@@ -4872,9 +5003,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_calibrate.setEnabled(True)
         if self.phase_calibration_active:
             count = len(self.phase_calibration_samples)
-            self.btn_calibrate.setText(
-                f"Stop Calibration ({count}/{self.phase_calibration_target_samples})"
-            )
+            self.btn_calibrate.setText(f"Stop Calibration ({count}/{self.phase_calibration_target_samples})")
             self.btn_calibrate.setStyleSheet("background-color: #f59e0b;")
         else:
             self.btn_calibrate.setText("Start Phase Calibration")
@@ -4930,24 +5059,30 @@ class MainWindow(QtWidgets.QMainWindow):
             os.makedirs("./capture", exist_ok=True)
             bias_vec = self._normalize_channel_bias_vector(bias_vector)
             payload = {
-                'status': status,
-                'channel_bias_vector': np.asarray(bias_vec, dtype=np.complex128),
-                'channel_bias_magnitude': np.abs(bias_vec).astype(np.float64, copy=False),
-                'channel_bias_phase_rad': np.unwrap(np.angle(bias_vec).astype(np.float64)),
-                'calibration_samples': np.asarray(samples, dtype=np.complex128),
-                'calibration_frame_ids': np.asarray(frame_ids, dtype=np.int64),
-                'calibration_range_indices': np.asarray(range_indices, dtype=np.int32),
-                'calibration_doppler_bins': np.asarray(doppler_bins, dtype=np.float64),
-                'calibration_inlier_mask': np.asarray(inlier_mask, dtype=bool),
-                'calibration_threshold': np.array(float(threshold), dtype=np.float64),
-                'calibration_sample_count': np.array(int(len(samples)), dtype=np.int32),
-                'calibration_inlier_count': np.array(int(np.count_nonzero(inlier_mask)), dtype=np.int32),
-                'center_freq_hz': np.array(float(self.center_freq_hz), dtype=np.float64),
-                'display_channel': np.array(int(display_channel), dtype=np.int32),
-                'target_sector_min_range_bin': np.array(int(self.target_sector_min_range_bin), dtype=np.int32),
-                'target_sector_max_range_bins': np.array(int(self.target_sector_max_range_bins), dtype=np.int32),
-                'range_scale_sample_rate_hz': np.array(
-                    float(self.range_scale_sample_rate_hz) if self.range_scale_sample_rate_hz is not None else np.nan,
+                "status": status,
+                "channel_bias_vector": np.asarray(bias_vec, dtype=np.complex128),
+                "channel_bias_magnitude": np.abs(bias_vec).astype(np.float64, copy=False),
+                "channel_bias_phase_rad": np.unwrap(np.angle(bias_vec).astype(np.float64)),
+                "calibration_samples": np.asarray(samples, dtype=np.complex128),
+                "calibration_frame_ids": np.asarray(frame_ids, dtype=np.int64),
+                "calibration_range_indices": np.asarray(range_indices, dtype=np.int32),
+                "calibration_doppler_bins": np.asarray(doppler_bins, dtype=np.float64),
+                "calibration_inlier_mask": np.asarray(inlier_mask, dtype=bool),
+                "calibration_threshold": np.array(float(threshold), dtype=np.float64),
+                "calibration_sample_count": np.array(int(len(samples)), dtype=np.int32),
+                "calibration_inlier_count": np.array(int(np.count_nonzero(inlier_mask)), dtype=np.int32),
+                "center_freq_hz": np.array(float(self.center_freq_hz), dtype=np.float64),
+                "display_channel": np.array(int(display_channel), dtype=np.int32),
+                "target_sector_min_range_bin": np.array(
+                    int(self.target_sector_min_range_bin), dtype=np.int32
+                ),
+                "target_sector_max_range_bins": np.array(
+                    int(self.target_sector_max_range_bins), dtype=np.int32
+                ),
+                "range_scale_sample_rate_hz": np.array(
+                    float(self.range_scale_sample_rate_hz)
+                    if self.range_scale_sample_rate_hz is not None
+                    else np.nan,
                     dtype=np.float64,
                 ),
             }
@@ -4964,7 +5099,7 @@ class MainWindow(QtWidgets.QMainWindow):
             print(f"Phase calibration auto-load skipped for {path}: {exc}")
             return False
 
-        bias_raw = data.get('channel_bias_vector')
+        bias_raw = data.get("channel_bias_vector")
         if bias_raw is None:
             print(f"Phase calibration auto-load skipped for {path}: missing channel_bias_vector")
             return False
@@ -4984,10 +5119,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.phase_calibrated = True
         self.phase_calibration_last_saved_path = str(path)
 
-        center_freq_raw = data.get('center_freq_hz')
+        center_freq_raw = data.get("center_freq_hz")
         if center_freq_raw is not None:
             center_freq_arr = np.asarray(center_freq_raw, dtype=np.float64).ravel()
-            if center_freq_arr.size > 0 and np.isfinite(center_freq_arr[0]) and float(center_freq_arr[0]) > 0.0:
+            if (
+                center_freq_arr.size > 0
+                and np.isfinite(center_freq_arr[0])
+                and float(center_freq_arr[0]) > 0.0
+            ):
                 self.center_freq_hz = float(center_freq_arr[0])
                 if hasattr(self, "txt_center_freq_ghz"):
                     self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
@@ -5032,13 +5171,17 @@ class MainWindow(QtWidgets.QMainWindow):
         return False
 
     def _resolve_target_range_axis(self, ch):
-        if ch is None or not ch.current_display_data.get('viewer_params'):
+        if ch is None or not ch.current_display_data.get("viewer_params"):
             return 1.0, "bin", "waiting for parameters"
         frame = ch.current_display_data
-        axes = physical_axes(frame['viewer_params'], frame['range_fft_size'], frame['doppler_fft_size'])
+        axes = physical_axes(frame["viewer_params"], frame["range_fft_size"], frame["doppler_fft_size"])
         if not np.isfinite(axes.range_bin_scale):
             return 1.0, "bin", "nonuniform frequency grid: physical delay unavailable"
-        return axes.range_bin_scale * frame['display_range_downsample'], axes.range_unit, "relative to alignment reference"
+        return (
+            axes.range_bin_scale * frame["display_range_downsample"],
+            axes.range_unit,
+            "relative to alignment reference",
+        )
 
     def _format_target_sector_scale_text(self, base_scale_text):
         return (
@@ -5052,41 +5195,41 @@ class MainWindow(QtWidgets.QMainWindow):
     def _get_target_clusters(self, latest_disp):
         if not latest_disp:
             return []
-        detected_targets = latest_disp.get('detected_targets')
+        detected_targets = latest_disp.get("detected_targets")
         if detected_targets is not None:
             return detected_targets
-        clusters = latest_disp.get('target_clusters')
+        clusters = latest_disp.get("target_clusters")
         if clusters is not None:
             return clusters
 
-        rd_data = latest_disp.get('rd')
-        detected_points = latest_disp.get('detected_points')
+        rd_data = latest_disp.get("rd")
+        detected_points = latest_disp.get("detected_points")
         if detected_points is None:
-            detected_points = latest_disp.get('cfar_points')
+            detected_points = latest_disp.get("cfar_points")
         if rd_data is None or detected_points is None or len(detected_points) == 0:
             return []
 
-        detector_mode = latest_disp.get('detector_mode', 'local_clean')
-        if detector_mode == 'local_clean' or str(detector_mode).startswith("delay_superres_"):
+        detector_mode = latest_disp.get("detector_mode", "local_clean")
+        if detector_mode == "local_clean" or str(detector_mode).startswith("delay_superres_"):
             clusters = build_direct_targets(
                 detected_points,
                 rd_data,
-                point_strengths_db=latest_disp.get('detected_strengths_db'),
+                point_strengths_db=latest_disp.get("detected_strengths_db"),
             )
         else:
             clusters = cluster_detected_targets(detected_points, rd_data)
-        latest_disp['target_clusters'] = clusters
+        latest_disp["target_clusters"] = clusters
         return clusters
 
     def _get_overlay_cluster_points(self, latest_disp):
         if not latest_disp:
             return np.empty((0, 2), dtype=np.int32)
-        cluster_points = latest_disp.get('cluster_points')
+        cluster_points = latest_disp.get("cluster_points")
         if cluster_points is not None:
             return np.asarray(cluster_points, dtype=np.int32)
         clusters = self._get_target_clusters(latest_disp)
         cluster_points = shared_cluster_peak_points(clusters)
-        latest_disp['cluster_points'] = cluster_points
+        latest_disp["cluster_points"] = cluster_points
         return cluster_points
 
     def _clear_target_sector_labels(self):
@@ -5118,8 +5261,8 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
         axis_label = f"Range ({axis_unit})"
-        self.target_sector_plot.setLabel('left', axis_label)
-        self.target_sector_plot.setLabel('bottom', f"Cross-Range ({axis_unit})")
+        self.target_sector_plot.setLabel("left", axis_label)
+        self.target_sector_plot.setLabel("bottom", f"Cross-Range ({axis_unit})")
         self.target_sector_plot.setXRange(-1.08 * max_range, 1.08 * max_range, padding=0.0)
         self.target_sector_plot.setYRange(0.0, 1.08 * max_range, padding=0.0)
         self.target_sector_plot.setTitle(f"Target Sector View [{scale_text}]")
@@ -5135,8 +5278,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         valid_entries = [
-            entry for entry in entries
-            if entry.get('aoa_deg') is not None and float(entry.get('range_value', -1.0)) >= 0.0
+            entry
+            for entry in entries
+            if entry.get("aoa_deg") is not None and float(entry.get("range_value", -1.0)) >= 0.0
         ]
         if not valid_entries:
             self.target_sector_points_item.setData([], [])
@@ -5148,17 +5292,19 @@ class MainWindow(QtWidgets.QMainWindow):
         valid_entries = valid_entries[:TARGET_SECTOR_POINT_LIMIT]
         spots = []
         for entry in valid_entries:
-            theta_rad = np.deg2rad(float(entry['aoa_deg']))
-            radius = float(entry['range_value'])
+            theta_rad = np.deg2rad(float(entry["aoa_deg"]))
+            radius = float(entry["range_value"])
             x_pos = radius * np.sin(theta_rad)
             y_pos = max(0.0, radius * np.cos(theta_rad))
-            color = VIEWER_COLORS["target"] if int(entry['rank']) == 1 else VIEWER_COLORS["calibrated"]
-            spots.append({
-                'pos': (x_pos, y_pos),
-                'size': 16 if int(entry['rank']) == 1 else 13,
-                'brush': pg.mkBrush(color),
-                'pen': pg.mkPen(VIEWER_COLORS["window"], width=1.2),
-            })
+            color = VIEWER_COLORS["target"] if int(entry["rank"]) == 1 else VIEWER_COLORS["calibrated"]
+            spots.append(
+                {
+                    "pos": (x_pos, y_pos),
+                    "size": 16 if int(entry["rank"]) == 1 else 13,
+                    "brush": pg.mkBrush(color),
+                    "pen": pg.mkPen(VIEWER_COLORS["window"], width=1.2),
+                }
+            )
 
             label = pg.TextItem(
                 text=f"{int(entry['rank'])}",
@@ -5181,13 +5327,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if not clusters:
             return [], "Top Targets: none", axis_unit, scale_text, range_scale
 
-        frame_id = latest_disp.get('frame_id', -1)
-        detector_mode = latest_disp.get('detector_mode', 'local_clean')
-        detector_summary = latest_disp.get('detector_summary') or {}
+        frame_id = latest_disp.get("frame_id", -1)
+        detector_mode = latest_disp.get("detector_mode", "local_clean")
+        detector_summary = latest_disp.get("detector_summary") or {}
         detector_label = {
-            'local_os_cfar': 'local OS-CFAR',
-            'local_clean': 'local CLEAN',
-        }.get(detector_mode, detector_summary.get('mode', detector_mode))
+            "local_os_cfar": "local OS-CFAR",
+            "local_clean": "local CLEAN",
+        }.get(detector_mode, detector_summary.get("mode", detector_mode))
         have_auto_aoa = (
             len(CHANNELS) >= 2
             and self.phase_ready
@@ -5196,7 +5342,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
         header = f"Top Targets CH{ch.ch_id + 1} F{frame_id} [{scale_text}]"
-        if detector_mode == 'local_clean':
+        if detector_mode == "local_clean":
             detector_config_text = (
                 f"Detector={detector_label} | "
                 f"Mode=direct targets | "
@@ -5223,12 +5369,12 @@ class MainWindow(QtWidgets.QMainWindow):
         ]
         entries = []
         for rank, cluster in enumerate(clusters[:TARGET_TEXT_POINT_LIMIT], start=1):
-            d_idx = int(cluster['peak_doppler_idx'])
-            r_idx = int(cluster['peak_range_idx'])
-            strength_db = float(cluster['peak_strength_db'])
+            d_idx = int(cluster["peak_doppler_idx"])
+            r_idx = int(cluster["peak_range_idx"])
+            strength_db = float(cluster["peak_strength_db"])
             doppler_bin = self.rd_doppler_min + d_idx
-            centroid_d = float(cluster['centroid_doppler_idx'])
-            centroid_r = float(cluster['centroid_range_idx'])
+            centroid_d = float(cluster["centroid_doppler_idx"])
+            centroid_r = float(cluster["centroid_range_idx"])
             relative_range_bins = float(r_idx) - float(self.target_sector_min_range_bin)
             range_value = relative_range_bins * float(range_scale)
             if axis_unit in {"m", "ns"}:
@@ -5248,24 +5394,27 @@ class MainWindow(QtWidgets.QMainWindow):
                     else:
                         aoa_text = "AoA= n/a"
 
-            doppler_text = (f"D={doppler_bin:+5.0f}" if IS_BI_MODE
-                            else self._target_doppler_text(latest_disp, d_idx))
+            doppler_text = (
+                f"D={doppler_bin:+5.0f}" if IS_BI_MODE else self._target_doppler_text(latest_disp, d_idx)
+            )
             line = (
                 f"{rank}. R={r_idx:4d} (rel={range_text}) {doppler_text}"
                 f" S={strength_db:6.1f}dB N={int(cluster['cluster_size']):2d}"
                 f" C=({centroid_r:5.1f},{centroid_d:5.1f}) {aoa_text}"
             )
             lines.append(line)
-            entries.append({
-                'rank': rank,
-                'range_idx': r_idx,
-                'doppler_text': doppler_text,
-                'doppler_hz': self._target_doppler_hz(latest_disp, d_idx),
-                'relative_range_bins': relative_range_bins,
-                'range_value': range_value,
-                'aoa_deg': aoa_deg,
-                'strength_db': strength_db,
-            })
+            entries.append(
+                {
+                    "rank": rank,
+                    "range_idx": r_idx,
+                    "doppler_text": doppler_text,
+                    "doppler_hz": self._target_doppler_hz(latest_disp, d_idx),
+                    "relative_range_bins": relative_range_bins,
+                    "range_value": range_value,
+                    "aoa_deg": aoa_deg,
+                    "strength_db": strength_db,
+                }
+            )
 
         return entries, "\n".join(lines), axis_unit, scale_text, range_scale
 
@@ -5275,7 +5424,10 @@ class MainWindow(QtWidgets.QMainWindow):
             f"AoA: calibrating {count}/{self.phase_calibration_target_samples}; "
             "walk at 0 deg and keep the moving target dominant"
         )
-        if self.phase_calibration_last_range_idx is not None and self.phase_calibration_last_doppler_bin is not None:
+        if (
+            self.phase_calibration_last_range_idx is not None
+            and self.phase_calibration_last_doppler_bin is not None
+        ):
             status += (
                 f"; last {self.phase_calibration_last_target_desc} "
                 f"R={self.phase_calibration_last_range_idx},D={self.phase_calibration_last_doppler_bin:+.0f}"
@@ -5390,14 +5542,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if bias is None or inlier_mask is None:
             if PHASE_CALIBRATION_AUTO_SAVE and sample_count > 0:
-                fail_bias = self.channel_bias_vector if self.phase_calibrated else np.ones(len(CHANNELS), dtype=np.complex128)
+                fail_bias = (
+                    self.channel_bias_vector
+                    if self.phase_calibrated
+                    else np.ones(len(CHANNELS), dtype=np.complex128)
+                )
                 self._save_phase_calibration_data(
                     status="failed",
                     samples=samples,
                     frame_ids=frame_ids,
                     range_indices=range_indices,
                     doppler_bins=doppler_bins,
-                    inlier_mask=np.asarray(inlier_mask, dtype=bool) if inlier_mask is not None else np.zeros(sample_count, dtype=bool),
+                    inlier_mask=np.asarray(inlier_mask, dtype=bool)
+                    if inlier_mask is not None
+                    else np.zeros(sample_count, dtype=bool),
                     threshold=float(threshold) if threshold is not None else np.nan,
                     bias_vector=fail_bias,
                 )
@@ -5499,14 +5657,14 @@ class MainWindow(QtWidgets.QMainWindow):
         latest_disp = ch.current_display_data if ch is not None else {}
         if (
             latest_disp
-            and int(latest_disp.get('frame_id', -1)) == int(self.synced_frame_id)
-            and latest_disp.get('rd') is not None
+            and int(latest_disp.get("frame_id", -1)) == int(self.synced_frame_id)
+            and latest_disp.get("rd") is not None
         ):
             clusters = self._get_target_clusters(latest_disp)
             if clusters:
                 strongest = clusters[0]
-                d_idx = int(strongest['peak_doppler_idx'])
-                r_idx = int(strongest['peak_range_idx'])
+                d_idx = int(strongest["peak_doppler_idx"])
+                r_idx = int(strongest["peak_range_idx"])
                 return d_idx, r_idx, "detector strongest target"
 
         metric = np.abs(np.asarray(synced_rd))
@@ -5525,7 +5683,7 @@ class MainWindow(QtWidgets.QMainWindow):
         latest_disp = ch.current_display_data if ch is not None else {}
         if not latest_disp:
             return None
-        if int(latest_disp.get('frame_id', -1)) != int(self.synced_frame_id):
+        if int(latest_disp.get("frame_id", -1)) != int(self.synced_frame_id):
             return None
 
         clusters = self._get_target_clusters(latest_disp)
@@ -5533,8 +5691,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return None
 
         top_target = clusters[0]
-        d_idx = int(top_target['peak_doppler_idx'])
-        r_idx = int(top_target['peak_range_idx'])
+        d_idx = int(top_target["peak_doppler_idx"])
+        r_idx = int(top_target["peak_range_idx"])
         return d_idx, r_idx, "clustered top target"
 
     def calibrate_phase_bias(self):
@@ -5662,7 +5820,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.targets_text.setPlainText(text)
         self._set_spectrum_titles(entries[0] if entries else None, range_scale, axis_unit)
         if entries is None:
-            self._update_target_sector_plot([], "bin", self._format_target_sector_scale_text("range bin"), 1.0)
+            self._update_target_sector_plot(
+                [], "bin", self._format_target_sector_scale_text("range bin"), 1.0
+            )
             return
         self._update_target_sector_plot(entries, axis_unit, scale_text, range_scale)
 
@@ -5692,18 +5852,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def save_raw(self):
         ch = self._get_display_channel_runtime()
-        if ch and 'raw' in ch.current_display_data:
-            self._save_mat('raw_frame', ch.current_display_data['raw'], "raw")
+        if ch and "raw" in ch.current_display_data:
+            self._save_mat("raw_frame", ch.current_display_data["raw"], "raw")
 
     def save_rd(self):
         ch = self._get_display_channel_runtime()
-        if ch and 'rd' in ch.current_display_data:
-            self._save_mat('rd_map', ch.current_display_data['rd'], "rd")
+        if ch and "rd" in ch.current_display_data:
+            self._save_mat("rd_map", ch.current_display_data["rd"], "rd")
 
     def save_md(self):
         ch = self._get_display_channel_runtime()
-        if ch and 'md' in ch.current_display_data and ch.current_display_data.get('md') is not None:
-            self._save_mat('md_map', ch.current_display_data['md'], "md")
+        if ch and "md" in ch.current_display_data and ch.current_display_data.get("md") is not None:
+            self._save_mat("md_map", ch.current_display_data["md"], "md")
 
     def _save_mat(self, key, data, suffix):
         ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -5723,7 +5883,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if ch is None:
             return
 
-        rd_data = ch.current_display_data.get('rd')
+        rd_data = ch.current_display_data.get("rd")
         if rd_data is None or rd_data.size == 0:
             return
 
@@ -5762,7 +5922,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.phase_ready or self.synced_frame_id is None or self.synced_rd_complex is None:
             self._set_status_label_text(
                 self.lbl_phase_sync,
-                f"Phase Sync: waiting synchronized aggregate frame across {len(CHANNELS)} channels ({frame_tags})"
+                f"Phase Sync: waiting synchronized aggregate frame across {len(CHANNELS)} channels ({frame_tags})",
             )
             if self.phase_calibrated:
                 self._set_aoa_status_text("AoA: waiting phase sync (calibrated)")
@@ -5772,7 +5932,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._set_status_label_text(
             self.lbl_phase_sync,
-            f"Phase Sync: locked frame {self.synced_frame_id} across {len(CHANNELS)} channels"
+            f"Phase Sync: locked frame {self.synced_frame_id} across {len(CHANNELS)} channels",
         )
 
     def update_phase_probe_text(self):
@@ -5782,7 +5942,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.phase_target_range_idx = None
             self.phase_target_doppler_idx = None
             self._update_phase_curve_plot()
-            self._set_status_label_text(self.lbl_phase_clicked, "Phase@Clicked: unavailable (need >=2 channels)")
+            self._set_status_label_text(
+                self.lbl_phase_clicked, "Phase@Clicked: unavailable (need >=2 channels)"
+            )
             self._set_aoa_status_text("AoA: unavailable (need >=2 channels)")
             return
 
@@ -5809,8 +5971,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.phase_target_doppler_idx = None
             self._update_phase_curve_plot()
             self._set_status_label_text(
-                self.lbl_phase_clicked,
-                "Phase@Clicked: waiting synchronized aggregate frame data"
+                self.lbl_phase_clicked, "Phase@Clicked: waiting synchronized aggregate frame data"
             )
             if self.phase_calibrated:
                 self._set_aoa_status_text("AoA: waiting same-frame phase (calibrated)")
@@ -5850,7 +6011,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._set_aoa_status_text(
             f"AoA@Strongest({target_desc}) R={r_idx},D={doppler_bin:+.0f}: {aoa_deg:+.2f} deg, slope={slope:+.4f} rad/ch, "
-            f"fc={self.center_freq_hz/1e9:.3f} GHz ({calib_tag})"
+            f"fc={self.center_freq_hz / 1e9:.3f} GHz ({calib_tag})"
         )
 
     def update_plots(self):
@@ -5879,20 +6040,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 radio = radio_params_queue.get_nowait()
             except Exception:
                 break
-            if 'frame_decimation' in radio:
-                self.spin_frame_decimation.setValue(int(radio['frame_decimation']))
-            if 'center_freq_hz' in radio:
-                self.center_freq_hz = radio['center_freq_hz']
-                if hasattr(self, 'txt_center_freq_ghz'):
+            if "frame_decimation" in radio:
+                self.spin_frame_decimation.setValue(int(radio["frame_decimation"]))
+            if "center_freq_hz" in radio:
+                self.center_freq_hz = radio["center_freq_hz"]
+                if hasattr(self, "txt_center_freq_ghz"):
                     self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
                 print(f"[PARM] center_freq auto-set to {self.center_freq_hz / 1e9:.6f} GHz")
-            if 'sample_rate_hz' in radio:
-                self.range_scale_sample_rate_hz = radio['sample_rate_hz']
+            if "sample_rate_hz" in radio:
+                self.range_scale_sample_rate_hz = radio["sample_rate_hz"]
                 self.range_scale_source = "PARM packet"
                 print(f"[PARM] sample_rate auto-set to {self.range_scale_sample_rate_hz:.0f} Hz")
-            if 'antenna_spacing_m' in radio:
-                self.antenna_spacing_m = radio['antenna_spacing_m']
-                if hasattr(self, 'txt_antenna_spacing_mm'):
+            if "antenna_spacing_m" in radio:
+                self.antenna_spacing_m = radio["antenna_spacing_m"]
+                if hasattr(self, "txt_antenna_spacing_mm"):
                     self.txt_antenna_spacing_mm.setText(f"{self.antenna_spacing_m * 1e3:.3f}")
                 print(f"[PARM] antenna_spacing auto-set to {self.antenna_spacing_m * 1e3:.3f} mm")
 
@@ -5916,9 +6077,9 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if latest is not None:
                 ch.current_display_data = latest
-                ch.last_frame_id = latest.get('frame_id', ch.last_frame_id)
-                if 'dsp_time' in latest:
-                    self.total_dsp_time += latest['dsp_time']
+                ch.last_frame_id = latest.get("frame_id", ch.last_frame_id)
+                if "dsp_time" in latest:
+                    self.total_dsp_time += latest["dsp_time"]
                 updated_any = True
 
         if len(CHANNELS) != self._last_known_channel_count:
@@ -5953,21 +6114,24 @@ class MainWindow(QtWidgets.QMainWindow):
             self.update_top_targets_text(None, None)
         else:
             latest_disp = ch.current_display_data
-            rd_data = latest_disp.get('rd')
-            md_data = latest_disp.get('md')
+            rd_data = latest_disp.get("rd")
+            md_data = latest_disp.get("md")
             if rd_data is not None:
                 self.physical_plot_axes.update(
-                    self.rd_plot, self.md_plot, latest_disp['viewer_params'],
-                    range_fft_size=latest_disp['range_fft_size'],
-                    doppler_fft_size=latest_disp['doppler_fft_size'],
-                    source_rows=latest_disp['source_doppler_rows'],
-                    display_bins=latest_disp['display_doppler_bins'],
-                    displayed_rows=rd_data.shape[0], downsample=latest_disp['display_downsample'],
-                    range_downsample=latest_disp['display_range_downsample'],
+                    self.rd_plot,
+                    self.md_plot,
+                    latest_disp["viewer_params"],
+                    range_fft_size=latest_disp["range_fft_size"],
+                    doppler_fft_size=latest_disp["doppler_fft_size"],
+                    source_rows=latest_disp["source_doppler_rows"],
+                    display_bins=latest_disp["display_doppler_bins"],
+                    displayed_rows=rd_data.shape[0],
+                    downsample=latest_disp["display_downsample"],
+                    range_downsample=latest_disp["display_range_downsample"],
                     velocity_carrier_hz=self.velocity_carrier_hz if not IS_BI_MODE else None,
                 )
             overlay_points = self._get_overlay_cluster_points(latest_disp)
-            frame_id = int(latest_disp.get('frame_id', -1))
+            frame_id = int(latest_disp.get("frame_id", -1))
             display_render_key = (display_channel, frame_id)
             redraw_display = display_render_key != self._last_rendered_display_key
             top_targets_key = (
@@ -5992,7 +6156,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if rd_data is not None and redraw_display:
                 self.rd_img.setImage(rd_data, autoLevels=False)
-                rd_levels = latest_disp.get('rd_levels')
+                rd_levels = latest_disp.get("rd_levels")
                 if isinstance(rd_levels, (tuple, list)) and len(rd_levels) == 2:
                     low_level = float(rd_levels[0])
                     high_level = float(rd_levels[1])
@@ -6003,7 +6167,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 rows, cols = rd_data.shape  # rows=doppler, cols=range
                 self.rd_doppler_min = -0.5 * float(rows)
                 self.rd_doppler_span = float(rows)
-                self.rd_img.setRect(QtCore.QRectF(self.rd_doppler_min - 0.5, -0.5, self.rd_doppler_span, float(cols)))
+                self.rd_img.setRect(
+                    QtCore.QRectF(self.rd_doppler_min - 0.5, -0.5, self.rd_doppler_span, float(cols))
+                )
                 if overlay_points is not None and len(overlay_points) > 0:
                     x_pts = self.rd_doppler_min + overlay_points[:, 0].astype(np.float32)
                     y_pts = overlay_points[:, 1].astype(np.float32)
@@ -6021,17 +6187,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 md_low_level, md_high_level = get_micro_doppler_display_db_range()
                 self.md_img.setLevels((md_low_level, md_high_level))
                 self.md_colorbar.setLevels(values=(md_low_level, md_high_level))
-                md_extent = latest_disp.get('md_extent')
+                md_extent = latest_disp.get("md_extent")
                 if md_extent is not None and len(md_extent) == 4:
-                    self.md_img.setRect(
-                        QtCore.QRectF(*image_bounds_from_centers(md_extent, *md_data.shape))
-                    )
+                    self.md_img.setRect(QtCore.QRectF(*image_bounds_from_centers(md_extent, *md_data.shape)))
 
             with ch.sender_lock:
                 if ch.sender_ip:
                     self._set_status_label_text(
                         self.lbl_sender,
-                        f"Sender(CH{ch.ch_id + 1}): {ch.sender_ip}:{ch.control_port} | Frame: {ch.last_frame_id}"
+                        f"Sender(CH{ch.ch_id + 1}): {ch.sender_ip}:{ch.control_port} | Frame: {ch.last_frame_id}",
                     )
                 else:
                     self._set_status_label_text(self.lbl_sender, f"Sender(CH{ch.ch_id + 1}): Detecting...")
@@ -6050,21 +6214,21 @@ class MainWindow(QtWidgets.QMainWindow):
             with ch.micro_lock:
                 self._set_status_label_text(
                     self.lbl_buffer,
-                    f"MD Buffer(CH{ch.ch_id + 1}): {len(ch.micro_doppler_buffer)}/{BUFFER_LENGTH}"
+                    f"MD Buffer(CH{ch.ch_id + 1}): {len(ch.micro_doppler_buffer)}/{BUFFER_LENGTH}",
                 )
-            detector_mode = latest_disp.get('detector_mode', 'local_clean')
-            detector_summary = latest_disp.get('detector_summary') or {}
-            cfar_stats = latest_disp.get('cfar_stats') or {}
+            detector_mode = latest_disp.get("detector_mode", "local_clean")
+            detector_summary = latest_disp.get("detector_summary") or {}
+            cfar_stats = latest_disp.get("cfar_stats") or {}
             if str(detector_mode).startswith("delay_superres_"):
-                mode_label = str(detector_summary.get('mode', get_delay_estimator_label()))
-                rows_processed = int(detector_summary.get('rows_processed', 0))
-                rows_total = int(detector_summary.get('rows_total', 0))
-                rows_detected = int(detector_summary.get('rows_detected', 0))
-                source_count_max = int(detector_summary.get('source_count_max', 0))
-                threshold_db = float(detector_summary.get('threshold_db', superres_peak_rel_threshold_db))
-                compute_backend = str(detector_summary.get('compute_backend', 'cpu'))
-                cpu_rows_fetched = int(detector_summary.get('cpu_rows_fetched', 0))
-                rows_capped = int(detector_summary.get('rows_capped', 0))
+                mode_label = str(detector_summary.get("mode", get_delay_estimator_label()))
+                rows_processed = int(detector_summary.get("rows_processed", 0))
+                rows_total = int(detector_summary.get("rows_total", 0))
+                rows_detected = int(detector_summary.get("rows_detected", 0))
+                source_count_max = int(detector_summary.get("source_count_max", 0))
+                threshold_db = float(detector_summary.get("threshold_db", superres_peak_rel_threshold_db))
+                compute_backend = str(detector_summary.get("compute_backend", "cpu"))
+                cpu_rows_fetched = int(detector_summary.get("cpu_rows_fetched", 0))
+                rows_capped = int(detector_summary.get("rows_capped", 0))
                 hit_count = 0 if overlay_points is None else int(len(overlay_points))
                 cfar_status = (
                     f"Detector(CH{ch.ch_id + 1}): {mode_label} hits={hit_count} "
@@ -6082,7 +6246,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"cap={rows_capped} "
                     f"cpu={cpu_rows_fetched} {compute_backend}"
                 )
-            elif detector_mode == 'local_os_cfar':
+            elif detector_mode == "local_os_cfar":
                 cfar_status = f"Detector(CH{ch.ch_id + 1}): OS-CFAR {'on' if cfar_enabled else 'off'}"
                 if cfar_enabled:
                     cfar_status += (
@@ -6144,8 +6308,7 @@ class MainWindow(QtWidgets.QMainWindow):
             [f"CH{i + 1}:disp={CHANNELS[i].display_queue.qsize()}" for i in range(len(CHANNELS))]
         )
         self._set_status_label_text(
-            self.lbl_queue,
-            f"Q(agg/disp) AGG:{aggregate_frame_queue.qsize()} {queue_states}"
+            self.lbl_queue, f"Q(agg/disp) AGG:{aggregate_frame_queue.qsize()} {queue_states}"
         )
 
         # FPS + DSP time

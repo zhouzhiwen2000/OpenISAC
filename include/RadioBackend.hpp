@@ -36,19 +36,18 @@ public:
 
     // Single-channel hot path. `buff` may be null when `nsamps == 0` (e.g. an
     // end-of-burst marker).
-    virtual size_t send(const sample_t* buff, size_t nsamps,
-                        const TxMetadata& metadata, double timeout) = 0;
+    virtual size_t send(const sample_t* buff, size_t nsamps, const TxMetadata& metadata, double timeout) = 0;
 
     // Native SC16 hot path. Backends that support an "sc16" CPU stream format
     // override this; the default keeps existing FC32-only backends explicit.
-    virtual size_t send(const sc16_t* /*buff*/, size_t /*nsamps*/,
-                        const TxMetadata& /*metadata*/, double /*timeout*/) {
+    virtual size_t send(const sc16_t* /*buff*/, size_t /*nsamps*/, const TxMetadata& /*metadata*/,
+                        double /*timeout*/) {
         throw std::logic_error("TX backend does not support native SC16 samples");
     }
 
     // Multi-channel overload; defaults to the single-channel path (channel 0).
-    virtual size_t send(const sample_t* const* buffs, size_t nsamps,
-                        const TxMetadata& metadata, double timeout) {
+    virtual size_t send(const sample_t* const* buffs, size_t nsamps, const TxMetadata& metadata,
+                        double timeout) {
         return send(buffs[0], nsamps, metadata, timeout);
     }
 
@@ -63,12 +62,12 @@ public:
     virtual size_t max_num_samps() const = 0;
 
     // Single-channel hot path. Default timeout mirrors uhd::rx_streamer::recv.
-    virtual size_t recv(sample_t* buff, size_t nsamps, RxMetadata& metadata,
-                        double timeout = 0.1, bool one_packet = false) = 0;
+    virtual size_t recv(sample_t* buff, size_t nsamps, RxMetadata& metadata, double timeout = 0.1,
+                        bool one_packet = false) = 0;
 
     // Multi-channel overload; defaults to the single-channel path (channel 0).
-    virtual size_t recv(sample_t* const* buffs, size_t nsamps, RxMetadata& metadata,
-                        double timeout, bool one_packet = false) {
+    virtual size_t recv(sample_t* const* buffs, size_t nsamps, RxMetadata& metadata, double timeout,
+                        bool one_packet = false) {
         return recv(buffs[0], nsamps, metadata, timeout, one_packet);
     }
 
@@ -85,13 +84,13 @@ using IRxStreamPtr = std::shared_ptr<IRxStream>;
 // Backend feature flags. Engines branch on these instead of testing the concrete
 // backend, so every "is this the simulator?" check becomes a capability query.
 enum class Capability {
-    TimedTx,        // honors tx_metadata time_spec / timed bursts (real radio)
+    TimedTx,          // honors tx_metadata time_spec / timed bursts (real radio)
     FreeRunningClock, // device time advances independently of streamed samples
-    AsyncTxEvents,  // produces TX async messages (underflow / seq error / ...)
-    StreamRestart,  // RX stream can be stopped + restarted (timed when TimedTx is supported)
-    HardwareGain,   // set_*_gain / get_*_gain_range act on real hardware
-    RfDspTune,      // supports manual RF/DSP split retuning
-    PpsTimeSync,    // supports PPS-based multi-device time alignment
+    AsyncTxEvents,    // produces TX async messages (underflow / seq error / ...)
+    StreamRestart,    // RX stream can be stopped + restarted (timed when TimedTx is supported)
+    HardwareGain,     // set_*_gain / get_*_gain_range act on real hardware
+    RfDspTune,        // supports manual RF/DSP split retuning
+    PpsTimeSync,      // supports PPS-based multi-device time alignment
 };
 
 class IDevice {
@@ -152,17 +151,17 @@ using IDevicePtr = std::shared_ptr<IDevice>;
 // Everything a backend needs to materialize one device. Callers (BS/UE/sensing)
 // populate the fields relevant to the selected backend; the rest are ignored.
 struct DeviceConfig {
-    std::string backend = "uhd";  // "uhd" | "sim" | "xr1710g"
+    std::string backend = "uhd"; // "uhd" | "sim" | "xr1710g"
 
     // --- UHD ---
-    std::string device_args;      // multi_usrp::make() args (also the cache key)
-    std::string clock_source;     // applied if non-empty
-    std::string time_source;      // applied if non-empty
+    std::string device_args;  // multi_usrp::make() args (also the cache key)
+    std::string clock_source; // applied if non-empty
+    std::string time_source;  // applied if non-empty
 
     // --- SIM ---
-    std::string sim_session;      // ChannelSimulator session name
-    double sim_tick_rate = 0.0;   // sample rate (Hz) reported as the radio clock
-    double sim_center_freq = 0.0; // center freq used to synthesize tune results
+    std::string sim_session;           // ChannelSimulator session name
+    double sim_tick_rate = 0.0;        // sample rate (Hz) reported as the radio clock
+    double sim_center_freq = 0.0;      // center freq used to synthesize tune results
     bool sim_predictive_delay = false; // validate simulator CFO/SRO consistency for UE prediction
 
     // --- XR1710G (receive-only, external stream controller) ---
@@ -182,6 +181,6 @@ IDevicePtr make_device(const DeviceConfig& cfg);
 // bare set_thread_priority() preserves the previous RT-scheduling behavior.
 void set_thread_priority(float priority = 0.5f, bool realtime = true);
 
-}  // namespace radio
+} // namespace radio
 
-#endif  // RADIO_BACKEND_HPP
+#endif // RADIO_BACKEND_HPP

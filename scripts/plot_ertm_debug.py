@@ -53,7 +53,9 @@ def parse_frame(parts: list[bytes]) -> ErtmDebugFrame:
         raise ValueError(f"bad eRTM debug header size: {len(parts[0])}")
 
     header_size = len(parts[0])
-    unpacked = struct.unpack(HEADER_FORMAT_V3 if header_size == HEADER_SIZE_V3 else HEADER_FORMAT_V1, parts[0])
+    unpacked = struct.unpack(
+        HEADER_FORMAT_V3 if header_size == HEADER_SIZE_V3 else HEADER_FORMAT_V1, parts[0]
+    )
     magic = unpacked[0]
     if magic != MAGIC:
         raise ValueError(f"bad eRTM debug magic: {magic!r}")
@@ -191,7 +193,9 @@ class ErtmDebugWindow(DebugPlotWindow):
         self.downlink_plot = pg.PlotWidget()
         self.corr_plot = pg.PlotWidget()
         configure_plot(self.uplink_plot, "BS Uplink Delay Spectrum", "Power (dB)", "Signed Delay (samples)")
-        configure_plot(self.downlink_plot, "UE Downlink Delay Spectrum", "Power (dB)", "Signed Delay (samples)")
+        configure_plot(
+            self.downlink_plot, "UE Downlink Delay Spectrum", "Power (dB)", "Signed Delay (samples)"
+        )
         configure_plot(self.corr_plot, "eRTM Correlation Spectrum", "Correlation", "Signed Shift (samples)")
 
         self.uplink_curve = self.uplink_plot.plot([], [], pen=pg.mkPen("#2563eb", width=1.3))
@@ -232,8 +236,12 @@ class ErtmDebugWindow(DebugPlotWindow):
         set_full_x_range(self.uplink_plot, x)
         set_full_x_range(self.downlink_plot, x)
         set_full_x_range(self.corr_plot, x)
-        self.uplink_plot.setYRange(float(np.max(uplink_power) - 60.0), float(np.max(uplink_power) + 5.0), padding=0)
-        self.downlink_plot.setYRange(float(np.max(downlink_power) - 60.0), float(np.max(downlink_power) + 5.0), padding=0)
+        self.uplink_plot.setYRange(
+            float(np.max(uplink_power) - 60.0), float(np.max(uplink_power) + 5.0), padding=0
+        )
+        self.downlink_plot.setYRange(
+            float(np.max(downlink_power) - 60.0), float(np.max(downlink_power) + 5.0), padding=0
+        )
         corr_min = float(np.min(corr))
         corr_max = float(np.max(corr))
         pad = max((corr_max - corr_min) * 0.08, 1e-3)

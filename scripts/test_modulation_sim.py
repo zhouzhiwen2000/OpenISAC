@@ -6,6 +6,7 @@ Examples:
   python3 scripts/test_modulation_sim.py --direction uplink --code-rate 3/4
 Creates isolated YAML files and logs; never edits build/BS.yaml or build/UE.yaml.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,8 +39,12 @@ def main() -> None:
     parser.add_argument("--direction", choices=("downlink", "uplink"), default="downlink")
     parser.add_argument("--payload-bytes", type=int, default=1316)
     parser.add_argument("--packets", type=int, default=40)
-    parser.add_argument("--pin-cpus", type=int, nargs="+",
-                        help="Bind test backend threads to these host CPU IDs (split BS/UE)")
+    parser.add_argument(
+        "--pin-cpus",
+        type=int,
+        nargs="+",
+        help="Bind test backend threads to these host CPU IDs (split BS/UE)",
+    )
     args = parser.parse_args()
     if not 8 <= args.payload_bytes <= 65507 or args.packets < 1:
         parser.error("payload bytes must be 8..65507 and packets must be positive")
@@ -67,7 +72,9 @@ def main() -> None:
         run = output / f"{index}-{mode}"
         session = f"modulation_test_{os.getpid()}_{index}"
         udp_in, udp_out = free_port(), free_port()
-        downlink_in, downlink_out = (free_port(), free_port()) if args.direction == "uplink" else (udp_in, udp_out)
+        downlink_in, downlink_out = (
+            (free_port(), free_port()) if args.direction == "uplink" else (udp_in, udp_out)
+        )
         for role in ("BS", "UE"):
             directory = run / role.lower()
             directory.mkdir(parents=True)
@@ -76,13 +83,22 @@ def main() -> None:
             config["modulation"] = {"scheme": mode}
             config["rf_sampling"].update(sample_rate=2_000_000, bandwidth=2_000_000)
             config["simulation"].update(
-                session=session, enable_sensing_rx=False, enable_uplink=args.direction == "uplink",
-                cfo_hz=0, target_snr_db=40, targets=[], bistatic_targets=[],
-                pacing_enabled=True, control_port=free_port(),
+                session=session,
+                enable_sensing_rx=False,
+                enable_uplink=args.direction == "uplink",
+                cfo_hz=0,
+                target_snr_db=40,
+                targets=[],
+                bistatic_targets=[],
+                pacing_enabled=True,
+                control_port=free_port(),
             )
             config["ofdm_frame"]["midframe_pilot_symbols"] = []
-            config["uplink"].update(enabled=args.direction == "uplink",
-                                    symbol_start=50, symbol_count=50 if args.direction == "uplink" else 0)
+            config["uplink"].update(
+                enabled=args.direction == "uplink",
+                symbol_start=50,
+                symbol_count=50 if args.direction == "uplink" else 0,
+            )
             if args.direction == "uplink":
                 config["uplink"]["bs_dl_ul_timing_diff" if role == "BS" else "ue_timing_advance"] = 0
                 # Force partial writes and backpressure before the timed UL
@@ -90,8 +106,10 @@ def main() -> None:
                 config["simulation"]["ring_capacity_samples"] = 1048576
             config["cpu_cores"] = {
                 "downlink_cpu_cores": [-1] * (4 if role == "BS" else 3),
-                "demod_worker_cpu_cores": [-1, -1], "ldpc_worker_cpu_cores": [-1, -1],
-                "main_cpu_core": -1, "sensing_cpu_cores": [-1],
+                "demod_worker_cpu_cores": [-1, -1],
+                "ldpc_worker_cpu_cores": [-1, -1],
+                "main_cpu_core": -1,
+                "sensing_cpu_cores": [-1],
                 "uplink_cpu_cores": [-1] * (3 if role == "BS" else 4),
             }
             if args.pin_cpus:
@@ -101,26 +119,39 @@ def main() -> None:
                 split = len(args.pin_cpus) // 2
                 cores = args.pin_cpus[:split] if role == "BS" else args.pin_cpus[split:]
                 for key, value in config["cpu_cores"].items():
-                    config["cpu_cores"][key] = ([cores[i % len(cores)] for i in range(len(value))]
-                                                  if isinstance(value, list) else cores[-1])
-            config["ldpc"] = {"code_rate": args.code_rate,
-                              "fixed_point": args.cpu_precision == "q16", "fixed_point_scale": 16,
-                              "decoder_iterations": 12, "nms_normalization_factor": 0.75}
+                    config["cpu_cores"][key] = (
+                        [cores[i % len(cores)] for i in range(len(value))]
+                        if isinstance(value, list)
+                        else cores[-1]
+                    )
+            config["ldpc"] = {
+                "code_rate": args.code_rate,
+                "fixed_point": args.cpu_precision == "q16",
+                "fixed_point_scale": 16,
+                "decoder_iterations": 12,
+                "nms_normalization_factor": 0.75,
+            }
             config["logging"] = {"default_level": "warn", "force_error": True}
             network = config["network_output"]
             for key in network:
                 if key.endswith("_port"):
                     network[key] = free_port()
-            network.update(udp_input_ip="127.0.0.2", udp_input_port=udp_in,
-                           udp_output_ip="127.0.0.2", udp_output_port=udp_out)
+            network.update(
+                udp_input_ip="127.0.0.2",
+                udp_input_port=udp_in,
+                udp_output_ip="127.0.0.2",
+                udp_output_port=udp_out,
+            )
             if args.direction == "uplink":
                 network["udp_input_port" if role == "BS" else "udp_output_port"] = (
-                    downlink_in if role == "BS" else downlink_out)
+                    downlink_in if role == "BS" else downlink_out
+                )
             if role == "BS":
                 config["sensing"].update(rx_channel_count=0, rx_channels=[])
             else:
-                config["sync_tracking"].update(predictive_delay=False,
-                                               sync_cfo_alias_search_range_hz=20000, desired_peak_pos=0)
+                config["sync_tracking"].update(
+                    predictive_delay=False, sync_cfo_alias_search_range_hz=20000, desired_peak_pos=0
+                )
             (directory / f"{role}.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
         processes: list[subprocess.Popen] = []
         logs = []
@@ -133,8 +164,11 @@ def main() -> None:
         def launch(name: str, argv: list[str], directory: Path) -> None:
             log = (run / f"{name}.log").open("w")
             logs.append(log)
-            processes.append(subprocess.Popen(argv, cwd=directory, stdout=log,
-                                              stderr=subprocess.STDOUT, start_new_session=True))
+            processes.append(
+                subprocess.Popen(
+                    argv, cwd=directory, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                )
+            )
 
         def collect() -> list[bytes]:
             if any(process.poll() is not None for process in processes):
@@ -153,7 +187,7 @@ def main() -> None:
             time.sleep(0.5)
             launch("bs", [str(build / args.bs)], run / "bs")
             warmup = b"OPENISAC_MODULATION_PROBE" + bytes(range(256)) * 5
-            warmup = warmup[:args.payload_bytes]
+            warmup = warmup[: args.payload_bytes]
             deadline = time.monotonic() + 25
             while time.monotonic() < deadline:
                 tx.sendto(warmup, ("127.0.0.2", udp_in))
@@ -162,9 +196,11 @@ def main() -> None:
                     break
             else:
                 raise RuntimeError(f"no decoded warmup packet; inspect {run}")
-            expected = {number: struct.pack("<Q", number) +
-                        bytes((number + offset * 37) & 255 for offset in range(args.payload_bytes - 8))
-                        for number in range(args.packets)}
+            expected = {
+                number: struct.pack("<Q", number)
+                + bytes((number + offset * 37) & 255 for offset in range(args.payload_bytes - 8))
+                for number in range(args.packets)
+            }
             received: set[int] = set()
             corrupt = 0
 
@@ -192,11 +228,18 @@ def main() -> None:
                 ue_log = (run / "ue.log").read_text()
                 if "short send" in ue_log or "shared_restart_begin" in ue_log:
                     raise RuntimeError(f"uplink transport/restart regression; inspect {run}")
-            result = {"modulation": mode, "sent": args.packets, "received": len(received),
-                      "corrupt": corrupt, "logs": str(run)}
+            result = {
+                "modulation": mode,
+                "sent": args.packets,
+                "received": len(received),
+                "corrupt": corrupt,
+                "logs": str(run),
+            }
             results.append(result)
-            (output / "summary.json").write_text(json.dumps({"options": vars(args) | {"build_dir": str(build)},
-                                                            "results": results}, indent=2) + "\n")
+            (output / "summary.json").write_text(
+                json.dumps({"options": vars(args) | {"build_dir": str(build)}, "results": results}, indent=2)
+                + "\n"
+            )
             print(json.dumps(result), flush=True)
             if len(received) != args.packets or corrupt:
                 raise RuntimeError(f"UDP payload comparison failed; inspect {run}")

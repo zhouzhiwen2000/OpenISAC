@@ -56,11 +56,15 @@ class OcxoDebugProtocolTest(unittest.TestCase):
 
     def test_parse_packet(self) -> None:
         values = tuple(float(index) + 0.5 for index in range(CHANNEL_COUNT))
-        diagnostics = (12.25, 34.5, 9_876_543_210, 123_456,
-                       8_765_432_100, 200.0e6, 50.0e6)
+        diagnostics = (12.25, 34.5, 9_876_543_210, 123_456, 8_765_432_100, 200.0e6, 50.0e6)
         data = PACKET_STRUCT.pack(
-            MAGIC, VERSION, CHANNEL_COUNT, 17, 123456789,
-            *values, *diagnostics,
+            MAGIC,
+            VERSION,
+            CHANNEL_COUNT,
+            17,
+            123456789,
+            *values,
+            *diagnostics,
         )
         frame = parse_packet(data)
         self.assertEqual(frame.sequence, 17)
@@ -101,9 +105,7 @@ class OcxoDebugProtocolTest(unittest.TestCase):
 
     def test_parse_legacy_v2_packet(self) -> None:
         values = tuple(float(index) for index in range(CHANNEL_COUNT))
-        data = PACKET_V2_STRUCT.pack(
-            LEGACY_MAGIC, LEGACY_VERSION, CHANNEL_COUNT, 3, 4, *values
-        )
+        data = PACKET_V2_STRUCT.pack(LEGACY_MAGIC, LEGACY_VERSION, CHANNEL_COUNT, 3, 4, *values)
         frame = parse_packet(data)
         self.assertEqual(frame.channels.tolist(), list(values))
         self.assertEqual(frame.bs_last_pps_ticks, -1)
@@ -113,20 +115,41 @@ class OcxoDebugProtocolTest(unittest.TestCase):
         values = (0.0,) * CHANNEL_COUNT
         diagnostics = (0.0, 0.0, 0, 0, 0, 0.0, 0.0)
         with self.assertRaisesRegex(ValueError, "magic"):
-            parse_packet(PACKET_STRUCT.pack(
-                b"BADMAGIC", VERSION, CHANNEL_COUNT, 0, 0,
-                *values, *diagnostics,
-            ))
+            parse_packet(
+                PACKET_STRUCT.pack(
+                    b"BADMAGIC",
+                    VERSION,
+                    CHANNEL_COUNT,
+                    0,
+                    0,
+                    *values,
+                    *diagnostics,
+                )
+            )
         with self.assertRaisesRegex(ValueError, "version"):
-            parse_packet(PACKET_STRUCT.pack(
-                MAGIC, VERSION + 1, CHANNEL_COUNT, 0, 0,
-                *values, *diagnostics,
-            ))
+            parse_packet(
+                PACKET_STRUCT.pack(
+                    MAGIC,
+                    VERSION + 1,
+                    CHANNEL_COUNT,
+                    0,
+                    0,
+                    *values,
+                    *diagnostics,
+                )
+            )
         with self.assertRaisesRegex(ValueError, "channel count"):
-            parse_packet(PACKET_STRUCT.pack(
-                MAGIC, VERSION, CHANNEL_COUNT - 1, 0, 0,
-                *values, *diagnostics,
-            ))
+            parse_packet(
+                PACKET_STRUCT.pack(
+                    MAGIC,
+                    VERSION,
+                    CHANNEL_COUNT - 1,
+                    0,
+                    0,
+                    *values,
+                    *diagnostics,
+                )
+            )
         with self.assertRaisesRegex(ValueError, "packet size"):
             parse_packet(struct.pack("<8s", MAGIC))
 
@@ -154,20 +177,14 @@ class OcxoDebugLayoutTest(unittest.TestCase):
             window.show()
             self.app.processEvents()
 
-            ppm_channels = [
-                spec.index for spec in CHANNELS
-                if spec.group == "Frequency / command"
-            ]
+            ppm_channels = [spec.index for spec in CHANNELS if spec.group == "Frequency / command"]
             for index in ppm_channels:
                 window.channel_checks[index].setChecked(False)
             self.app.processEvents()
             window.channel_checks[ppm_channels[0]].setChecked(True)
             self.app.processEvents()
 
-            visible_heights = [
-                plot.height() for plot in window.plots.values()
-                if plot.isVisible()
-            ]
+            visible_heights = [plot.height() for plot in window.plots.values() if plot.isVisible()]
             self.assertLessEqual(
                 max(visible_heights) - min(visible_heights),
                 2,

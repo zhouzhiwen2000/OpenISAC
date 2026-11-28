@@ -15,7 +15,7 @@ mkdir -p "$OUTDIR"
 cd "$BUILD" || exit 1
 
 # Seed sim configs into the CWD the binaries read from.
-cp "$ROOT/config/BS_Sim.yaml"   "$BUILD/BS.yaml"
+cp "$ROOT/config/BS_Sim.yaml" "$BUILD/BS.yaml"
 cp "$ROOT/config/UE_Sim.yaml" "$BUILD/UE.yaml"
 
 # Enable demod profile reports via hierarchical logging (replaces profiling_modules).
@@ -85,7 +85,7 @@ sleep 2
 ./UE >"$DEMOD_LOG" 2>&1 &
 DEMOD_PID=$!
 sleep 1
-./BS   >"$MOD_LOG" 2>&1 &
+./BS >"$MOD_LOG" 2>&1 &
 MOD_PID=$!
 
 echo "[sim] running ${DUR}s  (sim=$SIM_PID mod=$MOD_PID demod=$DEMOD_PID)"

@@ -6,21 +6,36 @@ import unittest
 
 import numpy as np
 
-from sensing_physical_axes import (C_LIGHT_MPS, display_doppler_mapping, image_bounds_from_centers,
-                                   physical_axes, parse_velocity_carrier_ghz, doppler_display_units,
-                                   format_doppler_readout)
+from sensing_physical_axes import (
+    C_LIGHT_MPS,
+    display_doppler_mapping,
+    image_bounds_from_centers,
+    physical_axes,
+    parse_velocity_carrier_ghz,
+    doppler_display_units,
+    format_doppler_readout,
+)
 from sensing_micro_history import TimestampedSensingHistory
 from sensing_runtime_protocol import (
-    FLAG_AGGREGATED_STREAM, sensing_history_discontinuous,
-    FLAG_BISTATIC, PARAMS_PACKET_STRUCT, PARAMS_VERSION, ViewerRuntimeParams, parse_params_packet,
+    FLAG_AGGREGATED_STREAM,
+    sensing_history_discontinuous,
+    FLAG_BISTATIC,
+    PARAMS_PACKET_STRUCT,
+    PARAMS_VERSION,
+    ViewerRuntimeParams,
+    parse_params_packet,
 )
 
 
 class PhysicalAxesTest(unittest.TestCase):
     def setUp(self):
         self.params = ViewerRuntimeParams(
-            version=PARAMS_VERSION, sample_rate_hz=50e6, ofdm_fft_size=1024,
-            cp_length=128, sensing_symbol_stride=8, sensing_subcarrier_stride=1,
+            version=PARAMS_VERSION,
+            sample_rate_hz=50e6,
+            ofdm_fft_size=1024,
+            cp_length=128,
+            sensing_symbol_stride=8,
+            sensing_subcarrier_stride=1,
         )
 
     def test_mono_range_and_bistatic_ns_with_zero_padding(self):
@@ -41,12 +56,11 @@ class PhysicalAxesTest(unittest.TestCase):
         fd = slow_rate * 8 / 128
         k = np.arange(64)
         t = np.arange(128) / slow_rate
-        samples = np.exp(-2j * np.pi * k[None, :] * (50e6 / 64) * tau
-                         + 2j * np.pi * fd * t[:, None])
+        samples = np.exp(-2j * np.pi * k[None, :] * (50e6 / 64) * tau + 2j * np.pi * fd * t[:, None])
         for nr, nd in [(64, 128), (128, 256)]:
             rd = np.fft.fftshift(np.fft.fft(np.fft.ifft(samples, n=nr, axis=1), n=nd, axis=0), axes=0)
             start = nd // 2 - 32
-            cropped = np.abs(rd[start:start + 64:2, :32:2])
+            cropped = np.abs(rd[start : start + 64 : 2, :32:2])
             row, col = np.unravel_index(np.argmax(cropped), cropped.shape)
             axes = physical_axes(params, nr, nd)
             factor, offset = display_doppler_mapping(nd, 64, cropped.shape[0], 2, axes.doppler_bin_hz)
@@ -63,7 +77,9 @@ class PhysicalAxesTest(unittest.TestCase):
 
     def test_runtime_stride_and_compact_frequency_spacing(self):
         a = physical_axes(self.params, 2048, 512)
-        b = physical_axes(replace(self.params, sensing_symbol_stride=16, sensing_subcarrier_stride=2), 2048, 512)
+        b = physical_axes(
+            replace(self.params, sensing_symbol_stride=16, sensing_subcarrier_stride=2), 2048, 512
+        )
         self.assertEqual(b.doppler_bin_hz, a.doppler_bin_hz / 2)
         self.assertEqual(b.delay_bin_ns, a.delay_bin_ns / 2)
         nonuniform = physical_axes(replace(self.params, sensing_subcarrier_stride=0), 2048, 512)
@@ -81,9 +97,33 @@ class PhysicalAxesTest(unittest.TestCase):
         self.assertTrue(sensing_history_discontinuous(stamped, 1000, 3000))
 
     def test_exact_protocol_only(self):
-        fields = [PARAMS_VERSION, FLAG_BISTATIC, 0, 100, 2048, 100, 1024,
-                  100, 2048, 512, 0, 0, 1, 1, 7500, 2, 2,
-                  58_000_000, 500_000, 0, 1024, 128, 8, 1, 5]
+        fields = [
+            PARAMS_VERSION,
+            FLAG_BISTATIC,
+            0,
+            100,
+            2048,
+            100,
+            1024,
+            100,
+            2048,
+            512,
+            0,
+            0,
+            1,
+            1,
+            7500,
+            2,
+            2,
+            58_000_000,
+            500_000,
+            0,
+            1024,
+            128,
+            8,
+            1,
+            5,
+        ]
         packet = PARAMS_PACKET_STRUCT.pack(b"CTRL", b"PARM", *fields)
         self.assertEqual(len(packet), 108)
         p = parse_params_packet(packet)

@@ -8,18 +8,20 @@ const { navItems, pageKey, langSwitch, lang } = Astro.props;
       <img src="/images/logo.svg" alt="OpenISAC" />
     </a>
     <ul class="nav-links" aria-label={String(lang).startsWith("zh") ? "主导航" : "Main navigation"}>
-      {navItems.map((item) => (
-        <li>
-          <a
-            href={item.href}
-            class:list={{ active: item.key === pageKey }}
-            target={item.external ? "_blank" : undefined}
-            rel={item.external ? "noreferrer noopener" : undefined}
-          >
-            {item.label}
-          </a>
-        </li>
-      ))}
+      {
+        navItems.map((item) => (
+          <li>
+            <a
+              href={item.href}
+              class:list={{ active: item.key === pageKey }}
+              target={item.external ? "_blank" : undefined}
+              rel={item.external ? "noreferrer noopener" : undefined}
+            >
+              {item.label}
+            </a>
+          </li>
+        ))
+      }
       <li><a href={langSwitch.href}>{langSwitch.label}</a></li>
     </ul>
   </nav>

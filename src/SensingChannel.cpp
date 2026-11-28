@@ -1,6 +1,5 @@
 #include "SensingChannel.hpp"
 
-
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -28,16 +27,10 @@ inline bool should_profile_sensing(const Config& /*cfg*/) {
 // constant `step`, re-anchored at index discontinuities (the FFT-shift wrap) and every
 // 256 samples to bound floating-point drift. Measured ~3.8x faster than the vectorized
 // std::polar loop under -ffast-math, matching it to ~1e-5.
-inline void apply_sensing_phase_compensation(
-    std::complex<float>* __restrict__ rx,
-    size_t n,
-    const int* __restrict__ idx,
-    const float* __restrict__ ud,
-    float CFO,
-    float SFO,
-    float delay_offset,
-    int relative_symbol_index)
-{
+inline void apply_sensing_phase_compensation(std::complex<float>* __restrict__ rx, size_t n,
+                                             const int* __restrict__ idx, const float* __restrict__ ud,
+                                             float CFO, float SFO, float delay_offset,
+                                             int relative_symbol_index) {
     if (n == 0) {
         return;
     }
@@ -51,8 +44,7 @@ inline void apply_sensing_phase_compensation(
     int prev_idx = 0;
     for (size_t j = 0; j < n; ++j) {
         if (j == 0 || idx[j] != prev_idx + 1 || (j & 0xFFu) == 0) {
-            const float phase_total =
-                ud[j] * delay_offset + sfo_rel * static_cast<float>(idx[j]) + c0;
+            const float phase_total = ud[j] * delay_offset + sfo_rel * static_cast<float>(idx[j]) + c0;
             rot = std::polar(1.0f, -phase_total);
         }
         rx[j] *= rot;
@@ -87,18 +79,13 @@ const char* sensing_role_label(SensingChannel::SensingRole role) {
 }
 
 uint32_t sensing_role_id(SensingChannel::SensingRole role) {
-    return role == SensingChannel::SensingRole::Bistatic
-        ? kSystemResponseRoleBistatic
-        : kSystemResponseRoleMonostatic;
+    return role == SensingChannel::SensingRole::Bistatic ? kSystemResponseRoleBistatic
+                                                         : kSystemResponseRoleMonostatic;
 }
 
-std::string make_system_response_calibration_filename(
-    SensingChannel::SensingRole role,
-    uint32_t logical_id)
-{
+std::string make_system_response_calibration_filename(SensingChannel::SensingRole role, uint32_t logical_id) {
     std::ostringstream oss;
-    oss << "sensing_system_response_" << sensing_role_label(role)
-        << "_ch" << logical_id << ".bin";
+    oss << "sensing_system_response_" << sensing_role_label(role) << "_ch" << logical_id << ".bin";
     return oss.str();
 }
 
@@ -136,18 +123,14 @@ bool normalize_system_response(AlignedVector& response) {
         return false;
     }
 
-    const float scale = static_cast<float>(
-        std::sqrt(static_cast<double>(response.size()) / power_sum));
+    const float scale = static_cast<float>(std::sqrt(static_cast<double>(response.size()) / power_sum));
     for (auto& value : response) {
         value *= scale;
     }
     return true;
 }
 
-AlignedVector compute_system_response_inverse(
-    const AlignedVector& response,
-    float min_valid_power)
-{
+AlignedVector compute_system_response_inverse(const AlignedVector& response, float min_valid_power) {
     AlignedVector inverse_response(response.size(), std::complex<float>(1.0f, 0.0f));
     for (size_t i = 0; i < response.size(); ++i) {
         const float h_real = response[i].real();
@@ -161,12 +144,10 @@ AlignedVector compute_system_response_inverse(
     return inverse_response;
 }
 
-SystemResponseCalibrationFileHeader make_system_response_header(
-    const Config& cfg,
-    SensingChannel::SensingRole role,
-    uint32_t logical_id,
-    size_t captured_symbols)
-{
+SystemResponseCalibrationFileHeader make_system_response_header(const Config& cfg,
+                                                                SensingChannel::SensingRole role,
+                                                                uint32_t logical_id,
+                                                                size_t captured_symbols) {
     SystemResponseCalibrationFileHeader header{};
     std::memcpy(header.magic, kSystemResponseMagic, sizeof(header.magic));
     const char* mode = sensing_role_label(role);
@@ -189,57 +170,39 @@ std::string header_mode_string(const SystemResponseCalibrationFileHeader& header
     return std::string(begin, nul);
 }
 
-void save_system_response_calibration_async(
-    std::string file_path,
-    SystemResponseCalibrationFileHeader header,
-    AlignedVector response)
-{
+void save_system_response_calibration_async(std::string file_path, SystemResponseCalibrationFileHeader header,
+                                            AlignedVector response) {
     try {
-        std::thread(
-            [file_path = std::move(file_path),
-             header,
-             response = std::move(response)]() mutable {
-                async_logger::LoggerThreadModeGuard log_mode_guard(
-                    async_logger::LoggerThreadMode::NonRealtime);
-                std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
-                if (!out) {
-                    LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << header_mode_string(header)
-                                 << " CH " << header.logical_id
-                                 << "] failed to open calibration file for write: "
-                                 << file_path;
-                    return;
-                }
+        std::thread([file_path = std::move(file_path), header, response = std::move(response)]() mutable {
+            async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::NonRealtime);
+            std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                LOG_G_WARN_M(Sensing)
+                    << "[Sensing Hsys " << header_mode_string(header) << " CH " << header.logical_id
+                    << "] failed to open calibration file for write: " << file_path;
+                return;
+            }
 
-                out.write(
-                    reinterpret_cast<const char*>(&header),
-                    static_cast<std::streamsize>(sizeof(header)));
-                if (!response.empty()) {
-                    out.write(
-                        reinterpret_cast<const char*>(response.data()),
-                        static_cast<std::streamsize>(
-                            response.size() * sizeof(std::complex<float>)));
-                }
+            out.write(reinterpret_cast<const char*>(&header), static_cast<std::streamsize>(sizeof(header)));
+            if (!response.empty()) {
+                out.write(reinterpret_cast<const char*>(response.data()),
+                          static_cast<std::streamsize>(response.size() * sizeof(std::complex<float>)));
+            }
 
-                if (!out) {
-                    LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << header_mode_string(header)
-                                 << " CH " << header.logical_id
-                                 << "] failed while writing calibration file: "
-                                 << file_path;
-                    return;
-                }
+            if (!out) {
+                LOG_G_WARN_M(Sensing)
+                    << "[Sensing Hsys " << header_mode_string(header) << " CH " << header.logical_id
+                    << "] failed while writing calibration file: " << file_path;
+                return;
+            }
 
-                LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << header_mode_string(header)
-                             << " CH " << header.logical_id
-                             << "] saved system response calibration: "
-                             << file_path
-                             << " (" << header.captured_symbols << " symbols)";
-            })
-            .detach();
+            LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << header_mode_string(header) << " CH "
+                                  << header.logical_id << "] saved system response calibration: " << file_path
+                                  << " (" << header.captured_symbols << " symbols)";
+        }).detach();
     } catch (const std::exception& e) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << header_mode_string(header)
-                     << " CH " << header.logical_id
-                     << "] failed to start calibration save worker: "
-                     << e.what();
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << header_mode_string(header) << " CH " << header.logical_id
+                              << "] failed to start calibration save worker: " << e.what();
     }
 }
 
@@ -250,15 +213,12 @@ int64_t round_divide_nearest_away_from_zero(int64_t numerator, int64_t denominat
 
     const uint64_t denom_u = static_cast<uint64_t>(denominator);
     const uint64_t half_u = denom_u / 2;
-    const uint64_t magnitude_u = (numerator < 0)
-        ? static_cast<uint64_t>(-(numerator + 1)) + 1u
-        : static_cast<uint64_t>(numerator);
+    const uint64_t magnitude_u =
+        (numerator < 0) ? static_cast<uint64_t>(-(numerator + 1)) + 1u : static_cast<uint64_t>(numerator);
     const uint64_t rounded_u = (magnitude_u + half_u) / denom_u;
 
     if (rounded_u > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-        return (numerator < 0)
-            ? std::numeric_limits<int64_t>::min()
-            : std::numeric_limits<int64_t>::max();
+        return (numerator < 0) ? std::numeric_limits<int64_t>::min() : std::numeric_limits<int64_t>::max();
     }
 
     const int64_t rounded = static_cast<int64_t>(rounded_u);
@@ -280,12 +240,9 @@ int64_t round_long_double_to_int64(long double value) {
     return static_cast<int64_t>(std::llround(value));
 }
 
-int64_t compute_elapsed_samples_from_ticks(
-    const radio::TimeSpec& raw_start_time,
-    const radio::TimeSpec& stream_start_time,
-    double sample_rate,
-    double tick_rate)
-{
+int64_t compute_elapsed_samples_from_ticks(const radio::TimeSpec& raw_start_time,
+                                           const radio::TimeSpec& stream_start_time, double sample_rate,
+                                           double tick_rate) {
     if (sample_rate <= 0.0 || tick_rate <= 0.0) {
         return 0;
     }
@@ -293,21 +250,16 @@ int64_t compute_elapsed_samples_from_ticks(
     const int64_t raw_ticks = raw_start_time.to_ticks(tick_rate);
     const int64_t stream_start_ticks = stream_start_time.to_ticks(tick_rate);
     const int64_t delta_ticks = raw_ticks - stream_start_ticks;
-    const long double elapsed_samples =
-        static_cast<long double>(delta_ticks) * static_cast<long double>(sample_rate) /
-        static_cast<long double>(tick_rate);
+    const long double elapsed_samples = static_cast<long double>(delta_ticks) *
+                                        static_cast<long double>(sample_rate) /
+                                        static_cast<long double>(tick_rate);
     return round_long_double_to_int64(elapsed_samples);
 }
 
-uint64_t compute_rx_frame_seq_from_time(
-    const radio::TimeSpec& raw_start_time,
-    const radio::TimeSpec& stream_start_time,
-    int32_t discard_samples,
-    int32_t target_alignment_samples,
-    const Config& cfg,
-    double sample_rate,
-    double tick_rate
-) {
+uint64_t compute_rx_frame_seq_from_time(const radio::TimeSpec& raw_start_time,
+                                        const radio::TimeSpec& stream_start_time, int32_t discard_samples,
+                                        int32_t target_alignment_samples, const Config& cfg,
+                                        double sample_rate, double tick_rate) {
     if (sample_rate <= 0.0 || tick_rate <= 0.0 || cfg.samples_per_frame() == 0) {
         return 0;
     }
@@ -320,11 +272,9 @@ uint64_t compute_rx_frame_seq_from_time(
         return 0;
     }
 
-    const int64_t pairing_samples =
-        rounded_samples - static_cast<int64_t>(target_alignment_samples);
+    const int64_t pairing_samples = rounded_samples - static_cast<int64_t>(target_alignment_samples);
     // Only round once when converting UHD time to integer samples; keep frame indexing in integer math.
-    const int64_t rounded_frame_seq =
-        round_divide_nearest_away_from_zero(pairing_samples, frame_samples);
+    const int64_t rounded_frame_seq = round_divide_nearest_away_from_zero(pairing_samples, frame_samples);
     return rounded_frame_seq > 0 ? static_cast<uint64_t>(rounded_frame_seq) : 0;
 }
 
@@ -338,21 +288,15 @@ int32_t normalize_alignment_samples(int64_t samples, int64_t frame_samples) {
     } else if (normalized < -(frame_samples / 2)) {
         normalized += frame_samples;
     }
-    normalized = std::clamp<int64_t>(
-        normalized,
-        static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-        static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
+    normalized = std::clamp<int64_t>(normalized, static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
+                                     static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
     return static_cast<int32_t>(normalized);
 }
 
-int32_t compute_rx_frame_boundary_error_samples(
-    const radio::TimeSpec& raw_start_time,
-    const radio::TimeSpec& stream_start_time,
-    int32_t discard_samples,
-    const Config& cfg,
-    double sample_rate,
-    double tick_rate
-) {
+int32_t compute_rx_frame_boundary_error_samples(const radio::TimeSpec& raw_start_time,
+                                                const radio::TimeSpec& stream_start_time,
+                                                int32_t discard_samples, const Config& cfg,
+                                                double sample_rate, double tick_rate) {
     if (sample_rate <= 0.0 || tick_rate <= 0.0 || cfg.samples_per_frame() == 0) {
         return 0;
     }
@@ -365,8 +309,7 @@ int32_t compute_rx_frame_boundary_error_samples(
         return 0;
     }
 
-    const int64_t nearest_frame_seq =
-        round_divide_nearest_away_from_zero(rounded_samples, frame_samples);
+    const int64_t nearest_frame_seq = round_divide_nearest_away_from_zero(rounded_samples, frame_samples);
     const int64_t residual = rounded_samples - nearest_frame_seq * frame_samples;
     return normalize_alignment_samples(residual, frame_samples);
 }
@@ -381,14 +324,8 @@ size_t sensing_symbol_capacity(const Config& cfg) {
     return std::max(cfg.ofdm.sensing_symbol_num, analysis.selected_symbol_count);
 }
 
-void copy_backend_range_view_input(
-    const AlignedVector& src,
-    size_t src_rows,
-    size_t src_stride,
-    size_t fft_rows,
-    size_t view_cols,
-    AlignedVector& dst)
-{
+void copy_backend_range_view_input(const AlignedVector& src, size_t src_rows, size_t src_stride,
+                                   size_t fft_rows, size_t view_cols, AlignedVector& dst) {
     if (dst.size() != fft_rows * view_cols) {
         dst.assign(fft_rows * view_cols, std::complex<float>(0.0f, 0.0f));
     } else {
@@ -403,13 +340,8 @@ void copy_backend_range_view_input(
     }
 }
 
-void crop_doppler_view_output(
-    const std::complex<float>* src,
-    size_t full_rows,
-    size_t cols,
-    size_t output_rows,
-    AlignedVector& dst)
-{
+void crop_doppler_view_output(const std::complex<float>* src, size_t full_rows, size_t cols,
+                              size_t output_rows, AlignedVector& dst) {
     if (src == nullptr || full_rows == 0 || cols == 0 || output_rows == 0) {
         dst.clear();
         return;
@@ -435,16 +367,14 @@ void crop_doppler_view_output(
     }
 }
 
-float hamming_coherent_gain(size_t length)
-{
+float hamming_coherent_gain(size_t length) {
     if (length <= 1) {
         return 1.0f;
     }
     return 0.54f - (0.46f / static_cast<float>(length));
 }
 
-float sensing_rd_amplitude_scale(size_t active_rows, size_t active_cols)
-{
+float sensing_rd_amplitude_scale(size_t active_rows, size_t active_cols) {
     if (active_rows == 0 || active_cols == 0) {
         return 1.0f;
     }
@@ -457,46 +387,36 @@ float sensing_rd_amplitude_scale(size_t active_rows, size_t active_cols)
     // Divide by sqrt(M*K): standard periodogram normalization so the noise power stays unchanged.
     // Divide by another sqrt(M*K): remove the coherent processing gain from integrating M symbols and K subcarriers.
     // Finally divide by G_r * G_d: compensate the coherent gain introduced by the range and Doppler windows.
-    const float total_gain =
-        periodogram_norm * processing_gain_norm * window_coherent_gain;
+    const float total_gain = periodogram_norm * processing_gain_norm * window_coherent_gain;
     if (!(total_gain > 0.0f) || !std::isfinite(total_gain)) {
         return 1.0f;
     }
     return 1.0f / total_gain;
 }
 
-void scale_complex_buffer_inplace(
-    std::complex<float>* data,
-    size_t complex_count,
-    float scale)
-{
+void scale_complex_buffer_inplace(std::complex<float>* data, size_t complex_count, float scale) {
     if (data == nullptr || complex_count == 0 || scale == 1.0f) {
         return;
     }
 
     auto* scalar = reinterpret_cast<float*>(data);
     const size_t scalar_count = complex_count * 2;
-    #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
     for (size_t i = 0; i < scalar_count; ++i) {
         scalar[i] *= scale;
     }
 }
 
-size_t doppler_zoom_head_bin_count(size_t output_rows)
-{
+size_t doppler_zoom_head_bin_count(size_t output_rows) {
     return (output_rows + 1) / 2;
 }
 
-size_t doppler_zoom_tail_bin_count(size_t output_rows)
-{
+size_t doppler_zoom_tail_bin_count(size_t output_rows) {
     return output_rows / 2;
 }
 
-bool backend_range_zoom_active(
-    const SensingChannel::BackendZoomContext& zoom,
-    bool micro_doppler_enabled,
-    size_t micro_doppler_range_bin)
-{
+bool backend_range_zoom_active(const SensingChannel::BackendZoomContext& zoom, bool micro_doppler_enabled,
+                               size_t micro_doppler_range_bin) {
     if (!zoom.has_range_plan()) {
         return false;
     }
@@ -506,14 +426,8 @@ bool backend_range_zoom_active(
     return micro_doppler_range_bin < zoom.range_view_bins;
 }
 
-void execute_range_zoom_rows(
-    ZoomFFTProcessor& plan,
-    const std::complex<float>* src,
-    size_t src_rows,
-    size_t src_stride,
-    size_t fft_rows,
-    AlignedVector& dst)
-{
+void execute_range_zoom_rows(ZoomFFTProcessor& plan, const std::complex<float>* src, size_t src_rows,
+                             size_t src_stride, size_t fft_rows, AlignedVector& dst) {
     const size_t view_cols = plan.params().output_size;
     if (dst.size() != fft_rows * view_cols) {
         dst.assign(fft_rows * view_cols, std::complex<float>(0.0f, 0.0f));
@@ -523,20 +437,12 @@ void execute_range_zoom_rows(
 
     const size_t rows_to_process = std::min(src_rows, fft_rows);
     for (size_t row = 0; row < rows_to_process; ++row) {
-        plan.execute(
-            src + row * src_stride,
-            1,
-            dst.data() + row * view_cols,
-            1);
+        plan.execute(src + row * src_stride, 1, dst.data() + row * view_cols, 1);
     }
 }
 
-void execute_doppler_zoom_columns(
-    SensingChannel::BackendZoomContext& zoom,
-    const std::complex<float>* src,
-    size_t cols,
-    AlignedVector& dst)
-{
+void execute_doppler_zoom_columns(SensingChannel::BackendZoomContext& zoom, const std::complex<float>* src,
+                                  size_t cols, AlignedVector& dst) {
     const size_t output_rows = zoom.doppler_view_bins;
     if (dst.size() != output_rows * cols) {
         dst.assign(output_rows * cols, std::complex<float>(0.0f, 0.0f));
@@ -546,39 +452,25 @@ void execute_doppler_zoom_columns(
 
     for (size_t col = 0; col < cols; ++col) {
         if (zoom.doppler_head_bins > 0 && zoom.doppler_head_plan) {
-            zoom.doppler_head_plan->execute(
-                src + col,
-                cols,
-                dst.data() + col,
-                cols);
+            zoom.doppler_head_plan->execute(src + col, cols, dst.data() + col, cols);
         }
         if (zoom.doppler_tail_bins > 0 && zoom.doppler_tail_plan) {
-            zoom.doppler_tail_plan->execute(
-                src + col,
-                cols,
-                dst.data() + zoom.doppler_head_bins * cols + col,
-                cols);
+            zoom.doppler_tail_plan->execute(src + col, cols, dst.data() + zoom.doppler_head_bins * cols + col,
+                                            cols);
         }
     }
 }
 
-}
+} // namespace
 
 class SensingChannel::PairedFrameQueue {
 public:
     PairedFrameQueue(size_t rx_capacity, size_t tx_capacity, uint32_t logical_id, size_t frame_samples)
-      : _rx_q(rx_capacity),
-        _tx_q(tx_capacity),
-        _logical_id(logical_id),
-        _frame_samples(frame_samples) {}
+        : _rx_q(rx_capacity), _tx_q(tx_capacity), _logical_id(logical_id), _frame_samples(frame_samples) {}
 
-    ~PairedFrameQueue() {
-        close();
-    }
+    ~PairedFrameQueue() { close(); }
 
-    void set_rx_recycler(std::function<void(AlignedVector&&)> recycler) {
-        _recycle_rx = std::move(recycler);
-    }
+    void set_rx_recycler(std::function<void(AlignedVector&&)> recycler) { _recycle_rx = std::move(recycler); }
 
     bool push_rx(RxSymbolsFrame&& frame) {
         if (_closed.load(std::memory_order_relaxed)) {
@@ -594,19 +486,15 @@ public:
         return _tx_q.try_push(std::move(frame));
     }
 
-    bool pop_pair(
-        AlignedVector& rx_out,
-        TxSymbolsFrame& tx_out,
-        const std::atomic<uint64_t>& generation_ref)
-    {
+    bool pop_pair(AlignedVector& rx_out, TxSymbolsFrame& tx_out,
+                  const std::atomic<uint64_t>& generation_ref) {
         RxSymbolsFrame rx_item;
         TxSymbolsFrame tx_item;
         bool have_rx = false;
         bool have_tx = false;
 
         while (true) {
-            const uint64_t current_generation =
-                generation_ref.load(std::memory_order_acquire);
+            const uint64_t current_generation = generation_ref.load(std::memory_order_acquire);
             if (!have_rx) {
                 if (!_pop_next_rx(rx_item)) {
                     return false;
@@ -651,9 +539,7 @@ public:
         }
     }
 
-    void close() {
-        _closed.store(true, std::memory_order_relaxed);
-    }
+    void close() { _closed.store(true, std::memory_order_relaxed); }
 
     PairedFrameQueue(const PairedFrameQueue&) = delete;
     PairedFrameQueue& operator=(const PairedFrameQueue&) = delete;
@@ -704,11 +590,10 @@ private:
         _track_gap(signed_gap);
         if (_rx_drop_count <= 20 || (_rx_drop_count % 100) == 0 || gap_frames >= 2) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _logical_id
-                          << "] drop RX frame due to seq mismatch: rx_seq="
-                          << rx_seq << ", tx_seq=" << tx_seq
-                          << ", gap_frames=" << gap_frames
-                          << ", gap_samples=" << (gap_frames * _frame_samples)
-                          << ", drop_count=" << _rx_drop_count;
+                                   << "] drop RX frame due to seq mismatch: rx_seq=" << rx_seq
+                                   << ", tx_seq=" << tx_seq << ", gap_frames=" << gap_frames
+                                   << ", gap_samples=" << (gap_frames * _frame_samples)
+                                   << ", drop_count=" << _rx_drop_count;
         }
     }
 
@@ -719,11 +604,10 @@ private:
         _track_gap(signed_gap);
         if (_tx_drop_count <= 20 || (_tx_drop_count % 100) == 0 || gap_frames >= 2) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _logical_id
-                          << "] drop TX frame due to seq mismatch: rx_seq="
-                          << rx_seq << ", tx_seq=" << tx_seq
-                          << ", gap_frames=" << gap_frames
-                          << ", gap_samples=" << (gap_frames * _frame_samples)
-                          << ", drop_count=" << _tx_drop_count;
+                                   << "] drop TX frame due to seq mismatch: rx_seq=" << rx_seq
+                                   << ", tx_seq=" << tx_seq << ", gap_frames=" << gap_frames
+                                   << ", gap_samples=" << (gap_frames * _frame_samples)
+                                   << ", drop_count=" << _tx_drop_count;
         }
     }
 
@@ -731,11 +615,10 @@ private:
         ++_stale_rx_drop_count;
         if (_stale_rx_drop_count <= 20 || (_stale_rx_drop_count % 100) == 0) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _logical_id
-                          << "] dropping stale RX frame after generation change"
-                          << ": frame_seq=" << frame_seq
-                          << ", frame_generation=" << frame_generation
-                          << ", current_generation=" << current_generation
-                          << ", drop_count=" << _stale_rx_drop_count;
+                                   << "] dropping stale RX frame after generation change"
+                                   << ": frame_seq=" << frame_seq << ", frame_generation=" << frame_generation
+                                   << ", current_generation=" << current_generation
+                                   << ", drop_count=" << _stale_rx_drop_count;
         }
     }
 
@@ -743,11 +626,10 @@ private:
         ++_stale_tx_drop_count;
         if (_stale_tx_drop_count <= 20 || (_stale_tx_drop_count % 100) == 0) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _logical_id
-                          << "] dropping stale TX frame after generation change"
-                          << ": frame_seq=" << frame_seq
-                          << ", frame_generation=" << frame_generation
-                          << ", current_generation=" << current_generation
-                          << ", drop_count=" << _stale_tx_drop_count;
+                                   << "] dropping stale TX frame after generation change"
+                                   << ": frame_seq=" << frame_seq << ", frame_generation=" << frame_generation
+                                   << ", current_generation=" << current_generation
+                                   << ", drop_count=" << _stale_tx_drop_count;
         }
     }
 
@@ -760,14 +642,14 @@ private:
         }
 
         const uint64_t abs_gap = static_cast<uint64_t>(std::llabs(signed_gap));
-        if (abs_gap == 0) return;
+        if (abs_gap == 0)
+            return;
         if (_same_gap_streak == 8 || (_same_gap_streak % 200) == 0) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _logical_id
-                          << "] stable TX/RX seq gap detected: signed_gap_frames="
-                          << signed_gap
-                          << ", abs_gap_samples=" << (abs_gap * _frame_samples)
-                          << ", streak=" << _same_gap_streak
-                          << " (possible fixed integer-frame system latency)";
+                                   << "] stable TX/RX seq gap detected: signed_gap_frames=" << signed_gap
+                                   << ", abs_gap_samples=" << (abs_gap * _frame_samples)
+                                   << ", streak=" << _same_gap_streak
+                                   << " (possible fixed integer-frame system latency)";
         }
     }
 
@@ -785,42 +667,28 @@ private:
     uint64_t _same_gap_streak = 0;
 };
 
-SensingChannel::RxIoContext::RxIoContext(const Config& cfg, const SensingRxChannelConfig& c, uint32_t logical_id_)
-  : logical_id(logical_id_),
-    channel_cfg(c),
-    rx_frame_pool(32, [&cfg]() {
-        return AlignedVector(cfg.samples_per_frame());
-    }),
-    paired_queue(std::make_unique<PairedFrameQueue>(
-        cfg.sensing.paired_frame_queue_size,
-        cfg.sensing.paired_frame_queue_size,
-        logical_id_,
-        cfg.samples_per_frame()
-    )),
-    target_alignment(c.alignment),
-    discard_samples(c.alignment) {}
+SensingChannel::RxIoContext::RxIoContext(const Config& cfg, const SensingRxChannelConfig& c,
+                                         uint32_t logical_id_)
+    : logical_id(logical_id_), channel_cfg(c),
+      rx_frame_pool(32, [&cfg]() { return AlignedVector(cfg.samples_per_frame()); }),
+      paired_queue(std::make_unique<PairedFrameQueue>(cfg.sensing.paired_frame_queue_size,
+                                                      cfg.sensing.paired_frame_queue_size, logical_id_,
+                                                      cfg.samples_per_frame())),
+      target_alignment(c.alignment), discard_samples(c.alignment) {}
 
 SensingChannel::RxIoContext::~RxIoContext() = default;
 
 SensingChannel::SensingComputeContext::SensingComputeContext(
-    const Config& cfg,
-    const SensingRxChannelConfig& c,
-    uint32_t logical_id,
-    std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
-    const std::string& output_ip,
+    const Config& cfg, const SensingRxChannelConfig& c, uint32_t logical_id,
+    std::shared_ptr<AggregatedSensingDataSender> aggregated_sender, const std::string& output_ip,
     int output_port)
-  : demod_fft_in(cfg.ofdm.fft_size),
-    demod_fft_out(cfg.ofdm.fft_size),
-    sensing_core({cfg.ofdm.fft_size, std::max(cfg.sensing.range_fft_size, cfg.ofdm.fft_size), cfg.sensing.doppler_fft_size, sensing_symbol_capacity(cfg)}),
-    phase_reference(cfg.ofdm.fft_size, sensing_symbol_capacity(cfg)),
-    sensing_sender(
-        output_ip,
-        output_port,
-        c.enable_sensing_output,
-        logical_id,
-        std::move(aggregated_sender),
-        cfg.sensing.on_wire_format),
-    next_hb_time(std::chrono::steady_clock::now()) {
+    : demod_fft_in(cfg.ofdm.fft_size), demod_fft_out(cfg.ofdm.fft_size),
+      sensing_core({cfg.ofdm.fft_size, std::max(cfg.sensing.range_fft_size, cfg.ofdm.fft_size),
+                    cfg.sensing.doppler_fft_size, sensing_symbol_capacity(cfg)}),
+      phase_reference(cfg.ofdm.fft_size, sensing_symbol_capacity(cfg)),
+      sensing_sender(output_ip, output_port, c.enable_sensing_output, logical_id,
+                     std::move(aggregated_sender), cfg.sensing.on_wire_format),
+      next_hb_time(std::chrono::steady_clock::now()) {
     accumulated_rx_symbols.reserve(cfg.ofdm.sensing_symbol_num);
     accumulated_tx_symbols.reserve(cfg.ofdm.sensing_symbol_num);
     if (sensing_output_mode_is_compact_mask(cfg)) {
@@ -831,8 +699,8 @@ SensingChannel::SensingComputeContext::SensingComputeContext(
         compact_selected_tx_symbols.reserve(cfg.ofdm.sensing_symbol_num);
         compact_shifted_subcarrier_indices.reserve(compact_mask_analysis.common_subcarrier_count);
         for (size_t sc_idx = 0; sc_idx < compact_mask_analysis.common_subcarrier_count; ++sc_idx) {
-            compact_shifted_subcarrier_indices.push_back(
-                static_cast<int>(raw_fft_bin_to_shifted_index(sc_idx, compact_mask_analysis.common_subcarrier_count)));
+            compact_shifted_subcarrier_indices.push_back(static_cast<int>(
+                raw_fft_bin_to_shifted_index(sc_idx, compact_mask_analysis.common_subcarrier_count)));
         }
         if (compact_mask_local_delay_doppler_supported) {
             compact_sensing_core = std::make_unique<SensingProcessor>(SensingProcessor::Params{
@@ -852,11 +720,9 @@ SensingChannel::SensingComputeContext::SensingComputeContext(
     backend_view_doppler_bins = resolved_sensing_view_doppler_bins(cfg);
     const bool backend_processing = backend_sensing_processing_supported(cfg);
     backend_range_view_limited =
-        backend_processing &&
-        (backend_view_range_bins != sensing_core.params().range_fft_size);
+        backend_processing && (backend_view_range_bins != sensing_core.params().range_fft_size);
     backend_doppler_view_limited =
-        backend_processing &&
-        (backend_view_doppler_bins != sensing_core.params().doppler_fft_size);
+        backend_processing && (backend_view_doppler_bins != sensing_core.params().doppler_fft_size);
     backend_zoom.range_enabled = backend_range_view_limited;
     backend_zoom.doppler_enabled = backend_doppler_view_limited;
     backend_zoom.range_view_bins = backend_view_range_bins;
@@ -893,42 +759,30 @@ SensingChannel::SensingComputeContext::SensingComputeContext(
         }
     }
     if (backend_range_view_limited) {
-        backend_view_buffer.assign(
-            backend_view_range_bins * sensing_core.params().doppler_fft_size,
-            std::complex<float>(0.0f, 0.0f));
+        backend_view_buffer.assign(backend_view_range_bins * sensing_core.params().doppler_fft_size,
+                                   std::complex<float>(0.0f, 0.0f));
         const int backend_view_rows = static_cast<int>(sensing_core.params().doppler_fft_size);
         const int backend_view_cols = static_cast<int>(backend_view_range_bins);
         backend_view_doppler_fft_plan = fftwf_plan_many_dft(
-            1,
-            &backend_view_rows,
-            backend_view_cols,
-            reinterpret_cast<fftwf_complex*>(backend_view_buffer.data()),
-            nullptr,
-            backend_view_cols,
-            1,
-            reinterpret_cast<fftwf_complex*>(backend_view_buffer.data()),
-            nullptr,
-            backend_view_cols,
-            1,
-            FFTW_FORWARD,
-            FFTW_MEASURE);
+            1, &backend_view_rows, backend_view_cols,
+            reinterpret_cast<fftwf_complex*>(backend_view_buffer.data()), nullptr, backend_view_cols, 1,
+            reinterpret_cast<fftwf_complex*>(backend_view_buffer.data()), nullptr, backend_view_cols, 1,
+            FFTW_FORWARD, FFTW_MEASURE);
     }
     if (backend_doppler_view_limited) {
-        backend_output_buffer.assign(
-            backend_view_range_bins * backend_view_doppler_bins,
-            std::complex<float>(0.0f, 0.0f));
+        backend_output_buffer.assign(backend_view_range_bins * backend_view_doppler_bins,
+                                     std::complex<float>(0.0f, 0.0f));
     }
     if (compact_mask_local_delay_doppler_supported) {
         compact_range_window.resize(compact_mask_analysis.common_subcarrier_count);
-        WindowGenerator::generate_hamming(
-            compact_range_window,
-            compact_mask_analysis.common_subcarrier_count);
+        WindowGenerator::generate_hamming(compact_range_window,
+                                          compact_mask_analysis.common_subcarrier_count);
         compact_doppler_window.resize(cfg.ofdm.sensing_symbol_num);
         WindowGenerator::generate_hamming(compact_doppler_window, cfg.ofdm.sensing_symbol_num);
-        compact_backend_zoom.range_enabled = backend_processing &&
-            (backend_view_range_bins != cfg.sensing.range_fft_size);
-        compact_backend_zoom.doppler_enabled = backend_processing &&
-            (backend_view_doppler_bins != cfg.sensing.doppler_fft_size);
+        compact_backend_zoom.range_enabled =
+            backend_processing && (backend_view_range_bins != cfg.sensing.range_fft_size);
+        compact_backend_zoom.doppler_enabled =
+            backend_processing && (backend_view_doppler_bins != cfg.sensing.doppler_fft_size);
         compact_backend_zoom.range_view_bins = backend_view_range_bins;
         compact_backend_zoom.doppler_view_bins = backend_view_doppler_bins;
         compact_backend_zoom.doppler_head_bins = doppler_zoom_head_bin_count(backend_view_doppler_bins);
@@ -944,62 +798,57 @@ SensingChannel::SensingComputeContext::SensingComputeContext(
         }
         if (compact_backend_zoom.doppler_enabled) {
             if (compact_backend_zoom.doppler_head_bins > 0) {
-                compact_backend_zoom.doppler_head_plan = std::make_unique<ZoomFFTProcessor>(ZoomFFTProcessor::Params{
-                    cfg.sensing.doppler_fft_size,
-                    cfg.sensing.doppler_fft_size,
-                    0,
-                    compact_backend_zoom.doppler_head_bins,
-                    ZoomFFTProcessor::Direction::Forward,
-                });
+                compact_backend_zoom.doppler_head_plan =
+                    std::make_unique<ZoomFFTProcessor>(ZoomFFTProcessor::Params{
+                        cfg.sensing.doppler_fft_size,
+                        cfg.sensing.doppler_fft_size,
+                        0,
+                        compact_backend_zoom.doppler_head_bins,
+                        ZoomFFTProcessor::Direction::Forward,
+                    });
             }
             if (compact_backend_zoom.doppler_tail_bins > 0) {
-                compact_backend_zoom.doppler_tail_plan = std::make_unique<ZoomFFTProcessor>(ZoomFFTProcessor::Params{
-                    cfg.sensing.doppler_fft_size,
-                    cfg.sensing.doppler_fft_size,
-                    cfg.sensing.doppler_fft_size - compact_backend_zoom.doppler_tail_bins,
-                    compact_backend_zoom.doppler_tail_bins,
-                    ZoomFFTProcessor::Direction::Forward,
-                });
+                compact_backend_zoom.doppler_tail_plan =
+                    std::make_unique<ZoomFFTProcessor>(ZoomFFTProcessor::Params{
+                        cfg.sensing.doppler_fft_size,
+                        cfg.sensing.doppler_fft_size,
+                        cfg.sensing.doppler_fft_size - compact_backend_zoom.doppler_tail_bins,
+                        compact_backend_zoom.doppler_tail_bins,
+                        ZoomFFTProcessor::Direction::Forward,
+                    });
             }
         }
     }
     actual_subcarrier_indices.resize(cfg.ofdm.fft_size);
     subcarrier_phases_unit_delay.resize(cfg.ofdm.fft_size);
     const size_t half_fft = cfg.ofdm.fft_size / 2;
-    #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
     for (size_t i = 0; i < cfg.ofdm.fft_size; ++i) {
-        const int k = (i >= half_fft) ? (static_cast<int>(i) - static_cast<int>(cfg.ofdm.fft_size)) : static_cast<int>(i);
+        const int k = (i >= half_fft) ? (static_cast<int>(i) - static_cast<int>(cfg.ofdm.fft_size))
+                                      : static_cast<int>(i);
         actual_subcarrier_indices[i] = k;
-        subcarrier_phases_unit_delay[i] = -2.0f * static_cast<float>(M_PI) * static_cast<float>(k) /
-            static_cast<float>(cfg.ofdm.fft_size);
+        subcarrier_phases_unit_delay[i] =
+            -2.0f * static_cast<float>(M_PI) * static_cast<float>(k) / static_cast<float>(cfg.ofdm.fft_size);
     }
 
     demod_fft_plan = fftwf_plan_dft_1d(
-        static_cast<int>(cfg.ofdm.fft_size),
-        reinterpret_cast<fftwf_complex*>(demod_fft_in.data()),
-        reinterpret_cast<fftwf_complex*>(demod_fft_out.data()),
-        FFTW_FORWARD,
-        FFTW_MEASURE
-    );
+        static_cast<int>(cfg.ofdm.fft_size), reinterpret_cast<fftwf_complex*>(demod_fft_in.data()),
+        reinterpret_cast<fftwf_complex*>(demod_fft_out.data()), FFTW_FORWARD, FFTW_MEASURE);
 
     delay_estimation_enabled = c.enable_system_delay_estimation;
     sensing_pipeline_disabled_by_mode = delay_estimation_enabled;
     if (delay_estimation_enabled) {
         if (cfg.ofdm.num_symbols == 0 || cfg.ofdm.sync_pos >= cfg.ofdm.num_symbols) {
             LOG_G_WARN_M(Sensing) << "[Sensing] system delay estimation disabled due to invalid sync config: "
-                      << "num_symbols=" << cfg.ofdm.num_symbols
-                      << ", sync_pos=" << cfg.ofdm.sync_pos;
+                                  << "num_symbols=" << cfg.ofdm.num_symbols
+                                  << ", sync_pos=" << cfg.ofdm.sync_pos;
             delay_estimation_enabled = false;
             sensing_pipeline_disabled_by_mode = false;
         } else {
             AlignedVector zc_freq(cfg.ofdm.fft_size);
             ZadoffChuGenerator::generate(zc_freq, cfg.ofdm.fft_size, cfg.ofdm.zc_root);
-            system_delay_sync = std::make_unique<SyncProcessor>(
-                cfg.samples_per_frame(),
-                cfg.ofdm.fft_size,
-                cfg.ofdm.cp_length,
-                zc_freq
-            );
+            system_delay_sync = std::make_unique<SyncProcessor>(cfg.samples_per_frame(), cfg.ofdm.fft_size,
+                                                                cfg.ofdm.cp_length, zc_freq);
             system_delay_symbol_len = cfg.ofdm.fft_size + cfg.ofdm.cp_length;
             system_delay_expected_sync_pos = cfg.ofdm.sync_pos * system_delay_symbol_len;
         }
@@ -1017,48 +866,35 @@ SensingChannel::SensingComputeContext::~SensingComputeContext() {
     }
 }
 
-SensingChannel::SensingChannel(
-    const Config& cfg,
-    const SensingRxChannelConfig& channel_cfg,
-    SensingRole role,
-    const std::string& output_ip,
-    int output_port,
-    uint32_t logical_id,
-    std::atomic<bool>& running_ref,
-    std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
-    std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
-    BatchResetRequester batch_reset_requester,
-    HeartbeatCallback heartbeat_sender,
-    CoreResolver core_resolver
-)
-  : _cfg(cfg),
-    _role(role),
-    _running_ref(running_ref),
-    _output_ip(output_ip),
-    _output_port(output_port),
-    _shared_batch_reset_symbol(std::move(batch_reset_symbol)),
-    _batch_reset_requester(std::move(batch_reset_requester)),
-    _heartbeat_sender(std::move(heartbeat_sender)),
-    _core_resolver(std::move(core_resolver)),
-    _rx_io(cfg, channel_cfg, logical_id),
-    _compute(cfg, channel_cfg, logical_id, std::move(aggregated_sender), _output_ip, _output_port) {
-    _rx_io.paired_queue->set_rx_recycler([this](AlignedVector&& frame) {
-        this->_rx_io.rx_frame_pool.release(std::move(frame));
-    });
+SensingChannel::SensingChannel(const Config& cfg, const SensingRxChannelConfig& channel_cfg, SensingRole role,
+                               const std::string& output_ip, int output_port, uint32_t logical_id,
+                               std::atomic<bool>& running_ref,
+                               std::shared_ptr<AggregatedSensingDataSender> aggregated_sender,
+                               std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
+                               BatchResetRequester batch_reset_requester, HeartbeatCallback heartbeat_sender,
+                               CoreResolver core_resolver)
+    : _cfg(cfg), _role(role), _running_ref(running_ref), _output_ip(output_ip), _output_port(output_port),
+      _shared_batch_reset_symbol(std::move(batch_reset_symbol)),
+      _batch_reset_requester(std::move(batch_reset_requester)),
+      _heartbeat_sender(std::move(heartbeat_sender)), _core_resolver(std::move(core_resolver)),
+      _rx_io(cfg, channel_cfg, logical_id),
+      _compute(cfg, channel_cfg, logical_id, std::move(aggregated_sender), _output_ip, _output_port) {
+    _rx_io.paired_queue->set_rx_recycler(
+        [this](AlignedVector&& frame) { this->_rx_io.rx_frame_pool.release(std::move(frame)); });
 
     if (sensing_output_mode_is_compact_mask(_cfg)) {
         if (_compute.compact_mask_local_delay_doppler_supported) {
             LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                         << "] compact_mask regular sampling enables MTI/local Delay-Doppler"
-                         << " (symbols=" << _compute.compact_mask_analysis.selected_symbol_count
-                         << ", stride=" << _compute.compact_mask_analysis.implicit_symbol_stride
-                         << ", subcarriers=" << _compute.compact_mask_analysis.common_subcarrier_count
-                         << ")";
+                                  << "] compact_mask regular sampling enables MTI/local Delay-Doppler"
+                                  << " (symbols=" << _compute.compact_mask_analysis.selected_symbol_count
+                                  << ", stride=" << _compute.compact_mask_analysis.implicit_symbol_stride
+                                  << ", subcarriers="
+                                  << _compute.compact_mask_analysis.common_subcarrier_count << ")";
         } else {
             const std::string reason = _compute.compact_mask_analysis.effective_reason();
             LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                         << "] compact_mask stays in raw compact-only mode: "
-                         << (reason.empty() ? "mask is not regular-sampling compatible" : reason);
+                                  << "] compact_mask stays in raw compact-only mode: "
+                                  << (reason.empty() ? "mask is not regular-sampling compatible" : reason);
         }
     }
 
@@ -1067,20 +903,19 @@ SensingChannel::SensingChannel(
 
     if (_role == SensingRole::Bistatic && _cfg.sensing.bistatic_phase_reference) {
         LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-            << "] static LoS phase reference enabled before MTI; min_coherence="
-            << _cfg.sensing.phase_reference_min_coherence;
+                              << "] static LoS phase reference enabled before MTI; min_coherence="
+                              << _cfg.sensing.phase_reference_min_coherence;
     }
 
     if (_compute.delay_estimation_enabled && _compute.sensing_pipeline_disabled_by_mode) {
         LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] enable_system_delay_estimation=1, sensing pipeline disabled; "
-                  << "system delay estimation runs every "
-                  << kSystemDelayEstimationFrameInterval << " frames."
-                  ;
+                              << "] enable_system_delay_estimation=1, sensing pipeline disabled; "
+                              << "system delay estimation runs every " << kSystemDelayEstimationFrameInterval
+                              << " frames.";
     } else if (_rx_io.channel_cfg.enable_system_delay_estimation && !_compute.delay_estimation_enabled) {
-        LOG_G_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] enable_system_delay_estimation requested but disabled due to invalid config."
-                  ;
+        LOG_G_WARN_M(Sensing)
+            << "[Sensing CH " << _rx_io.logical_id
+            << "] enable_system_delay_estimation requested but disabled due to invalid config.";
     }
 }
 
@@ -1106,7 +941,8 @@ void SensingChannel::start(const radio::TimeSpec& start_time) {
 
 void SensingChannel::stop() {
     const bool already_stopped = _stop_requested.exchange(true, std::memory_order_relaxed);
-    if (already_stopped) return;
+    if (already_stopped)
+        return;
     _compute.bistatic_active = false;
     if (_rx_io.paired_queue) {
         _rx_io.paired_queue->close();
@@ -1114,8 +950,10 @@ void SensingChannel::stop() {
 }
 
 void SensingChannel::join() {
-    if (_rx_io.rx_thread.joinable()) _rx_io.rx_thread.join();
-    if (_compute.sensing_thread.joinable()) _compute.sensing_thread.join();
+    if (_rx_io.rx_thread.joinable())
+        _rx_io.rx_thread.join();
+    if (_compute.sensing_thread.joinable())
+        _compute.sensing_thread.join();
     _compute.sensing_sender.stop();
 }
 
@@ -1130,13 +968,9 @@ void SensingChannel::stop_bistatic() {
     _compute.sensing_sender.stop();
 }
 
-uint64_t SensingChannel::request_reacquire(
-    const radio::TimeSpec& start_time,
-    uint64_t frame_seq)
-{
+uint64_t SensingChannel::request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq) {
     const uint64_t request_id = _rx_io.restart_ack.begin_request();
-    const uint64_t generation =
-        _rx_io.pairing_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const uint64_t generation = _rx_io.pairing_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
     _rx_io.compute_reset_requested.store(true, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(_rx_io.restart_mutex);
@@ -1145,25 +979,18 @@ uint64_t SensingChannel::request_reacquire(
         _rx_io.pending_restart_request_id = request_id;
     }
     _rx_io.restart_requested.store(true, std::memory_order_release);
-    LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] requested RX restart at " << start_time.get_real_secs()
-                  << " s, frame_seq_base=" << frame_seq
-                  << ", generation=" << generation
-                  << ", request_id=" << request_id;
+    LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] requested RX restart at "
+                           << start_time.get_real_secs() << " s, frame_seq_base=" << frame_seq
+                           << ", generation=" << generation << ", request_id=" << request_id;
     return request_id;
 }
 
-TimedStreamRestartStatus SensingChannel::reacquire_status(
-    uint64_t request_id) const noexcept
-{
+TimedStreamRestartStatus SensingChannel::reacquire_status(uint64_t request_id) const noexcept {
     return _rx_io.restart_ack.status(request_id);
 }
 
-bool SensingChannel::enqueue_tx_symbols(
-    const std::shared_ptr<const SymbolVector>& symbols,
-    uint64_t frame_start_symbol_index,
-    uint64_t frame_seq
-) {
+bool SensingChannel::enqueue_tx_symbols(const std::shared_ptr<const SymbolVector>& symbols,
+                                        uint64_t frame_start_symbol_index, uint64_t frame_seq) {
     TxSymbolsFrame tx_frame;
     tx_frame.symbols = symbols;
     tx_frame.frame_start_symbol_index = frame_start_symbol_index;
@@ -1172,7 +999,7 @@ bool SensingChannel::enqueue_tx_symbols(
     const bool pushed = _rx_io.paired_queue->push_tx(std::move(tx_frame));
     if (!pushed && !_stop_requested.load(std::memory_order_relaxed)) {
         LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
-                          << "] paired TX queue full, dropping newest TX sensing frame";
+                                     << "] paired TX queue full, dropping newest TX sensing frame";
     }
     return pushed;
 }
@@ -1194,9 +1021,9 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
 
     if (frame.rx_symbols.size() != frame.tx_symbols.size()) {
         LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] bistatic RX/TX symbol counts differ; dropping unmatched symbols"
-                      << ": rx_symbols=" << frame.rx_symbols.size()
-                      << ", tx_symbols=" << frame.tx_symbols.size();
+                               << "] bistatic RX/TX symbol counts differ; dropping unmatched symbols"
+                               << ": rx_symbols=" << frame.rx_symbols.size()
+                               << ", tx_symbols=" << frame.tx_symbols.size();
     }
     const size_t symbols_in_frame = std::min(frame.rx_symbols.size(), frame.tx_symbols.size());
     if (symbols_in_frame == 0) {
@@ -1223,7 +1050,8 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
         }
         _compute.phase_reference_user_delay = frame.user_delay_offset;
         LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-            << "] phase reference follows display delay offset=" << frame.user_delay_offset;
+                               << "] phase reference follows display delay offset="
+                               << frame.user_delay_offset;
     }
     if (_compute.next_symbol_to_sample < frame_start) {
         // A scheduled slow-time sample is missing. Do not concatenate irregular
@@ -1231,8 +1059,8 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
         // A stride spanning whole frames is valid when its cursor is still ahead.
         if (_compute.next_symbol_to_sample != 0) {
             LOG_RT_WARN_HZ_M(Sensing, 1) << "[Sensing CH " << _rx_io.logical_id
-                << "] missing sensing sample; reset batch/history: expected="
-                << _compute.next_symbol_to_sample << ", received=" << frame_start;
+                                         << "] missing sensing sample; reset batch/history: expected="
+                                         << _compute.next_symbol_to_sample << ", received=" << frame_start;
         }
         _reset_dense_bistatic_history();
         _compute.next_symbol_to_sample = frame_start;
@@ -1243,7 +1071,8 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
         if (_compute.next_symbol_to_sample < frame_start) {
             _compute.next_symbol_to_sample = frame_start;
         }
-        if (_compute.next_symbol_to_sample >= frame_end) break;
+        if (_compute.next_symbol_to_sample >= frame_end)
+            break;
 
         const auto gather_start = std::chrono::steady_clock::now();
         const size_t symbol_idx = static_cast<size_t>(_compute.next_symbol_to_sample - frame_start);
@@ -1254,11 +1083,10 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
         AlignedVector rx_symbol = frame.rx_symbols[symbol_idx];
         const int relative_symbol_index = static_cast<int>(symbol_idx) - static_cast<int>(_cfg.ofdm.sync_pos);
         const size_t phase_bins = std::min(rx_symbol.size(), _compute.actual_subcarrier_indices.size());
-        apply_sensing_phase_compensation(
-            rx_symbol.data(), phase_bins,
-            _compute.actual_subcarrier_indices.data(),
-            _compute.subcarrier_phases_unit_delay.data(),
-            frame.CFO, frame.SFO, frame.delay_offset, relative_symbol_index);
+        apply_sensing_phase_compensation(rx_symbol.data(), phase_bins,
+                                         _compute.actual_subcarrier_indices.data(),
+                                         _compute.subcarrier_phases_unit_delay.data(), frame.CFO, frame.SFO,
+                                         frame.delay_offset, relative_symbol_index);
 
         if (!_compute.batch_has_first_symbol) {
             _compute.current_batch_first_symbol = _compute.next_symbol_to_sample;
@@ -1268,8 +1096,9 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
         _compute.accumulated_rx_symbols.push_back(std::move(rx_symbol));
         _compute.accumulated_tx_symbols.push_back(frame.tx_symbols[symbol_idx]);
         _compute.next_symbol_to_sample += _compute.active_stride;
-        _compute.pending_batch_gather_us += std::chrono::duration<double, std::micro>(
-            std::chrono::steady_clock::now() - gather_start).count();
+        _compute.pending_batch_gather_us +=
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - gather_start)
+                .count();
 
         if (_compute.accumulated_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
             SensingFrame sensing_frame;
@@ -1291,34 +1120,33 @@ void SensingChannel::set_target_alignment(int32_t samples) {
     const int64_t frame_samples = static_cast<int64_t>(_cfg.samples_per_frame());
     if (frame_samples > 0 && samples != 0 && (samples % frame_samples) == 0) {
         LOG_G_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] target ALGN equals an integer number of frames: samples="
-                  << samples << ", frame_samples=" << frame_samples
-                  << ", frame_shift=" << (samples / frame_samples);
+                              << "] target ALGN equals an integer number of frames: samples=" << samples
+                              << ", frame_samples=" << frame_samples
+                              << ", frame_shift=" << (samples / frame_samples);
     }
     _rx_io.target_alignment.store(samples);
-    LOG_G_INFO_M(Sensing) << "Set target ALGN for channel " << _rx_io.logical_id
-              << ": " << samples << " samples";
+    LOG_G_INFO_M(Sensing) << "Set target ALGN for channel " << _rx_io.logical_id << ": " << samples
+                          << " samples";
 }
 
 void SensingChannel::set_alignment(int32_t samples) {
     const int64_t frame_samples = static_cast<int64_t>(_cfg.samples_per_frame());
     if (frame_samples > 0 && samples != 0 && (samples % frame_samples) == 0) {
         LOG_G_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] ALGN equals an integer number of frames: samples="
-                  << samples << ", frame_samples=" << frame_samples
-                  << ", frame_shift=" << (samples / frame_samples);
+                              << "] ALGN equals an integer number of frames: samples=" << samples
+                              << ", frame_samples=" << frame_samples
+                              << ", frame_shift=" << (samples / frame_samples);
     }
     _rx_io.discard_samples.store(samples);
     _rx_io.rx_state.store(RxState::ALIGNMENT);
     _request_shared_batch_reset();
-    LOG_G_INFO_M(Sensing) << "Set ALGN for channel " << _rx_io.logical_id
-              << ": " << samples << " samples";
+    LOG_G_INFO_M(Sensing) << "Set ALGN for channel " << _rx_io.logical_id << ": " << samples << " samples";
 }
 
 bool SensingChannel::set_rx_gain(double requested_gain_db, double* applied_gain_db) {
     if (!_rx_io.rx_device || !_rx_io.rx_device->supports(radio::Capability::HardwareGain)) {
         LOG_G_WARN_M(Sensing) << "RXGN ignored for channel " << _rx_io.logical_id
-                     << ": hardware gain not supported on this backend";
+                              << ": hardware gain not supported on this backend";
         return false;
     }
 
@@ -1330,9 +1158,8 @@ bool SensingChannel::set_rx_gain(double requested_gain_db, double* applied_gain_
     if (applied_gain_db != nullptr) {
         *applied_gain_db = clamped_gain;
     }
-    LOG_G_INFO_M(Sensing) << "Set RXGN for channel " << _rx_io.logical_id
-              << " (USRP ch " << _rx_io.channel_cfg.usrp_channel
-              << "): " << clamped_gain << " dB";
+    LOG_G_INFO_M(Sensing) << "Set RXGN for channel " << _rx_io.logical_id << " (USRP ch "
+                          << _rx_io.channel_cfg.usrp_channel << "): " << clamped_gain << " dB";
     return true;
 }
 
@@ -1350,16 +1177,14 @@ void SensingChannel::request_system_response_calibration(size_t target_symbols) 
     }
 
     if (_compute.sensing_pipeline_disabled_by_mode) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] CALB ignored: sensing pipeline is disabled for this channel";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] CALB ignored: sensing pipeline is disabled for this channel";
         return;
     }
     if (!_can_capture_full_band_system_response()) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] CALB ignored: full-band system-response capture requires dense mode "
-                     << "or a full-band regular compact mask";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] CALB ignored: full-band system-response capture requires dense mode "
+                              << "or a full-band regular compact mask";
         return;
     }
 
@@ -1377,12 +1202,10 @@ void SensingChannel::request_system_response_calibration(size_t target_symbols) 
         cal.capture_active = true;
     }
 
-    LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                 << " CH " << _rx_io.logical_id
-                 << "] started system response calibration: target_symbols="
-                 << resolved_target
-                 << ", output_file=" << _system_response_calibration_file_path()
-                 << ". Keep RF TX/RX directly connected until completion.";
+    LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                          << "] started system response calibration: target_symbols=" << resolved_target
+                          << ", output_file=" << _system_response_calibration_file_path()
+                          << ". Keep RF TX/RX directly connected until completion.";
 }
 
 std::string SensingChannel::_system_response_calibration_file_path() const {
@@ -1410,72 +1233,58 @@ void SensingChannel::_load_system_response_calibration() {
 
     std::ifstream in(file_path, std::ios::binary);
     if (!in) {
-        LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] calibration file not found: " << file_path
-                     << "; system-response correction skipped";
+        LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] calibration file not found: " << file_path
+                              << "; system-response correction skipped";
         return;
     }
 
     SystemResponseCalibrationFileHeader header{};
     in.read(reinterpret_cast<char*>(&header), static_cast<std::streamsize>(sizeof(header)));
-    if (!in ||
-        std::memcmp(header.magic, kSystemResponseMagic, sizeof(header.magic)) != 0 ||
+    if (!in || std::memcmp(header.magic, kSystemResponseMagic, sizeof(header.magic)) != 0 ||
         header.version != kSystemResponseCalibrationVersion) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] invalid calibration header in " << file_path
-                     << "; system-response correction skipped";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] invalid calibration header in " << file_path
+                              << "; system-response correction skipped";
         return;
     }
 
     const std::string expected_mode = sensing_role_label(_role);
     const std::string file_mode = header_mode_string(header);
-    if (header.role != sensing_role_id(_role) ||
-        file_mode != expected_mode ||
-        header.logical_id != _rx_io.logical_id ||
-        header.fft_size != _cfg.ofdm.fft_size ||
+    if (header.role != sensing_role_id(_role) || file_mode != expected_mode ||
+        header.logical_id != _rx_io.logical_id || header.fft_size != _cfg.ofdm.fft_size ||
         !nearly_equal_config_value(header.sample_rate, _cfg.rf_sampling.sample_rate) ||
         !nearly_equal_config_value(header.center_freq, _cfg.downlink.center_freq) ||
         !nearly_equal_config_value(header.bandwidth, _cfg.rf_sampling.bandwidth)) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] calibration file does not match current runtime config: "
-                     << file_path
-                     << " (file_mode=" << file_mode
-                     << ", file_ch=" << header.logical_id
-                     << ", file_fft=" << header.fft_size
-                     << "); system-response correction skipped";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] calibration file does not match current runtime config: " << file_path
+                              << " (file_mode=" << file_mode << ", file_ch=" << header.logical_id
+                              << ", file_fft=" << header.fft_size << "); system-response correction skipped";
         return;
     }
 
     AlignedVector response(header.fft_size);
-    in.read(
-        reinterpret_cast<char*>(response.data()),
-        static_cast<std::streamsize>(response.size() * sizeof(std::complex<float>)));
+    in.read(reinterpret_cast<char*>(response.data()),
+            static_cast<std::streamsize>(response.size() * sizeof(std::complex<float>)));
     if (!in) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] calibration file is truncated: " << file_path
-                     << "; system-response correction skipped";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] calibration file is truncated: " << file_path
+                              << "; system-response correction skipped";
         return;
     }
 
     if (!normalize_system_response(response)) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] calibration response has no usable normalization power: "
-                     << file_path
-                     << "; system-response correction skipped";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] calibration response has no usable normalization power: " << file_path
+                              << "; system-response correction skipped";
         return;
     }
 
     const float min_valid_power = compute_system_response_min_power(response);
     if (!std::isfinite(min_valid_power)) {
-        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                     << " CH " << _rx_io.logical_id
-                     << "] calibration response has no usable bins: " << file_path
-                     << "; system-response correction skipped";
+        LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                              << "] calibration response has no usable bins: " << file_path
+                              << "; system-response correction skipped";
         return;
     }
 
@@ -1488,19 +1297,14 @@ void SensingChannel::_load_system_response_calibration() {
         cal.loaded = cal.inverse_response.size() == _cfg.ofdm.fft_size;
     }
 
-    LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                 << " CH " << _rx_io.logical_id
-                 << "] loaded system response calibration: "
-                 << file_path
-                 << " (" << header.captured_symbols << " symbols)";
+    LOG_G_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                          << "] loaded system response calibration: " << file_path << " ("
+                          << header.captured_symbols << " symbols)";
 }
 
-void SensingChannel::_accumulate_system_response_calibration(
-    const AlignedVector& channel_buf,
-    size_t range_stride,
-    size_t symbol_count,
-    size_t fft_size)
-{
+void SensingChannel::_accumulate_system_response_calibration(const AlignedVector& channel_buf,
+                                                             size_t range_stride, size_t symbol_count,
+                                                             size_t fft_size) {
     if (fft_size != _cfg.ofdm.fft_size || range_stride < _cfg.ofdm.fft_size || symbol_count == 0) {
         return;
     }
@@ -1547,9 +1351,10 @@ void SensingChannel::_accumulate_system_response_calibration(
             } else {
                 cal.response = averaged_response;
                 cal.min_valid_power = compute_system_response_min_power(cal.response);
-                cal.inverse_response = std::isfinite(cal.min_valid_power)
-                    ? compute_system_response_inverse(cal.response, cal.min_valid_power)
-                    : AlignedVector{};
+                cal.inverse_response =
+                    std::isfinite(cal.min_valid_power)
+                        ? compute_system_response_inverse(cal.response, cal.min_valid_power)
+                        : AlignedVector{};
                 cal.loaded = cal.inverse_response.size() == _cfg.ofdm.fft_size;
                 cal.capture_active = false;
                 completed_symbols = cal.captured_symbols;
@@ -1560,38 +1365,25 @@ void SensingChannel::_accumulate_system_response_calibration(
     }
 
     if (failed_response) {
-        LOG_RT_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                      << " CH " << _rx_io.logical_id
-                      << "] completed calibration but response has no usable normalization power; "
-                      << "system-response correction skipped";
+        LOG_RT_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                               << "] completed calibration but response has no usable normalization power; "
+                               << "system-response correction skipped";
         return;
     }
     if (!completed) {
         return;
     }
 
-    const auto header = make_system_response_header(
-        _cfg,
-        _role,
-        _rx_io.logical_id,
-        completed_symbols);
-    LOG_RT_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
-                  << " CH " << _rx_io.logical_id
-                  << "] completed system response calibration from "
-                  << completed_symbols << " symbols; saving "
-                  << _system_response_calibration_file_path();
-    save_system_response_calibration_async(
-        _system_response_calibration_file_path(),
-        header,
-        std::move(averaged_response));
+    const auto header = make_system_response_header(_cfg, _role, _rx_io.logical_id, completed_symbols);
+    LOG_RT_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role) << " CH " << _rx_io.logical_id
+                           << "] completed system response calibration from " << completed_symbols
+                           << " symbols; saving " << _system_response_calibration_file_path();
+    save_system_response_calibration_async(_system_response_calibration_file_path(), header,
+                                           std::move(averaged_response));
 }
 
-void SensingChannel::_apply_system_response_calibration(
-    AlignedVector& channel_buf,
-    size_t range_stride,
-    size_t symbol_count,
-    size_t fft_size)
-{
+void SensingChannel::_apply_system_response_calibration(AlignedVector& channel_buf, size_t range_stride,
+                                                        size_t symbol_count, size_t fft_size) {
     if (fft_size != _cfg.ofdm.fft_size || range_stride < _cfg.ofdm.fft_size || symbol_count == 0) {
         return;
     }
@@ -1605,25 +1397,21 @@ void SensingChannel::_apply_system_response_calibration(
     const auto* inverse_response = cal.inverse_response.data();
     for (size_t row = 0; row < symbol_count; ++row) {
         auto* dst = channel_buf.data() + row * range_stride;
-        #pragma omp simd simdlen(16)
+#pragma omp simd simdlen(16)
         for (size_t bin = 0; bin < _cfg.ofdm.fft_size; ++bin) {
             const float in_real = dst[bin].real();
             const float in_imag = dst[bin].imag();
             const float corr_real = inverse_response[bin].real();
             const float corr_imag = inverse_response[bin].imag();
-            dst[bin] = std::complex<float>(
-                in_real * corr_real - in_imag * corr_imag,
-                in_real * corr_imag + in_imag * corr_real);
+            dst[bin] = std::complex<float>(in_real * corr_real - in_imag * corr_imag,
+                                           in_real * corr_imag + in_imag * corr_real);
         }
     }
 }
 
 void SensingChannel::_apply_regular_compact_system_response_calibration(
-    AlignedVector& channel_buf,
-    size_t range_stride,
-    size_t symbol_count,
-    const std::vector<int>& raw_subcarrier_indices)
-{
+    AlignedVector& channel_buf, size_t range_stride, size_t symbol_count,
+    const std::vector<int>& raw_subcarrier_indices) {
     if (raw_subcarrier_indices.empty() || symbol_count == 0) {
         return;
     }
@@ -1648,23 +1436,21 @@ void SensingChannel::_apply_regular_compact_system_response_calibration(
             const int raw_sc = raw_subcarrier_indices[sub_idx];
             if (raw_sc >= 0 && static_cast<size_t>(raw_sc) < full_fft_size) {
                 const size_t compact_shifted = raw_fft_bin_to_shifted_index(sub_idx, compact_fft_size);
-                const size_t full_shifted = raw_fft_bin_to_shifted_index(static_cast<size_t>(raw_sc), full_fft_size);
+                const size_t full_shifted =
+                    raw_fft_bin_to_shifted_index(static_cast<size_t>(raw_sc), full_fft_size);
                 const float in_real = dst[compact_shifted].real();
                 const float in_imag = dst[compact_shifted].imag();
                 const float corr_real = inverse_response[full_shifted].real();
                 const float corr_imag = inverse_response[full_shifted].imag();
-                dst[compact_shifted] = std::complex<float>(
-                    in_real * corr_real - in_imag * corr_imag,
-                    in_real * corr_imag + in_imag * corr_real);
+                dst[compact_shifted] = std::complex<float>(in_real * corr_real - in_imag * corr_imag,
+                                                           in_real * corr_imag + in_imag * corr_real);
             }
         }
     }
 }
 
 void SensingChannel::_apply_sparse_compact_system_response_calibration(
-    AlignedVector& compact_output,
-    const std::vector<int>& raw_subcarrier_indices)
-{
+    AlignedVector& compact_output, const std::vector<int>& raw_subcarrier_indices) {
     if (compact_output.empty() || raw_subcarrier_indices.empty()) {
         return;
     }
@@ -1687,9 +1473,8 @@ void SensingChannel::_apply_sparse_compact_system_response_calibration(
             const float in_imag = compact_output[idx].imag();
             const float corr_real = inverse_response[shifted].real();
             const float corr_imag = inverse_response[shifted].imag();
-            compact_output[idx] = std::complex<float>(
-                in_real * corr_real - in_imag * corr_imag,
-                in_real * corr_imag + in_imag * corr_real);
+            compact_output[idx] = std::complex<float>(in_real * corr_real - in_imag * corr_imag,
+                                                      in_real * corr_imag + in_imag * corr_real);
         }
     }
 }
@@ -1715,8 +1500,7 @@ void SensingChannel::_reset_bistatic_timeline(uint64_t frame_start_symbol_index)
     }
     {
         std::lock_guard<std::mutex> lock(_shared_cfg_mutex);
-        if (_has_pending_shared_cfg &&
-            _pending_shared_cfg.generation > _compute.applied_generation) {
+        if (_has_pending_shared_cfg && _pending_shared_cfg.generation > _compute.applied_generation) {
             _pending_shared_cfg.apply_symbol_index = frame_start_symbol_index;
         }
     }
@@ -1724,9 +1508,9 @@ void SensingChannel::_reset_bistatic_timeline(uint64_t frame_start_symbol_index)
         _applied_batch_reset_symbol = _shared_batch_reset_symbol->load(std::memory_order_relaxed);
     }
     LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] bistatic timeline restarted: previous_frame_start_symbol="
-                  << _compute.last_bistatic_frame_start_symbol
-                  << ", frame_start_symbol=" << frame_start_symbol_index;
+                           << "] bistatic timeline restarted: previous_frame_start_symbol="
+                           << _compute.last_bistatic_frame_start_symbol
+                           << ", frame_start_symbol=" << frame_start_symbol_index;
 }
 
 void SensingChannel::_apply_batch_reset_if_due(uint64_t frame_start_symbol_index) {
@@ -1758,8 +1542,8 @@ void SensingChannel::_apply_batch_reset_if_due(uint64_t frame_start_symbol_index
 
     _applied_batch_reset_symbol = reset_symbol;
     LOG_G_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                 << "] applied shared batch reset at frame_start_symbol="
-                 << frame_start_symbol_index;
+                          << "] applied shared batch reset at frame_start_symbol="
+                          << frame_start_symbol_index;
 }
 
 uint32_t SensingChannel::logical_id() const {
@@ -1775,13 +1559,9 @@ const SensingRxChannelConfig& SensingChannel::channel_cfg() const {
 }
 
 void SensingChannel::initialize_rx_and_sync(
-    const Config& cfg,
-    const radio::TuneRequest& tune_req,
-    radio::IDevicePtr tx_device,
-    const std::string& tx_device_args,
-    std::vector<std::unique_ptr<SensingChannel>>& channels,
-    const std::vector<radio::PpsTimeAlignmentTarget>& additional_sync_devices
-) {
+    const Config& cfg, const radio::TuneRequest& tune_req, radio::IDevicePtr tx_device,
+    const std::string& tx_device_args, std::vector<std::unique_ptr<SensingChannel>>& channels,
+    const std::vector<radio::PpsTimeAlignmentTarget>& additional_sync_devices) {
     // Simulation backend: each sensing channel consumes its own hub ring
     // ("rx.sens<id>"); there is no tuning, gain, or PPS time-sync to apply.
     if (radio_is_sim(cfg)) {
@@ -1799,34 +1579,42 @@ void SensingChannel::initialize_rx_and_sync(
     }
 
     auto resolve_rx_device_args = [&cfg](const SensingRxChannelConfig& ch_cfg) -> std::string {
-        if (!ch_cfg.device_args.empty()) return ch_cfg.device_args;
-        if (!cfg.sensing.rx_device_args.empty()) return cfg.sensing.rx_device_args;
+        if (!ch_cfg.device_args.empty())
+            return ch_cfg.device_args;
+        if (!cfg.sensing.rx_device_args.empty())
+            return cfg.sensing.rx_device_args;
         return cfg.usrp_device.device_args;
     };
 
     auto resolve_rx_clock_source = [&cfg](const SensingRxChannelConfig& ch_cfg) -> std::string {
-        if (!ch_cfg.clock_source.empty()) return ch_cfg.clock_source;
-        if (!cfg.sensing.rx_clock_source.empty()) return cfg.sensing.rx_clock_source;
+        if (!ch_cfg.clock_source.empty())
+            return ch_cfg.clock_source;
+        if (!cfg.sensing.rx_clock_source.empty())
+            return cfg.sensing.rx_clock_source;
         return cfg.clock_time.clock_source;
     };
 
-    auto resolve_rx_time_source = [&cfg](const SensingRxChannelConfig& ch_cfg, const std::string& resolved_clock_source) -> std::string {
-        if (!ch_cfg.time_source.empty()) return ch_cfg.time_source;
-        if (!cfg.sensing.rx_time_source.empty()) return cfg.sensing.rx_time_source;
-        if (!cfg.clock_time.time_source.empty()) return cfg.clock_time.time_source;
+    auto resolve_rx_time_source = [&cfg](const SensingRxChannelConfig& ch_cfg,
+                                         const std::string& resolved_clock_source) -> std::string {
+        if (!ch_cfg.time_source.empty())
+            return ch_cfg.time_source;
+        if (!cfg.sensing.rx_time_source.empty())
+            return cfg.sensing.rx_time_source;
+        if (!cfg.clock_time.time_source.empty())
+            return cfg.clock_time.time_source;
         return resolved_clock_source;
     };
 
     auto resolve_rx_wire_format = [&cfg](const SensingRxChannelConfig& ch_cfg) -> std::string {
-        if (!ch_cfg.wire_format.empty()) return ch_cfg.wire_format;
+        if (!ch_cfg.wire_format.empty())
+            return ch_cfg.wire_format;
         return cfg.sensing.rx_wire_format;
     };
 
     // The per-process device registry inside make_device() dedups by device_args
     // and enforces the clock/time-source conflict check, so a sensing RX that
     // shares the BS TX device args transparently gets the same IDevice instance.
-    auto get_or_create_rx_device = [&](const std::string& rx_args,
-                                       const std::string& rx_clock_source,
+    auto get_or_create_rx_device = [&](const std::string& rx_args, const std::string& rx_clock_source,
                                        const std::string& rx_time_source) -> radio::IDevicePtr {
         radio::DeviceConfig dcfg;
         dcfg.backend = "uhd";
@@ -1845,14 +1633,14 @@ void SensingChannel::initialize_rx_and_sync(
         io.rx_device = get_or_create_rx_device(rx_device_args, rx_clock_source, rx_time_source);
 
         if (!io.rx_device) {
-            throw std::runtime_error("Failed to initialize RX device for sensing channel " + std::to_string(io.logical_id));
+            throw std::runtime_error("Failed to initialize RX device for sensing channel " +
+                                     std::to_string(io.logical_id));
         }
 
         const size_t usrp_rx_channels = io.rx_device->get_rx_num_channels();
         if (io.channel_cfg.usrp_channel >= usrp_rx_channels) {
             throw std::runtime_error(
-                "Configured sensing RX channel out of range: " +
-                std::to_string(io.channel_cfg.usrp_channel) +
+                "Configured sensing RX channel out of range: " + std::to_string(io.channel_cfg.usrp_channel) +
                 " (USRP supports " + std::to_string(usrp_rx_channels) + " RX channels)");
         }
 
@@ -1876,14 +1664,12 @@ void SensingChannel::initialize_rx_and_sync(
 
     // PPS time sync across the distinct devices in use (including the shared TX
     // device). Gated on the backend reporting PpsTimeSync support.
-    const std::string tx_clock_source = cfg.downlink.tx_clock_source.empty()
-        ? cfg.clock_time.clock_source
-        : cfg.downlink.tx_clock_source;
-    const std::string tx_time_source = cfg.downlink.tx_time_source.empty()
-        ? (cfg.clock_time.time_source.empty()
-              ? tx_clock_source
-              : cfg.clock_time.time_source)
-        : cfg.downlink.tx_time_source;
+    const std::string tx_clock_source =
+        cfg.downlink.tx_clock_source.empty() ? cfg.clock_time.clock_source : cfg.downlink.tx_clock_source;
+    const std::string tx_time_source =
+        cfg.downlink.tx_time_source.empty()
+            ? (cfg.clock_time.time_source.empty() ? tx_clock_source : cfg.clock_time.time_source)
+            : cfg.downlink.tx_time_source;
     struct SyncEntry {
         std::string args;
         radio::IDevicePtr device;
@@ -1894,24 +1680,22 @@ void SensingChannel::initialize_rx_and_sync(
         double last_pps_s = 0.0;
     };
     std::vector<SyncEntry> sync_devices;
-    auto add_sync_device = [&](const std::string& args,
-                               const radio::IDevicePtr& dev,
+    auto add_sync_device = [&](const std::string& args, const radio::IDevicePtr& dev,
                                const std::string& time_source) {
-        if (!dev) return;
+        if (!dev)
+            return;
         for (const auto& e : sync_devices) {
-            if (e.device.get() == dev.get()) return;
+            if (e.device.get() == dev.get())
+                return;
         }
         sync_devices.push_back(SyncEntry{args, dev, time_source});
     };
     add_sync_device(tx_device_args, tx_device, tx_time_source);
     for (auto& ch : channels) {
         const auto& channel_cfg = ch->_rx_io.channel_cfg;
-        const std::string rx_clock_source =
-            resolve_rx_clock_source(channel_cfg);
-        add_sync_device(
-            resolve_rx_device_args(channel_cfg),
-            ch->_rx_io.rx_device,
-            resolve_rx_time_source(channel_cfg, rx_clock_source));
+        const std::string rx_clock_source = resolve_rx_clock_source(channel_cfg);
+        add_sync_device(resolve_rx_device_args(channel_cfg), ch->_rx_io.rx_device,
+                        resolve_rx_time_source(channel_cfg, rx_clock_source));
     }
     for (const auto& target : additional_sync_devices) {
         add_sync_device(target.label, target.device, target.time_source);
@@ -1930,58 +1714,47 @@ void SensingChannel::initialize_rx_and_sync(
     };
 
     auto print_last_pps_status = [&](const std::string& title, const std::vector<SyncSnapshot>& snapshots) {
-        if (sync_devices.empty()) return;
+        if (sync_devices.empty())
+            return;
         LOG_G_INFO_M(Sensing) << title;
         for (size_t i = 0; i < sync_devices.size(); ++i) {
             const auto& entry = sync_devices[i];
             const double now_s = snapshots[i].now_s;
             const double pps_s = snapshots[i].last_pps_s;
-            LOG_G_INFO_M(Radio) << std::fixed << std::setprecision(9)
-                      << "  [USRP " << i << "] args='" << entry.args
-                      << "', time_now=" << now_s << " s"
-                      << ", time_last_pps=" << pps_s << " s"
-                      << std::defaultfloat;
+            LOG_G_INFO_M(Radio) << std::fixed << std::setprecision(9) << "  [USRP " << i << "] args='"
+                                << entry.args << "', time_now=" << now_s << " s"
+                                << ", time_last_pps=" << pps_s << " s" << std::defaultfloat;
         }
     };
 
-    const bool align_time_to_pps =
-        radio::clock_source_enables_pps_alignment(tx_clock_source);
-    const bool pps_capable =
-        tx_device && tx_device->supports(radio::Capability::PpsTimeSync);
+    const bool align_time_to_pps = radio::clock_source_enables_pps_alignment(tx_clock_source);
+    const bool pps_capable = tx_device && tx_device->supports(radio::Capability::PpsTimeSync);
     auto latest_sync_snapshot = collect_sync_snapshot();
     if (align_time_to_pps && !pps_capable) {
-        throw std::runtime_error(
-            "BS clock_source='" + tx_clock_source +
-            "', time_source='" + tx_time_source +
-            "' requires PPS time synchronization, but the TX radio backend "
-            "does not support it.");
+        throw std::runtime_error("BS clock_source='" + tx_clock_source + "', time_source='" + tx_time_source +
+                                 "' requires PPS time synchronization, but the TX radio backend "
+                                 "does not support it.");
     }
     if (align_time_to_pps && !sync_devices.empty()) {
-        LOG_G_INFO_M(Radio)
-            << "Waiting for PPS with clock_source='" << tx_clock_source
-            << "', time_source='" << tx_time_source
-            << "', then aligning "
-            << sync_devices.size() << " BS-side USRP timekeeper(s)...";
+        LOG_G_INFO_M(Radio) << "Waiting for PPS with clock_source='" << tx_clock_source << "', time_source='"
+                            << tx_time_source << "', then aligning " << sync_devices.size()
+                            << " BS-side USRP timekeeper(s)...";
         std::vector<radio::PpsTimeAlignmentTarget> targets;
         targets.reserve(sync_devices.size());
         for (const auto& entry : sync_devices) {
             targets.push_back({entry.args, entry.device, entry.time_source});
         }
         const auto alignment = radio::align_device_times_to_next_pps(targets);
-        LOG_G_INFO_M(Radio)
-            << "Aligned " << alignment.devices.size()
-            << " BS-side USRP timekeeper(s) to the same PPS edge.";
+        LOG_G_INFO_M(Radio) << "Aligned " << alignment.devices.size()
+                            << " BS-side USRP timekeeper(s) to the same PPS edge.";
         for (const auto& snapshot : alignment.devices) {
-            LOG_G_INFO_M(Radio)
-                << "  [PPS aligned] device='" << snapshot.label
-                << "', time_last_pps_ticks=" << snapshot.last_pps_ticks
-                << ", time_now_ticks=" << snapshot.now_ticks
-                << ", tick_rate=" << snapshot.tick_rate;
+            LOG_G_INFO_M(Radio) << "  [PPS aligned] device='" << snapshot.label
+                                << "', time_last_pps_ticks=" << snapshot.last_pps_ticks
+                                << ", time_now_ticks=" << snapshot.now_ticks
+                                << ", tick_rate=" << snapshot.tick_rate;
         }
         latest_sync_snapshot = collect_sync_snapshot();
-        print_last_pps_status(
-            "Post-alignment BS-side USRP PPS status:",
-            latest_sync_snapshot);
+        print_last_pps_status("Post-alignment BS-side USRP PPS status:", latest_sync_snapshot);
     } else if (pps_capable && sync_devices.size() > 1) {
         try {
             for (const auto& entry : sync_devices) {
@@ -1990,7 +1763,7 @@ void SensingChannel::initialize_rx_and_sync(
             std::this_thread::sleep_for(std::chrono::milliseconds(1100));
             latest_sync_snapshot = collect_sync_snapshot();
             LOG_G_INFO_M(Radio) << "Time synchronized across " << sync_devices.size()
-                         << " USRPs using next PPS.";
+                                << " USRPs using next PPS.";
             print_last_pps_status("Post-sync USRP PPS status:", latest_sync_snapshot);
 
             bool all_zero_last_pps = true;
@@ -2003,12 +1776,12 @@ void SensingChannel::initialize_rx_and_sync(
             if (all_zero_last_pps) {
                 LOG_G_INFO_M(Radio) << "PPS verification success: all USRPs report time_last_pps == 0.";
             } else {
-                LOG_G_WARN_M(Radio) << "Warning: PPS verification failed: not all USRPs report time_last_pps == 0."
-                             ;
+                LOG_G_WARN_M(Radio)
+                    << "Warning: PPS verification failed: not all USRPs report time_last_pps == 0.";
             }
         } catch (const std::exception& e) {
             LOG_G_WARN_M(Sensing) << "PPS time sync failed (" << e.what()
-                         << "), fallback to set_time_now per device.";
+                                  << "), fallback to set_time_now per device.";
             for (const auto& entry : sync_devices) {
                 entry.device->set_time_now(radio::TimeSpec(0.0));
             }
@@ -2023,7 +1796,8 @@ void SensingChannel::initialize_rx_and_sync(
 }
 
 std::optional<size_t> SensingChannel::_resolve_core(size_t hint) const {
-    if (_core_resolver) return _core_resolver(hint);
+    if (_core_resolver)
+        return _core_resolver(hint);
     return std::nullopt;
 }
 
@@ -2049,7 +1823,7 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
             return true;
         } catch (const std::exception& e) {
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                          << "] failed to stop RX stream before restart: " << e.what();
+                                   << "] failed to stop RX stream before restart: " << e.what();
             return false;
         }
     };
@@ -2077,20 +1851,18 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
         } catch (const std::exception& e) {
             _rx_io.restart_ack.mark_failed(restart_request_id);
             LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                          << "] failed to arm timed restart request "
-                          << restart_request_id << ": " << e.what();
+                                   << "] failed to arm timed restart request " << restart_request_id << ": "
+                                   << e.what();
             return true;
         }
         _rx_io.rx_frame_seq_base = restart_frame_seq;
         _rx_io.next_rx_frame_seq = restart_frame_seq;
         _rx_io.rx_state.store(RxState::ALIGNMENT, std::memory_order_release);
-        const uint64_t generation =
-            _rx_io.pairing_generation.load(std::memory_order_acquire);
+        const uint64_t generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
         _rx_io.restart_ack.mark_armed(restart_request_id);
-        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] RX stream generation " << generation
-                      << " restarted at " << restart_time.get_real_secs()
-                      << " s, frame_seq_base=" << restart_frame_seq;
+        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] RX stream generation "
+                               << generation << " restarted at " << restart_time.get_real_secs()
+                               << " s, frame_seq_base=" << restart_frame_seq;
         return true;
     };
 
@@ -2117,27 +1889,26 @@ void SensingChannel::_handle_alignment() {
     const int32_t discard = _rx_io.discard_samples.load();
     const int64_t frame_samples = static_cast<int64_t>(_cfg.samples_per_frame());
     if (discard > 0) {
-        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] alignment will drop " << discard
-                      << " leading RX samples to advance the sensing frame boundary";
+        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] alignment will drop " << discard
+                               << " leading RX samples to advance the sensing frame boundary";
     } else if (discard < 0) {
-        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] alignment will pad " << -static_cast<int64_t>(discard)
-                      << " leading samples because the aligned sensing frame has no data for them";
+        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] alignment will pad "
+                               << -static_cast<int64_t>(discard)
+                               << " leading samples because the aligned sensing frame has no data for them";
     }
     if (frame_samples > 0 && discard != 0 && (discard % frame_samples) == 0) {
         LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] applying ALGN with integer-frame shift: discard="
-                      << discard << ", frame_samples=" << frame_samples
-                      << ", frame_shift=" << (discard / frame_samples);
+                               << "] applying ALGN with integer-frame shift: discard=" << discard
+                               << ", frame_samples=" << frame_samples
+                               << ", frame_shift=" << (discard / frame_samples);
     }
     const int64_t total_read_signed =
         static_cast<int64_t>(_cfg.samples_per_frame()) + static_cast<int64_t>(discard);
     if (total_read_signed <= 0) {
         LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] alignment total_read <= 0 (discard=" << discard
-                      << ", frame_samples=" << _cfg.samples_per_frame()
-                      << "). This can manifest as integer-frame TX/RX offset.";
+                               << "] alignment total_read <= 0 (discard=" << discard
+                               << ", frame_samples=" << _cfg.samples_per_frame()
+                               << "). This can manifest as integer-frame TX/RX offset.";
     }
     const size_t total_read = static_cast<size_t>(total_read_signed);
     AlignedVector temp_buf(total_read);
@@ -2145,8 +1916,7 @@ void SensingChannel::_handle_alignment() {
     bool have_first_time = false;
     radio::TimeSpec first_time_spec(0.0);
 
-    const size_t received = _rx_io.rx_stream->recv(
-        temp_buf.data(), total_read, md, 1.0, false);
+    const size_t received = _rx_io.rx_stream->recv(temp_buf.data(), total_read, md, 1.0, false);
     if (md.error_code != radio::RxError::None) {
         if (md.error_code != radio::RxError::Timeout) {
             LOG_RT_WARN_M(Sensing) << "RX alignment error: " << md.strerror();
@@ -2158,9 +1928,8 @@ void SensingChannel::_handle_alignment() {
         have_first_time = true;
     }
     if (received != total_read) {
-        LOG_RT_WARN_HZ_M(Sensing, 5)
-            << "RX alignment frame short read: received=" << received
-            << ", expected=" << total_read;
+        LOG_RT_WARN_HZ_M(Sensing, 5) << "RX alignment frame short read: received=" << received
+                                     << ", expected=" << total_read;
         return;
     }
     if (_rx_io.restart_requested.load(std::memory_order_acquire)) {
@@ -2168,45 +1937,40 @@ void SensingChannel::_handle_alignment() {
     }
 
     if (!_running_ref.load(std::memory_order_relaxed) ||
-        _rx_io.restart_requested.load(std::memory_order_acquire)) return;
+        _rx_io.restart_requested.load(std::memory_order_acquire))
+        return;
 
     AlignedVector aligned_frame = _rx_io.rx_frame_pool.acquire();
     if (discard >= 0) {
         const size_t positive_discard = static_cast<size_t>(discard);
-        std::copy(
-            temp_buf.begin() + positive_discard,
-            temp_buf.begin() + positive_discard + _cfg.samples_per_frame(),
-            aligned_frame.begin()
-        );
+        std::copy(temp_buf.begin() + positive_discard,
+                  temp_buf.begin() + positive_discard + _cfg.samples_per_frame(), aligned_frame.begin());
     } else {
         const size_t shift = static_cast<size_t>(-discard);
         std::fill(aligned_frame.begin(), aligned_frame.end(), std::complex<float>(0.0f, 0.0f));
-        std::copy(
-            temp_buf.begin(),
-            temp_buf.begin() + total_read,
-            aligned_frame.begin() + shift
-        );
+        std::copy(temp_buf.begin(), temp_buf.begin() + total_read, aligned_frame.begin() + shift);
     }
 
-    const uint64_t frame_seq = have_first_time
-        ? (_rx_io.rx_frame_seq_base + compute_rx_frame_seq_from_time(
-            first_time_spec,
-            _rx_io.stream_start_time,
-            discard,
-            _rx_io.target_alignment.load(std::memory_order_relaxed),
-            _cfg,
-            _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
-            _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
-                (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate)))
-        : _rx_io.next_rx_frame_seq;
+    const uint64_t frame_seq =
+        have_first_time
+            ? (_rx_io.rx_frame_seq_base +
+               compute_rx_frame_seq_from_time(
+                   first_time_spec, _rx_io.stream_start_time, discard,
+                   _rx_io.target_alignment.load(std::memory_order_relaxed), _cfg,
+                   _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
+                   _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate
+                                             : (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate
+                                                                            : _cfg.rf_sampling.sample_rate)))
+            : _rx_io.next_rx_frame_seq;
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(aligned_frame);
     rx_item.frame_seq = frame_seq;
     rx_item.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
     if (!_rx_io.paired_queue->push_rx(std::move(rx_item))) {
         if (!_stop_requested.load(std::memory_order_relaxed)) {
-            LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
-                              << "] paired RX queue full during alignment, dropping newest RX frame";
+            LOG_RT_WARN_HZ_M(Sensing, 5)
+                << "[Sensing CH " << _rx_io.logical_id
+                << "] paired RX queue full during alignment, dropping newest RX frame";
         }
         _rx_io.next_rx_frame_seq = frame_seq + 1;
         _rx_io.rx_frame_pool.release(std::move(rx_item.samples));
@@ -2215,8 +1979,8 @@ void SensingChannel::_handle_alignment() {
     _rx_io.next_rx_frame_seq = frame_seq + 1;
 
     _rx_io.rx_state.store(RxState::NORMAL);
-    LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] aligned. ALGN="
-                  << discard << " samples.";
+    LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] aligned. ALGN=" << discard
+                           << " samples.";
 }
 
 void SensingChannel::_handle_normal_rx() {
@@ -2225,8 +1989,7 @@ void SensingChannel::_handle_normal_rx() {
     bool have_first_time = false;
     radio::TimeSpec first_time_spec(0.0);
 
-    const size_t received = _rx_io.rx_stream->recv(
-        rx_frame.data(), _cfg.samples_per_frame(), md, 2.0, false);
+    const size_t received = _rx_io.rx_stream->recv(rx_frame.data(), _cfg.samples_per_frame(), md, 2.0, false);
     if (md.error_code != radio::RxError::None) {
         if (md.error_code != radio::RxError::Timeout) {
             LOG_RT_WARN_M(Sensing) << "RX error: " << md.strerror();
@@ -2239,9 +2002,8 @@ void SensingChannel::_handle_normal_rx() {
         have_first_time = true;
     }
     if (received != _cfg.samples_per_frame()) {
-        LOG_RT_WARN_HZ_M(Sensing, 5)
-            << "RX frame short read: received=" << received
-            << ", expected=" << _cfg.samples_per_frame();
+        LOG_RT_WARN_HZ_M(Sensing, 5) << "RX frame short read: received=" << received
+                                     << ", expected=" << _cfg.samples_per_frame();
         _rx_io.rx_frame_pool.release(std::move(rx_frame));
         return;
     }
@@ -2261,46 +2023,43 @@ void SensingChannel::_handle_normal_rx() {
         const int32_t desired_alignment = _rx_io.target_alignment.load(std::memory_order_relaxed);
         const int32_t current_alignment = _rx_io.discard_samples.load(std::memory_order_relaxed);
         const int32_t frame_offset = compute_rx_frame_boundary_error_samples(
-            first_time_spec,
-            _rx_io.stream_start_time,
-            0,
-            _cfg,
+            first_time_spec, _rx_io.stream_start_time, 0, _cfg,
             _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
-            _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
-                (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate));
+            _rx_io.rx_tick_rate > 0.0
+                ? _rx_io.rx_tick_rate
+                : (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate));
         const int32_t correction = normalize_alignment_samples(
-            static_cast<int64_t>(desired_alignment) - static_cast<int64_t>(frame_offset),
-            frame_samples);
+            static_cast<int64_t>(desired_alignment) - static_cast<int64_t>(frame_offset), frame_samples);
         if (correction != 0) {
-            LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
-                              << "] RX frame boundary mismatch: offset=" << frame_offset
-                              << ", target_ALGN=" << desired_alignment
-                              << ", last_ALGN=" << current_alignment
-                              << ", correction=" << correction;
+            LOG_RT_WARN_HZ_M(Sensing, 5)
+                << "[Sensing CH " << _rx_io.logical_id
+                << "] RX frame boundary mismatch: offset=" << frame_offset
+                << ", target_ALGN=" << desired_alignment << ", last_ALGN=" << current_alignment
+                << ", correction=" << correction;
             // Keep the current frame paired; apply the corrected ALGN starting from the next frame.
             set_alignment(correction);
         }
     }
 
-    const uint64_t frame_seq = have_first_time
-        ? (_rx_io.rx_frame_seq_base + compute_rx_frame_seq_from_time(
-            first_time_spec,
-            _rx_io.stream_start_time,
-            0,
-            _rx_io.target_alignment.load(std::memory_order_relaxed),
-            _cfg,
-            _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
-            _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
-                (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate)))
-        : _rx_io.next_rx_frame_seq;
+    const uint64_t frame_seq =
+        have_first_time
+            ? (_rx_io.rx_frame_seq_base +
+               compute_rx_frame_seq_from_time(
+                   first_time_spec, _rx_io.stream_start_time, 0,
+                   _rx_io.target_alignment.load(std::memory_order_relaxed), _cfg,
+                   _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
+                   _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate
+                                             : (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate
+                                                                            : _cfg.rf_sampling.sample_rate)))
+            : _rx_io.next_rx_frame_seq;
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(rx_frame);
     rx_item.frame_seq = frame_seq;
     rx_item.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
     if (!_rx_io.paired_queue->push_rx(std::move(rx_item))) {
         if (!_stop_requested.load(std::memory_order_relaxed)) {
-            LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
-                              << "] paired RX queue full, dropping newest RX frame";
+            LOG_RT_WARN_HZ_M(Sensing, 5)
+                << "[Sensing CH " << _rx_io.logical_id << "] paired RX queue full, dropping newest RX frame";
         }
         _rx_io.next_rx_frame_seq = frame_seq + 1;
         _rx_io.rx_frame_pool.release(std::move(rx_item.samples));
@@ -2327,8 +2086,7 @@ void SensingChannel::_sensing_loop() {
     while (_running_ref.load(std::memory_order_relaxed)) {
         AlignedVector rx_frame_data;
         TxSymbolsFrame tx_frame;
-        if (!_rx_io.paired_queue->pop_pair(
-                rx_frame_data, tx_frame, _rx_io.pairing_generation)) {
+        if (!_rx_io.paired_queue->pop_pair(rx_frame_data, tx_frame, _rx_io.pairing_generation)) {
             break;
         }
         if (_rx_io.compute_reset_requested.exchange(false, std::memory_order_acq_rel)) {
@@ -2370,17 +2128,16 @@ void SensingChannel::_sensing_loop() {
             if (_compute.next_symbol_to_sample < frame_start) {
                 _compute.next_symbol_to_sample = frame_start;
             }
-            if (_compute.next_symbol_to_sample >= frame_end) break;
+            if (_compute.next_symbol_to_sample >= frame_end)
+                break;
 
             const auto gather_start = std::chrono::steady_clock::now();
             const size_t symbol_idx = static_cast<size_t>(_compute.next_symbol_to_sample - frame_start);
             AlignedVector rx_symbol(_cfg.ofdm.fft_size);
-            const size_t symbol_start = symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
-            std::copy(
-                rx_frame_data.begin() + symbol_start,
-                rx_frame_data.begin() + symbol_start + _cfg.ofdm.fft_size,
-                rx_symbol.begin()
-            );
+            const size_t symbol_start =
+                symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
+            std::copy(rx_frame_data.begin() + symbol_start,
+                      rx_frame_data.begin() + symbol_start + _cfg.ofdm.fft_size, rx_symbol.begin());
 
             if (!_compute.batch_has_first_symbol) {
                 _compute.current_batch_first_symbol = _compute.next_symbol_to_sample;
@@ -2390,8 +2147,9 @@ void SensingChannel::_sensing_loop() {
             _compute.accumulated_rx_symbols.push_back(std::move(rx_symbol));
             _compute.accumulated_tx_symbols.push_back(tx_symbols[symbol_idx]);
             _compute.next_symbol_to_sample += _compute.active_stride;
-            _compute.pending_batch_gather_us += std::chrono::duration<double, std::micro>(
-                std::chrono::steady_clock::now() - gather_start).count();
+            _compute.pending_batch_gather_us +=
+                std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - gather_start)
+                    .count();
 
             if (_compute.accumulated_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
                 SensingFrame sensing_frame;
@@ -2439,8 +2197,8 @@ void SensingChannel::_estimate_system_delay(const AlignedVector& rx_frame_data, 
     if (frame_samples <= 0) {
         return;
     }
-    const int64_t raw_delay = static_cast<int64_t>(max_pos) -
-        static_cast<int64_t>(_compute.system_delay_expected_sync_pos);
+    const int64_t raw_delay =
+        static_cast<int64_t>(max_pos) - static_cast<int64_t>(_compute.system_delay_expected_sync_pos);
     int64_t delay_samples = raw_delay % frame_samples;
     if (delay_samples < 0) {
         delay_samples += frame_samples;
@@ -2454,32 +2212,27 @@ void SensingChannel::_estimate_system_delay(const AlignedVector& rx_frame_data, 
 
     const double rx_sample_rate =
         (_rx_io.rx_sample_rate > 0.0) ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate;
-    const double delay_us = (rx_sample_rate > 0.0)
-        ? (static_cast<double>(delay_samples) * 1e6 / rx_sample_rate)
-        : 0.0;
+    const double delay_us =
+        (rx_sample_rate > 0.0) ? (static_cast<double>(delay_samples) * 1e6 / rx_sample_rate) : 0.0;
     const float corr_ratio = (avg_corr > 0.0f) ? (max_corr / avg_corr) : 0.0f;
     const int32_t target_alignment = _rx_io.target_alignment.load(std::memory_order_relaxed);
-    const int64_t suggested_alignment_raw =
-        static_cast<int64_t>(target_alignment) + delay_samples;
+    const int64_t suggested_alignment_raw = static_cast<int64_t>(target_alignment) + delay_samples;
 
     _compute.next_delay_estimation_frame_seq = frame_seq + kSystemDelayEstimationFrameInterval;
 
-    LOG_RT_INFO_UNGATED_M(Sensing) << "[SYSDLY CH " << _rx_io.logical_id
-                  << "] frame_seq=" << frame_seq
-                  << ", delay=" << delay_samples << " samp (" << delay_us << " us)"
-                  << ", peak=" << max_pos
-                  << ", expected=" << _compute.system_delay_expected_sync_pos
-                  << ", corr_ratio=" << corr_ratio
-                  << ", target_alignment=" << target_alignment
-                  << ", alignment_suggest=" << suggested_alignment_raw
-                  << ", next_frame_seq=" << _compute.next_delay_estimation_frame_seq
-                  << ", interval=" << kSystemDelayEstimationFrameInterval;
+    LOG_RT_INFO_UNGATED_M(Sensing) << "[SYSDLY CH " << _rx_io.logical_id << "] frame_seq=" << frame_seq
+                                   << ", delay=" << delay_samples << " samp (" << delay_us << " us)"
+                                   << ", peak=" << max_pos
+                                   << ", expected=" << _compute.system_delay_expected_sync_pos
+                                   << ", corr_ratio=" << corr_ratio
+                                   << ", target_alignment=" << target_alignment
+                                   << ", alignment_suggest=" << suggested_alignment_raw
+                                   << ", next_frame_seq=" << _compute.next_delay_estimation_frame_seq
+                                   << ", interval=" << kSystemDelayEstimationFrameInterval;
 }
 
-void SensingChannel::_process_compact_monostatic_frame(
-    const AlignedVector& rx_frame_data,
-    const TxSymbolsFrame& tx_frame)
-{
+void SensingChannel::_process_compact_monostatic_frame(const AlignedVector& rx_frame_data,
+                                                       const TxSymbolsFrame& tx_frame) {
     const auto& layout = _compute.sensing_mask_layout;
     if (layout.empty() || tx_frame.symbols == nullptr) {
         return;
@@ -2492,11 +2245,10 @@ void SensingChannel::_process_compact_monostatic_frame(
         if (symbol_idx >= tx_symbols.size()) {
             continue;
         }
-        const size_t symbol_start = symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
-        std::copy(
-            rx_frame_data.begin() + symbol_start,
-            rx_frame_data.begin() + symbol_start + _cfg.ofdm.fft_size,
-            _compute.demod_fft_in.begin());
+        const size_t symbol_start =
+            symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
+        std::copy(rx_frame_data.begin() + symbol_start,
+                  rx_frame_data.begin() + symbol_start + _cfg.ofdm.fft_size, _compute.demod_fft_in.begin());
         fftwf_execute(_compute.demod_fft_plan);
 
         const auto& tx_symbol = tx_symbols[symbol_idx];
@@ -2508,19 +2260,15 @@ void SensingChannel::_process_compact_monostatic_frame(
         }
     }
 
-    _apply_sparse_compact_system_response_calibration(
-        compact_output,
-        layout.flat_subcarrier_indices);
+    _apply_sparse_compact_system_response_calibration(compact_output, layout.flat_subcarrier_indices);
     if (_keep_sensing_frame(tx_frame.frame_start_symbol_index, _cfg.ofdm.num_symbols)) {
-        _compute.sensing_sender.push_compact_data(
-            compact_output, layout.mask_hash, tx_frame.frame_start_symbol_index);
+        _compute.sensing_sender.push_compact_data(compact_output, layout.mask_hash,
+                                                  tx_frame.frame_start_symbol_index);
     }
 }
 
-void SensingChannel::_process_compact_bistatic_frame(
-    const SensingFrame& frame,
-    uint64_t frame_start_symbol_index)
-{
+void SensingChannel::_process_compact_bistatic_frame(const SensingFrame& frame,
+                                                     uint64_t frame_start_symbol_index) {
     const auto& layout = _compute.sensing_mask_layout;
     if (layout.empty()) {
         return;
@@ -2537,11 +2285,10 @@ void SensingChannel::_process_compact_bistatic_frame(
         AlignedVector rx_symbol = frame.rx_symbols[symbol_idx];
         const int relative_symbol_index = static_cast<int>(symbol_idx) - static_cast<int>(_cfg.ofdm.sync_pos);
         const size_t phase_bins = std::min(rx_symbol.size(), _compute.actual_subcarrier_indices.size());
-        apply_sensing_phase_compensation(
-            rx_symbol.data(), phase_bins,
-            _compute.actual_subcarrier_indices.data(),
-            _compute.subcarrier_phases_unit_delay.data(),
-            frame.CFO, frame.SFO, frame.delay_offset, relative_symbol_index);
+        apply_sensing_phase_compensation(rx_symbol.data(), phase_bins,
+                                         _compute.actual_subcarrier_indices.data(),
+                                         _compute.subcarrier_phases_unit_delay.data(), frame.CFO, frame.SFO,
+                                         frame.delay_offset, relative_symbol_index);
 
         const auto& tx_symbol = frame.tx_symbols[symbol_idx];
         const size_t begin = layout.selected_symbol_offsets[row];
@@ -2552,19 +2299,14 @@ void SensingChannel::_process_compact_bistatic_frame(
         }
     }
 
-    _apply_sparse_compact_system_response_calibration(
-        compact_output,
-        layout.flat_subcarrier_indices);
+    _apply_sparse_compact_system_response_calibration(compact_output, layout.flat_subcarrier_indices);
     if (_keep_sensing_frame(frame_start_symbol_index, _cfg.ofdm.num_symbols)) {
-        _compute.sensing_sender.push_compact_data(
-            compact_output, layout.mask_hash, frame_start_symbol_index);
+        _compute.sensing_sender.push_compact_data(compact_output, layout.mask_hash, frame_start_symbol_index);
     }
 }
 
-void SensingChannel::_process_regular_compact_monostatic_frame(
-    const AlignedVector& rx_frame_data,
-    const TxSymbolsFrame& tx_frame)
-{
+void SensingChannel::_process_regular_compact_monostatic_frame(const AlignedVector& rx_frame_data,
+                                                               const TxSymbolsFrame& tx_frame) {
     const auto& analysis = _compute.compact_mask_analysis;
     if (!analysis.local_delay_doppler_supported || tx_frame.symbols == nullptr) {
         _process_compact_monostatic_frame(rx_frame_data, tx_frame);
@@ -2594,9 +2336,8 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
             return;
         }
         if (_compute.compact_selected_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
-            _process_regular_compact_buffer(
-                _compute.compact_selected_tx_symbols,
-                _compute.current_batch_first_symbol);
+            _process_regular_compact_buffer(_compute.compact_selected_tx_symbols,
+                                            _compute.current_batch_first_symbol);
             _compute.compact_selected_tx_symbols.clear();
             _compute.batch_has_first_symbol = false;
             compact_core.clear_channel_buffer();
@@ -2609,14 +2350,14 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
             _compute.batch_has_first_symbol = true;
         }
 
-        const size_t symbol_start = symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
+        const size_t symbol_start =
+            symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
         if (symbol_start + _cfg.ofdm.fft_size > rx_frame_data.size()) {
             return;
         }
-        std::copy(
-            rx_frame_data.begin() + static_cast<std::ptrdiff_t>(symbol_start),
-            rx_frame_data.begin() + static_cast<std::ptrdiff_t>(symbol_start + _cfg.ofdm.fft_size),
-            _compute.demod_fft_in.begin());
+        std::copy(rx_frame_data.begin() + static_cast<std::ptrdiff_t>(symbol_start),
+                  rx_frame_data.begin() + static_cast<std::ptrdiff_t>(symbol_start + _cfg.ofdm.fft_size),
+                  _compute.demod_fft_in.begin());
         fftwf_execute(_compute.demod_fft_plan);
 
         auto* row_out = channel_buf.data() + batch_row * range_stride;
@@ -2628,9 +2369,8 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
         }
         _compute.compact_selected_tx_symbols.push_back(std::move(compact_tx_symbol));
         if (_compute.compact_selected_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
-            _process_regular_compact_buffer(
-                _compute.compact_selected_tx_symbols,
-                _compute.current_batch_first_symbol);
+            _process_regular_compact_buffer(_compute.compact_selected_tx_symbols,
+                                            _compute.current_batch_first_symbol);
             _compute.compact_selected_tx_symbols.clear();
             _compute.batch_has_first_symbol = false;
             compact_core.clear_channel_buffer();
@@ -2638,10 +2378,8 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
     }
 }
 
-void SensingChannel::_process_regular_compact_bistatic_frame(
-    const SensingFrame& frame,
-    uint64_t frame_start_symbol_index)
-{
+void SensingChannel::_process_regular_compact_bistatic_frame(const SensingFrame& frame,
+                                                             uint64_t frame_start_symbol_index) {
     const auto& analysis = _compute.compact_mask_analysis;
     if (!analysis.local_delay_doppler_supported || analysis.selected_symbols.empty()) {
         _process_compact_bistatic_frame(frame, frame_start_symbol_index);
@@ -2671,9 +2409,8 @@ void SensingChannel::_process_regular_compact_bistatic_frame(
             return;
         }
         if (_compute.compact_selected_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
-            _process_regular_compact_buffer(
-                _compute.compact_selected_tx_symbols,
-                _compute.current_batch_first_symbol);
+            _process_regular_compact_buffer(_compute.compact_selected_tx_symbols,
+                                            _compute.current_batch_first_symbol);
             _compute.compact_selected_tx_symbols.clear();
             _compute.batch_has_first_symbol = false;
             compact_core.clear_channel_buffer();
@@ -2692,11 +2429,10 @@ void SensingChannel::_process_regular_compact_bistatic_frame(
         AlignedVector compact_tx_symbol(analysis.common_subcarrier_count);
         for (size_t sub_idx = 0; sub_idx < analysis.common_subcarrier_count; ++sub_idx) {
             const size_t sc_idx = static_cast<size_t>(analysis.common_subcarrier_indices[sub_idx]);
-            const float phase_diff_sfo =
-                frame.SFO * static_cast<float>(_compute.actual_subcarrier_indices[sc_idx]) *
-                static_cast<float>(relative_symbol_index);
-            const float phase_diff_delay =
-                _compute.subcarrier_phases_unit_delay[sc_idx] * frame.delay_offset;
+            const float phase_diff_sfo = frame.SFO *
+                                         static_cast<float>(_compute.actual_subcarrier_indices[sc_idx]) *
+                                         static_cast<float>(relative_symbol_index);
+            const float phase_diff_delay = _compute.subcarrier_phases_unit_delay[sc_idx] * frame.delay_offset;
             const float phase_diff_total = phase_diff_delay + phase_diff_sfo + phase_diff_cfo;
             const std::complex<float> phase = std::polar(1.0f, -phase_diff_total);
             row_out[sub_idx] = frame.rx_symbols[symbol_idx][sc_idx] * phase;
@@ -2704,9 +2440,8 @@ void SensingChannel::_process_regular_compact_bistatic_frame(
         }
         _compute.compact_selected_tx_symbols.push_back(std::move(compact_tx_symbol));
         if (_compute.compact_selected_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
-            _process_regular_compact_buffer(
-                _compute.compact_selected_tx_symbols,
-                _compute.current_batch_first_symbol);
+            _process_regular_compact_buffer(_compute.compact_selected_tx_symbols,
+                                            _compute.current_batch_first_symbol);
             _compute.compact_selected_tx_symbols.clear();
             _compute.batch_has_first_symbol = false;
             compact_core.clear_channel_buffer();
@@ -2714,10 +2449,8 @@ void SensingChannel::_process_regular_compact_bistatic_frame(
     }
 }
 
-void SensingChannel::_process_regular_compact_buffer(
-    const std::vector<AlignedVector>& tx_symbols,
-    uint64_t frame_start_symbol_index)
-{
+void SensingChannel::_process_regular_compact_buffer(const std::vector<AlignedVector>& tx_symbols,
+                                                     uint64_t frame_start_symbol_index) {
     const auto& analysis = _compute.compact_mask_analysis;
     if (!analysis.local_delay_doppler_supported || tx_symbols.empty()) {
         return;
@@ -2734,19 +2467,12 @@ void SensingChannel::_process_regular_compact_buffer(
     const bool backend_processing = backend_sensing_processing_supported(_cfg);
 
     compact_core.channel_estimate_with_shift(tx_symbols, symbol_count);
-    _accumulate_system_response_calibration(
-        channel_buf,
-        range_stride,
-        symbol_count,
-        compact_core.params().fft_size);
-    _apply_regular_compact_system_response_calibration(
-        channel_buf,
-        range_stride,
-        symbol_count,
-        analysis.common_subcarrier_indices);
+    _accumulate_system_response_calibration(channel_buf, range_stride, symbol_count,
+                                            compact_core.params().fft_size);
+    _apply_regular_compact_system_response_calibration(channel_buf, range_stride, symbol_count,
+                                                       analysis.common_subcarrier_indices);
     compact_core.apply_mti(_compute.active_enable_mti, symbol_count);
-    if (!_keep_sensing_frame(frame_start_symbol_index,
-            symbol_count * analysis.implicit_symbol_stride)) {
+    if (!_keep_sensing_frame(frame_start_symbol_index, symbol_count * analysis.implicit_symbol_stride)) {
         compact_core.clear_channel_buffer();
         return;
     }
@@ -2759,79 +2485,50 @@ void SensingChannel::_process_regular_compact_buffer(
                 compact_output[compact_idx] = channel_buf[row * range_stride + sub_idx];
             }
         }
-        _compute.sensing_sender.push_compact_data(
-            compact_output,
-            _compute.sensing_mask_layout.mask_hash,
-            frame_start_symbol_index);
+        _compute.sensing_sender.push_compact_data(compact_output, _compute.sensing_mask_layout.mask_hash,
+                                                  frame_start_symbol_index);
         return;
     }
 
-    compact_core.apply_windows(
-        channel_buf,
-        _compute.compact_range_window,
-        _compute.compact_doppler_window,
-        symbol_count);
-    const bool range_zoom_enabled = backend_processing &&
-        backend_range_zoom_active(
-            _compute.compact_backend_zoom,
-            _compute.micro_doppler_enabled,
-            _compute.micro_doppler_range_bin);
-    const bool doppler_zoom_enabled = backend_processing &&
-        _compute.compact_backend_zoom.has_doppler_plan();
+    compact_core.apply_windows(channel_buf, _compute.compact_range_window, _compute.compact_doppler_window,
+                               symbol_count);
+    const bool range_zoom_enabled =
+        backend_processing &&
+        backend_range_zoom_active(_compute.compact_backend_zoom, _compute.micro_doppler_enabled,
+                                  _compute.micro_doppler_range_bin);
+    const bool doppler_zoom_enabled = backend_processing && _compute.compact_backend_zoom.has_doppler_plan();
     const size_t fft_rows = compact_core.params().doppler_fft_size;
     const std::complex<float>* doppler_input = nullptr;
     size_t doppler_input_cols = range_stride;
     AlignedVector* post_doppler_buf = &channel_buf;
 
     if (range_zoom_enabled) {
-        execute_range_zoom_rows(
-            *_compute.compact_backend_zoom.range_plan,
-            channel_buf.data(),
-            symbol_count,
-            range_stride,
-            fft_rows,
-            _compute.compact_backend_zoom.range_output_buffer);
+        execute_range_zoom_rows(*_compute.compact_backend_zoom.range_plan, channel_buf.data(), symbol_count,
+                                range_stride, fft_rows, _compute.compact_backend_zoom.range_output_buffer);
         doppler_input = _compute.compact_backend_zoom.range_output_buffer.data();
         doppler_input_cols = _compute.compact_backend_zoom.range_view_bins;
     } else {
         compact_core.execute_range_ifft();
         doppler_input = channel_buf.data();
         if (backend_processing && _compute.backend_range_view_limited) {
-            copy_backend_range_view_input(
-                channel_buf,
-                symbol_count,
-                range_stride,
-                fft_rows,
-                _compute.backend_view_range_bins,
-                _compute.backend_view_buffer);
+            copy_backend_range_view_input(channel_buf, symbol_count, range_stride, fft_rows,
+                                          _compute.backend_view_range_bins, _compute.backend_view_buffer);
             doppler_input = _compute.backend_view_buffer.data();
             doppler_input_cols = _compute.backend_view_range_bins;
         }
     }
 
-    if (backend_processing &&
-        _compute.micro_doppler_enabled &&
-        doppler_input_cols > 0) {
-        const size_t selected_range_bin = std::min(
-            _compute.micro_doppler_range_bin,
-            doppler_input_cols - 1);
-        extract_range_bin_trace(
-            doppler_input,
-            symbol_count,
-            doppler_input_cols,
-            selected_range_bin,
-            _compute.micro_doppler_trace);
-        _compute.micro_doppler_state.append_samples(
-            _compute.micro_doppler_trace.data(),
-            _compute.micro_doppler_trace.size());
+    if (backend_processing && _compute.micro_doppler_enabled && doppler_input_cols > 0) {
+        const size_t selected_range_bin = std::min(_compute.micro_doppler_range_bin, doppler_input_cols - 1);
+        extract_range_bin_trace(doppler_input, symbol_count, doppler_input_cols, selected_range_bin,
+                                _compute.micro_doppler_trace);
+        _compute.micro_doppler_state.append_samples(_compute.micro_doppler_trace.data(),
+                                                    _compute.micro_doppler_trace.size());
     }
 
     if (doppler_zoom_enabled) {
-        execute_doppler_zoom_columns(
-            _compute.compact_backend_zoom,
-            doppler_input,
-            doppler_input_cols,
-            _compute.backend_output_buffer);
+        execute_doppler_zoom_columns(_compute.compact_backend_zoom, doppler_input, doppler_input_cols,
+                                     _compute.backend_output_buffer);
         post_doppler_buf = &_compute.backend_output_buffer;
     } else if (backend_processing && _compute.backend_range_view_limited) {
         if (doppler_input == _compute.backend_view_buffer.data()) {
@@ -2856,39 +2553,30 @@ void SensingChannel::_process_regular_compact_buffer(
             output_buf = &_compute.backend_output_buffer;
         } else if (_compute.backend_doppler_view_limited) {
             const auto* fft_output = post_doppler_buf->data();
-            crop_doppler_view_output(
-                fft_output,
-                fft_rows,
-                output_cols,
-                _compute.backend_view_doppler_bins,
-                _compute.backend_output_buffer);
+            crop_doppler_view_output(fft_output, fft_rows, output_cols, _compute.backend_view_doppler_bins,
+                                     _compute.backend_output_buffer);
             output_buf = &_compute.backend_output_buffer;
         } else {
             output_buf = post_doppler_buf;
         }
         const size_t output_rows = (doppler_zoom_enabled || _compute.backend_doppler_view_limited)
-            ? _compute.backend_view_doppler_bins
-            : fft_rows;
-        const float amplitude_scale = sensing_rd_amplitude_scale(
-            symbol_count,
-            compact_core.params().fft_size);
+                                       ? _compute.backend_view_doppler_bins
+                                       : fft_rows;
+        const float amplitude_scale =
+            sensing_rd_amplitude_scale(symbol_count, compact_core.params().fft_size);
         scale_complex_buffer_inplace(output_buf->data(), output_buf->size(), amplitude_scale);
-        _compute.metadata_bytes = _build_backend_metadata(
-            output_buf->data(),
-            output_rows,
-            output_cols,
-            frame_start_symbol_index);
-        _compute.sensing_sender.push_data(
-            *output_buf,
-            frame_start_symbol_index,
-            std::move(_compute.metadata_bytes));
+        _compute.metadata_bytes =
+            _build_backend_metadata(output_buf->data(), output_rows, output_cols, frame_start_symbol_index);
+        _compute.sensing_sender.push_data(*output_buf, frame_start_symbol_index,
+                                          std::move(_compute.metadata_bytes));
     } else {
         _compute.sensing_sender.push_data(channel_buf, frame_start_symbol_index);
     }
     compact_core.clear_channel_buffer();
 }
 
-void SensingChannel::_sensing_process(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us) {
+void SensingChannel::_sensing_process(const SensingFrame& frame, uint64_t first_symbol_index,
+                                      double gather_us) {
     using ProfileClock = std::chrono::steady_clock;
     auto& channel_buf = _compute.sensing_core.channel_buffer();
     const auto& sensing_params = _compute.sensing_core.params();
@@ -2898,36 +2586,27 @@ void SensingChannel::_sensing_process(const SensingFrame& frame, uint64_t first_
     const size_t symbol_count = std::min(frame.rx_symbols.size(), _cfg.ofdm.sensing_symbol_num);
     if (symbol_count < sensing_params.sensing_symbol_num) {
         LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] sensing frame has too few time-domain symbols; dropping missing rows"
-                      << ": received=" << symbol_count
-                      << ", expected=" << sensing_params.sensing_symbol_num;
+                               << "] sensing frame has too few time-domain symbols; dropping missing rows"
+                               << ": received=" << symbol_count
+                               << ", expected=" << sensing_params.sensing_symbol_num;
         _compute.sensing_core.clear_channel_buffer();
     }
-    const int plan_input_alignment = fftwf_alignment_of(
-        reinterpret_cast<float*>(_compute.demod_fft_in.data())
-    );
-    const int plan_output_alignment = fftwf_alignment_of(
-        reinterpret_cast<float*>(_compute.demod_fft_out.data())
-    );
+    const int plan_input_alignment =
+        fftwf_alignment_of(reinterpret_cast<float*>(_compute.demod_fft_in.data()));
+    const int plan_output_alignment =
+        fftwf_alignment_of(reinterpret_cast<float*>(_compute.demod_fft_out.data()));
     const auto prep_start = ProfileClock::now();
     for (size_t i = 0; i < symbol_count; ++i) {
         if (i >= doppler_slots) {
             continue;
         }
 
-        auto* fft_in = reinterpret_cast<fftwf_complex*>(
-            const_cast<std::complex<float>*>(frame.rx_symbols[i].data())
-        );
-        auto* slot_out = reinterpret_cast<fftwf_complex*>(
-            channel_buf.data() + i * range_stride
-        );
+        auto* fft_in =
+            reinterpret_cast<fftwf_complex*>(const_cast<std::complex<float>*>(frame.rx_symbols[i].data()));
+        auto* slot_out = reinterpret_cast<fftwf_complex*>(channel_buf.data() + i * range_stride);
 
-        const int current_input_alignment = fftwf_alignment_of(
-            reinterpret_cast<float*>(fft_in)
-        );
-        const int current_output_alignment = fftwf_alignment_of(
-            reinterpret_cast<float*>(slot_out)
-        );
+        const int current_input_alignment = fftwf_alignment_of(reinterpret_cast<float*>(fft_in));
+        const int current_output_alignment = fftwf_alignment_of(reinterpret_cast<float*>(slot_out));
 
         if (current_input_alignment == plan_input_alignment &&
             current_output_alignment == plan_output_alignment) {
@@ -2939,8 +2618,8 @@ void SensingChannel::_sensing_process(const SensingFrame& frame, uint64_t first_
         }
     }
 
-    const double prep_us = std::chrono::duration<double, std::micro>(
-        ProfileClock::now() - prep_start).count();
+    const double prep_us =
+        std::chrono::duration<double, std::micro>(ProfileClock::now() - prep_start).count();
     _sensing_process_finalize(frame.tx_symbols, first_symbol_index, gather_us, prep_us, symbol_count);
 }
 
@@ -2953,66 +2632,57 @@ void SensingChannel::_reset_dense_bistatic_history() {
     _compute.sensing_core.reset_history();
 }
 
-void SensingChannel::_sensing_process_freq(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us) {
+void SensingChannel::_sensing_process_freq(const SensingFrame& frame, uint64_t first_symbol_index,
+                                           double gather_us) {
     using ProfileClock = std::chrono::steady_clock;
     const size_t symbol_count = std::min(frame.rx_symbols.size(), _cfg.ofdm.sensing_symbol_num);
     if (symbol_count < _compute.sensing_core.params().sensing_symbol_num) {
-        LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                      << "] sensing frame has too few frequency-domain symbols; dropping missing rows"
-                      << ": received=" << symbol_count
-                      << ", expected=" << _compute.sensing_core.params().sensing_symbol_num;
+        LOG_RT_WARN_M(Sensing)
+            << "[Sensing CH " << _rx_io.logical_id
+            << "] sensing frame has too few frequency-domain symbols; dropping missing rows"
+            << ": received=" << symbol_count
+            << ", expected=" << _compute.sensing_core.params().sensing_symbol_num;
         _compute.sensing_core.clear_channel_buffer();
     }
     const auto prep_start = ProfileClock::now();
     _compute.sensing_core.copy_symbols_to_buffer(frame.rx_symbols, symbol_count);
-    const double prep_us = std::chrono::duration<double, std::micro>(
-        ProfileClock::now() - prep_start).count();
+    const double prep_us =
+        std::chrono::duration<double, std::micro>(ProfileClock::now() - prep_start).count();
     _sensing_process_finalize(frame.tx_symbols, first_symbol_index, gather_us, prep_us, symbol_count);
 }
 
-void SensingChannel::_sensing_process_finalize(
-    const std::vector<AlignedVector>& tx_symbols,
-    uint64_t first_symbol_index,
-    double gather_us,
-    double prep_us,
-    size_t symbol_count
-) {
+void SensingChannel::_sensing_process_finalize(const std::vector<AlignedVector>& tx_symbols,
+                                               uint64_t first_symbol_index, double gather_us, double prep_us,
+                                               size_t symbol_count) {
     using ProfileClock = std::chrono::steady_clock;
     const bool do_prof = should_profile_sensing(_cfg);
     const bool backend_processing = backend_sensing_processing_supported(_cfg);
     auto& channel_buf = _compute.sensing_core.channel_buffer();
     const auto chest_start = ProfileClock::now();
     _compute.sensing_core.channel_estimate_with_shift(tx_symbols, symbol_count);
-    _accumulate_system_response_calibration(
-        channel_buf,
-        _compute.sensing_core.params().range_fft_size,
-        symbol_count,
-        _compute.sensing_core.params().fft_size);
-    _apply_system_response_calibration(
-        channel_buf,
-        _compute.sensing_core.params().range_fft_size,
-        symbol_count,
-        _compute.sensing_core.params().fft_size);
+    _accumulate_system_response_calibration(channel_buf, _compute.sensing_core.params().range_fft_size,
+                                            symbol_count, _compute.sensing_core.params().fft_size);
+    _apply_system_response_calibration(channel_buf, _compute.sensing_core.params().range_fft_size,
+                                       symbol_count, _compute.sensing_core.params().fft_size);
     if (_role == SensingRole::Bistatic && _cfg.sensing.bistatic_phase_reference) {
         float coherence = 0.0f;
         if (!_compute.phase_reference.apply(channel_buf.data(), symbol_count,
-                _compute.sensing_core.params().range_fft_size,
-                _cfg.sensing.phase_reference_min_coherence, coherence)) {
+                                            _compute.sensing_core.params().range_fft_size,
+                                            _cfg.sensing.phase_reference_min_coherence, coherence)) {
             // Reject only this sensing batch; never flush communication IQ.
             _compute.sensing_core.reset_history();
             _compute.micro_doppler_state.clear();
-            LOG_RT_WARN_HZ_M(Sensing, 1) << "[Sensing CH " << _rx_io.logical_id
-                << "] weak/invalid LoS phase reference; dropped sensing batch, coherence="
-                << coherence;
+            LOG_RT_WARN_HZ_M(Sensing, 1)
+                << "[Sensing CH " << _rx_io.logical_id
+                << "] weak/invalid LoS phase reference; dropped sensing batch, coherence=" << coherence;
             return;
         }
     }
-    const double chest_shift_us = std::chrono::duration<double, std::micro>(
-        ProfileClock::now() - chest_start).count();
+    const double chest_shift_us =
+        std::chrono::duration<double, std::micro>(ProfileClock::now() - chest_start).count();
     const auto mti_start = ProfileClock::now();
     _compute.sensing_core.apply_mti(_compute.active_enable_mti, symbol_count);
-    const double mti_us = std::chrono::duration<double, std::micro>(
-        ProfileClock::now() - mti_start).count();
+    const double mti_us = std::chrono::duration<double, std::micro>(ProfileClock::now() - mti_start).count();
 
     if (!_keep_sensing_frame(first_symbol_index, symbol_count * _compute.active_stride)) {
         _compute.sensing_core.clear_channel_buffer();
@@ -3021,31 +2691,21 @@ void SensingChannel::_sensing_process_finalize(
 
     double windows_fft_us = 0.0;
     const size_t fft_rows = _compute.sensing_core.params().doppler_fft_size;
-    const bool range_zoom_enabled = backend_processing &&
-        backend_range_zoom_active(
-            _compute.backend_zoom,
-            _compute.micro_doppler_enabled,
-            _compute.micro_doppler_range_bin);
-    const bool doppler_zoom_enabled = backend_processing &&
-        _compute.backend_zoom.has_doppler_plan();
+    const bool range_zoom_enabled =
+        backend_processing && backend_range_zoom_active(_compute.backend_zoom, _compute.micro_doppler_enabled,
+                                                        _compute.micro_doppler_range_bin);
+    const bool doppler_zoom_enabled = backend_processing && _compute.backend_zoom.has_doppler_plan();
     const std::complex<float>* doppler_input = channel_buf.data();
     size_t doppler_input_cols = _compute.sensing_core.params().range_fft_size;
     AlignedVector* post_doppler_buf = &channel_buf;
     if (!_compute.active_skip_sensing_fft) {
         const auto fft_start = ProfileClock::now();
-        _compute.sensing_core.apply_windows(
-            channel_buf,
-            _compute.range_window,
-            _compute.doppler_window,
-            symbol_count);
+        _compute.sensing_core.apply_windows(channel_buf, _compute.range_window, _compute.doppler_window,
+                                            symbol_count);
         if (range_zoom_enabled) {
-            execute_range_zoom_rows(
-                *_compute.backend_zoom.range_plan,
-                channel_buf.data(),
-                symbol_count,
-                _compute.sensing_core.params().range_fft_size,
-                fft_rows,
-                _compute.backend_zoom.range_output_buffer);
+            execute_range_zoom_rows(*_compute.backend_zoom.range_plan, channel_buf.data(), symbol_count,
+                                    _compute.sensing_core.params().range_fft_size, fft_rows,
+                                    _compute.backend_zoom.range_output_buffer);
             doppler_input = _compute.backend_zoom.range_output_buffer.data();
             doppler_input_cols = _compute.backend_zoom.range_view_bins;
         } else {
@@ -3053,41 +2713,26 @@ void SensingChannel::_sensing_process_finalize(
             doppler_input = channel_buf.data();
             doppler_input_cols = _compute.sensing_core.params().range_fft_size;
             if (backend_processing && _compute.backend_range_view_limited) {
-                copy_backend_range_view_input(
-                    channel_buf,
-                    symbol_count,
-                    _compute.sensing_core.params().range_fft_size,
-                    fft_rows,
-                    _compute.backend_view_range_bins,
-                    _compute.backend_view_buffer);
+                copy_backend_range_view_input(channel_buf, symbol_count,
+                                              _compute.sensing_core.params().range_fft_size, fft_rows,
+                                              _compute.backend_view_range_bins, _compute.backend_view_buffer);
                 doppler_input = _compute.backend_view_buffer.data();
                 doppler_input_cols = _compute.backend_view_range_bins;
             }
         }
 
-        if (backend_processing &&
-            _compute.micro_doppler_enabled &&
-            doppler_input_cols > 0) {
-            const size_t selected_range_bin = std::min(
-                _compute.micro_doppler_range_bin,
-                doppler_input_cols - 1);
-            extract_range_bin_trace(
-                doppler_input,
-                symbol_count,
-                doppler_input_cols,
-                selected_range_bin,
-                _compute.micro_doppler_trace);
-            _compute.micro_doppler_state.append_samples(
-                _compute.micro_doppler_trace.data(),
-                _compute.micro_doppler_trace.size());
+        if (backend_processing && _compute.micro_doppler_enabled && doppler_input_cols > 0) {
+            const size_t selected_range_bin =
+                std::min(_compute.micro_doppler_range_bin, doppler_input_cols - 1);
+            extract_range_bin_trace(doppler_input, symbol_count, doppler_input_cols, selected_range_bin,
+                                    _compute.micro_doppler_trace);
+            _compute.micro_doppler_state.append_samples(_compute.micro_doppler_trace.data(),
+                                                        _compute.micro_doppler_trace.size());
         }
 
         if (doppler_zoom_enabled) {
-            execute_doppler_zoom_columns(
-                _compute.backend_zoom,
-                doppler_input,
-                doppler_input_cols,
-                _compute.backend_output_buffer);
+            execute_doppler_zoom_columns(_compute.backend_zoom, doppler_input, doppler_input_cols,
+                                         _compute.backend_output_buffer);
             post_doppler_buf = &_compute.backend_output_buffer;
         } else if (backend_processing && _compute.backend_range_view_limited) {
             if (doppler_input == _compute.backend_view_buffer.data()) {
@@ -3104,8 +2749,7 @@ void SensingChannel::_sensing_process_finalize(
             _compute.sensing_core.execute_doppler_fft();
             post_doppler_buf = &channel_buf;
         }
-        windows_fft_us = std::chrono::duration<double, std::micro>(
-            ProfileClock::now() - fft_start).count();
+        windows_fft_us = std::chrono::duration<double, std::micro>(ProfileClock::now() - fft_start).count();
     }
 
     const auto send_start = ProfileClock::now();
@@ -3116,38 +2760,29 @@ void SensingChannel::_sensing_process_finalize(
             output_buf = &_compute.backend_output_buffer;
         } else if (_compute.backend_doppler_view_limited) {
             const auto* fft_output = post_doppler_buf->data();
-            crop_doppler_view_output(
-                fft_output,
-                fft_rows,
-                output_cols,
-                _compute.backend_view_doppler_bins,
-                _compute.backend_output_buffer);
+            crop_doppler_view_output(fft_output, fft_rows, output_cols, _compute.backend_view_doppler_bins,
+                                     _compute.backend_output_buffer);
             output_buf = &_compute.backend_output_buffer;
         } else {
             output_buf = post_doppler_buf;
         }
         const size_t output_rows = (doppler_zoom_enabled || _compute.backend_doppler_view_limited)
-            ? _compute.backend_view_doppler_bins
-            : fft_rows;
-        const float amplitude_scale = sensing_rd_amplitude_scale(
-            symbol_count,
-            _compute.sensing_core.params().fft_size);
+                                       ? _compute.backend_view_doppler_bins
+                                       : fft_rows;
+        const float amplitude_scale =
+            sensing_rd_amplitude_scale(symbol_count, _compute.sensing_core.params().fft_size);
         scale_complex_buffer_inplace(output_buf->data(), output_buf->size(), amplitude_scale);
-        _compute.metadata_bytes = _build_backend_metadata(
-            output_buf->data(),
-            output_rows,
-            output_cols,
-            first_symbol_index);
-        _compute.sensing_sender.push_data(
-            *output_buf,
-            first_symbol_index,
-            std::move(_compute.metadata_bytes));
+        _compute.metadata_bytes =
+            _build_backend_metadata(output_buf->data(), output_rows, output_cols, first_symbol_index);
+        _compute.sensing_sender.push_data(*output_buf, first_symbol_index,
+                                          std::move(_compute.metadata_bytes));
     } else {
         _compute.sensing_sender.push_data(channel_buf, first_symbol_index);
     }
-    const double send_us = std::chrono::duration<double, std::micro>(
-        ProfileClock::now() - send_start).count();
-    if (_cfg.sensing.range_fft_size != _cfg.ofdm.fft_size || _cfg.sensing.doppler_fft_size != _cfg.ofdm.fft_size) {
+    const double send_us =
+        std::chrono::duration<double, std::micro>(ProfileClock::now() - send_start).count();
+    if (_cfg.sensing.range_fft_size != _cfg.ofdm.fft_size ||
+        _cfg.sensing.doppler_fft_size != _cfg.ofdm.fft_size) {
         _compute.sensing_core.clear_channel_buffer();
     }
 
@@ -3163,11 +2798,8 @@ void SensingChannel::_sensing_process_finalize(
         constexpr uint64_t PROF_REPORT_INTERVAL = 64;
         if (_compute.prof_batch_count >= PROF_REPORT_INTERVAL) {
             const double n = static_cast<double>(_compute.prof_batch_count);
-            const double total_latency_us =
-                _compute.prof_prep_total_us +
-                _compute.prof_chest_shift_total_us +
-                _compute.prof_mti_total_us +
-                _compute.prof_windows_fft_total_us;
+            const double total_latency_us = _compute.prof_prep_total_us + _compute.prof_chest_shift_total_us +
+                                            _compute.prof_mti_total_us + _compute.prof_windows_fft_total_us;
             std::ostringstream oss;
             oss << "\n========== Sensing CH " << _rx_io.logical_id
                 << " Profiling (avg per batch, us) ==========\n"
@@ -3192,10 +2824,8 @@ void SensingChannel::_sensing_process_finalize(
     }
 }
 
-void SensingChannel::_prepare_backend_processing_state(
-    SharedSensingRuntime& snapshot,
-    bool& clear_micro_doppler)
-{
+void SensingChannel::_prepare_backend_processing_state(SharedSensingRuntime& snapshot,
+                                                       bool& clear_micro_doppler) {
     clear_micro_doppler = false;
     _compute.cfar_params.enabled = snapshot.cfar_enabled;
     _compute.cfar_params.train_doppler = snapshot.cfar_train_doppler;
@@ -3221,16 +2851,9 @@ void SensingChannel::_prepare_backend_processing_state(
     }
 }
 
-std::vector<uint8_t> SensingChannel::_build_backend_metadata(
-    const std::complex<float>* rd_data,
-    size_t rows,
-    size_t cols,
-    uint64_t frame_start_symbol_index)
-{
-    if (!backend_sensing_processing_supported(_cfg) ||
-        rd_data == nullptr ||
-        rows == 0 ||
-        cols == 0) {
+std::vector<uint8_t> SensingChannel::_build_backend_metadata(const std::complex<float>* rd_data, size_t rows,
+                                                             size_t cols, uint64_t frame_start_symbol_index) {
+    if (!backend_sensing_processing_supported(_cfg) || rd_data == nullptr || rows == 0 || cols == 0) {
         return {};
     }
 
@@ -3238,30 +2861,18 @@ std::vector<uint8_t> SensingChannel::_build_backend_metadata(
     metadata.cfar_enabled = _compute.cfar_params.enabled;
     metadata.micro_doppler_enabled = _compute.micro_doppler_enabled;
     compute_shifted_magnitude_db(rd_data, rows, cols, _compute.rd_magnitude_db);
-    run_os_cfar_2d_full(
-        _compute.rd_magnitude_db,
-        rows,
-        cols,
-        _compute.cfar_params,
-        metadata.cfar_points,
-        metadata.cfar_hits,
-        metadata.cfar_shown_hits,
-        metadata.cfar_stats);
+    run_os_cfar_2d_full(_compute.rd_magnitude_db, rows, cols, _compute.cfar_params, metadata.cfar_points,
+                        metadata.cfar_hits, metadata.cfar_shown_hits, metadata.cfar_stats);
     if (!metadata.cfar_points.empty()) {
-        metadata.target_clusters = cluster_detected_targets(
-            metadata.cfar_points,
-            _compute.rd_magnitude_db,
-            rows,
-            cols,
-            std::max(0, _compute.cfar_params.os_suppress_doppler) + 1,
-            std::max(0, _compute.cfar_params.os_suppress_range) + 1);
+        metadata.target_clusters =
+            cluster_detected_targets(metadata.cfar_points, _compute.rd_magnitude_db, rows, cols,
+                                     std::max(0, _compute.cfar_params.os_suppress_doppler) + 1,
+                                     std::max(0, _compute.cfar_params.os_suppress_range) + 1);
     }
 
     if (_compute.micro_doppler_enabled) {
         _compute.micro_doppler_state.compute_spectrum(
-            metadata.micro_doppler_spectrum,
-            metadata.micro_doppler_rows,
-            metadata.micro_doppler_cols,
+            metadata.micro_doppler_spectrum, metadata.micro_doppler_rows, metadata.micro_doppler_cols,
             metadata.micro_doppler_extent);
     }
     return serialize_sensing_metadata(metadata, frame_start_symbol_index);
@@ -3287,9 +2898,8 @@ void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
     _compute.active_stride = std::max<size_t>(1, snapshot.sensing_symbol_stride);
     _frame_decimator.schedule(snapshot.frame_decimation, snapshot.apply_symbol_index);
     _compute.active_enable_mti = snapshot.enable_mti;
-    _compute.active_skip_sensing_fft = backend_sensing_processing_supported(_cfg)
-        ? false
-        : snapshot.skip_sensing_fft;
+    _compute.active_skip_sensing_fft =
+        backend_sensing_processing_supported(_cfg) ? false : snapshot.skip_sensing_fft;
     bool clear_micro_doppler = false;
     _prepare_backend_processing_state(snapshot, clear_micro_doppler);
     if (clear_micro_doppler) {
@@ -3302,23 +2912,21 @@ void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
         _compute.next_symbol_to_sample = snapshot.apply_symbol_index;
     }
 
-    LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
-                  << "] applied shared params at OFDM symbol "
-                  << snapshot.apply_symbol_index
-                  << " (stride=" << _compute.active_stride
-                  << ", MTI=" << (_compute.active_enable_mti ? 1 : 0)
-                  << ", SKIP=" << (_compute.active_skip_sensing_fft ? 1 : 0)
-                  << ", CFAR=" << (_compute.cfar_params.enabled ? 1 : 0)
-                  << ", OS%=" << _compute.cfar_params.os_rank_percent
-                  << ", OSS=" << _compute.cfar_params.os_suppress_doppler
-                  << "/" << _compute.cfar_params.os_suppress_range
-                  << ", MD=" << (_compute.micro_doppler_enabled ? 1 : 0)
-                  << ")";
+    LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id << "] applied shared params at OFDM symbol "
+                           << snapshot.apply_symbol_index << " (stride=" << _compute.active_stride
+                           << ", MTI=" << (_compute.active_enable_mti ? 1 : 0)
+                           << ", SKIP=" << (_compute.active_skip_sensing_fft ? 1 : 0)
+                           << ", CFAR=" << (_compute.cfar_params.enabled ? 1 : 0)
+                           << ", OS%=" << _compute.cfar_params.os_rank_percent
+                           << ", OSS=" << _compute.cfar_params.os_suppress_doppler << "/"
+                           << _compute.cfar_params.os_suppress_range
+                           << ", MD=" << (_compute.micro_doppler_enabled ? 1 : 0) << ")";
 }
 
 // Keep the original symbol index on retained frames; never renumber across gaps.
 bool SensingChannel::_keep_sensing_frame(uint64_t first_symbol, uint64_t span) {
-    if (_frame_decimator.keep(first_symbol, span)) return true;
+    if (_frame_decimator.keep(first_symbol, span))
+        return true;
     _compute.micro_doppler_state.clear();
     return false;
 }

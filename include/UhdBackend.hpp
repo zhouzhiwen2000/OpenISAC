@@ -15,4 +15,4 @@
 
 #include "RadioBackend.hpp"
 
-#endif  // UHD_BACKEND_HPP
+#endif // UHD_BACKEND_HPP

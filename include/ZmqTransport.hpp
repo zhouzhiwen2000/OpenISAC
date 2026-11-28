@@ -74,15 +74,14 @@ class SharedPubSocket {
 public:
     explicit SharedPubSocket(const std::string& endpoint)
         : _socket(global_context(), zmq::socket_type::xpub) {
-        _socket.set(zmq::sockopt::sndhwm, 8);  // small: keep only recent frames
+        _socket.set(zmq::sockopt::sndhwm, 8); // small: keep only recent frames
         _socket.set(zmq::sockopt::xpub_nodrop, 1);
         _socket.set(zmq::sockopt::linger, 0);
         try {
             _socket.bind(endpoint);
         } catch (const zmq::error_t& e) {
-            throw std::runtime_error(
-                "ZeroMQ PUB bind failed on " + endpoint + ": " + e.what() +
-                " (is another backend instance already using this port?)");
+            throw std::runtime_error("ZeroMQ PUB bind failed on " + endpoint + ": " + e.what() +
+                                     " (is another backend instance already using this port?)");
         }
     }
 
@@ -112,9 +111,7 @@ public:
         return true;
     }
 
-    bool send_single(const void* data, size_t size) {
-        return send_multipart({MsgPart{data, size}});
-    }
+    bool send_single(const void* data, size_t size) { return send_multipart({MsgPart{data, size}}); }
 
 private:
     void _drain_subscription_events() {
@@ -172,19 +169,17 @@ using PeerId = std::string;
 class ControlRouter {
 public:
     explicit ControlRouter(const std::string& endpoint, size_t max_outq = 1024)
-        : _socket(global_context(), zmq::socket_type::router)
-        , _max_outq(max_outq) {
+        : _socket(global_context(), zmq::socket_type::router), _max_outq(max_outq) {
         _socket.set(zmq::sockopt::linger, 0);
-        _socket.set(zmq::sockopt::rcvtimeo, 5);  // ms; bounds poll latency
+        _socket.set(zmq::sockopt::rcvtimeo, 5); // ms; bounds poll latency
         // Report unknown/disconnected peers as EHOSTUNREACH so the owner can
         // emit a warning instead of silently losing the control reply.
         _socket.set(zmq::sockopt::router_mandatory, 1);
         try {
             _socket.bind(endpoint);
         } catch (const zmq::error_t& e) {
-            throw std::runtime_error(
-                "ZeroMQ ROUTER bind failed on " + endpoint + ": " + e.what() +
-                " (is another backend instance already using this control port?)");
+            throw std::runtime_error("ZeroMQ ROUTER bind failed on " + endpoint + ": " + e.what() +
+                                     " (is another backend instance already using this control port?)");
         }
     }
 
@@ -194,7 +189,7 @@ public:
         zmq::message_t id_msg;
         auto r = _socket.recv(id_msg, zmq::recv_flags::none);
         if (!r) {
-            return false;  // RCVTIMEO elapsed
+            return false; // RCVTIMEO elapsed
         }
         identity.assign(static_cast<const char*>(id_msg.data()), id_msg.size());
 
@@ -278,4 +273,4 @@ private:
     size_t _max_outq = 1024;
 };
 
-}  // namespace zmq_transport
+} // namespace zmq_transport

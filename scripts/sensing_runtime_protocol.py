@@ -25,7 +25,7 @@ CHANNEL_SIM_SNR_COMMAND = b"SNR "
 CHANNEL_SIM_SNR_DISABLED = -(2**31)
 # Duplex uplink timing controls.
 BS_DL_UL_TIMING_DIFF_COMMAND = b"DUTI"  # BS "上下行时差" (DL/UL timing difference, samples)
-UE_TIMING_ADVANCE_COMMAND = b"TADV"     # UE Timing Advance (samples)
+UE_TIMING_ADVANCE_COMMAND = b"TADV"  # UE Timing Advance (samples)
 
 COMPACT_MAGIC_VERSION = 0x43534D31  # "CSM1"
 AGGREGATE_MAGIC_VERSION = 0x41534731  # "ASG1"
@@ -85,15 +85,14 @@ class ViewerRuntimeParams:
     backend_os_suppress_doppler: int = 2
     backend_os_suppress_range: int = 2
     # Radio and sampling geometry advertised by the backend.
-    center_freq_hz: float = 0.0          # 0.0 = not provided
-    sample_rate_hz: float = 0.0          # 0.0 = not provided
-    antenna_spacing_m: float = 0.0       # 0.0 = not provided (only sent in sim mode)
+    center_freq_hz: float = 0.0  # 0.0 = not provided
+    sample_rate_hz: float = 0.0  # 0.0 = not provided
+    antenna_spacing_m: float = 0.0  # 0.0 = not provided (only sent in sim mode)
     ofdm_fft_size: int = 0
     cp_length: int = 0
     sensing_symbol_stride: int = 0
     sensing_subcarrier_stride: int = 0
     frame_decimation: int = 1
-
 
     def is_compact_mask(self) -> bool:
         return bool(self.flags & FLAG_COMPACT_MASK)
@@ -170,7 +169,8 @@ class ViewerRuntimeParams:
             extras.append(
                 f"os={self.backend_os_rank_percent:.0f}%/"
                 f"{self.backend_os_suppress_doppler},"
-                f"{self.backend_os_suppress_range}")
+                f"{self.backend_os_suppress_range}"
+            )
         if self.metadata_sidecar():
             extras.append("meta")
         if self.wire_data_format != WIRE_DATA_FORMAT_COMPLEX_FLOAT32:
@@ -310,9 +310,9 @@ def build_channel_sim_snr_request() -> bytes:
     return REQUEST_PACKET_STRUCT.pack(REQ_HEADER, CHANNEL_SIM_SNR_COMMAND, 0)
 
 
-
-def sensing_history_discontinuous(params: ViewerRuntimeParams, previous: int | None,
-                                  current: int, previous_decimation: int = 1) -> bool:
+def sensing_history_discontinuous(
+    params: ViewerRuntimeParams, previous: int | None, current: int, previous_decimation: int = 1
+) -> bool:
     """Detect CPI gaps without treating legacy dense receive counters as symbol times."""
     if previous is None:
         return False
@@ -323,28 +323,54 @@ def sensing_history_discontinuous(params: ViewerRuntimeParams, previous: int | N
         return int(current) != int(previous) + span
     return False
 
+
 def parse_params_packet(data: bytes) -> ViewerRuntimeParams | None:
     """Decode the exact current protocol; legacy and future layouts are rejected."""
     if len(data) != PARAMS_PACKET_STRUCT.size:
-        LOGGER.warning("Sensing PARM requires V%d (%d bytes); received %d bytes. Update backend and viewer together.",
-                       PARAMS_VERSION, PARAMS_PACKET_STRUCT.size, len(data))
+        LOGGER.warning(
+            "Sensing PARM requires V%d (%d bytes); received %d bytes. Update backend and viewer together.",
+            PARAMS_VERSION,
+            PARAMS_PACKET_STRUCT.size,
+            len(data),
+        )
         return None
     (
-        header, command, version, flags, frame_format,
-        wire_rows, wire_cols, active_rows, active_cols,
-        frame_symbol_period, range_fft_size, doppler_fft_size,
-        compact_mask_hash, wire_data_format, stream_channel_count,
-        stream_channel_mask, os_cfar_rank_percent_x100,
-        os_cfar_suppress_doppler, os_cfar_suppress_range,
-        center_freq_raw, sample_rate_hz_div100, antenna_spacing_um,
-        ofdm_fft_size, cp_length, sensing_symbol_stride, sensing_subcarrier_stride,
+        header,
+        command,
+        version,
+        flags,
+        frame_format,
+        wire_rows,
+        wire_cols,
+        active_rows,
+        active_cols,
+        frame_symbol_period,
+        range_fft_size,
+        doppler_fft_size,
+        compact_mask_hash,
+        wire_data_format,
+        stream_channel_count,
+        stream_channel_mask,
+        os_cfar_rank_percent_x100,
+        os_cfar_suppress_doppler,
+        os_cfar_suppress_range,
+        center_freq_raw,
+        sample_rate_hz_div100,
+        antenna_spacing_um,
+        ofdm_fft_size,
+        cp_length,
+        sensing_symbol_stride,
+        sensing_subcarrier_stride,
         frame_decimation,
     ) = PARAMS_PACKET_STRUCT.unpack(data)
     if header != CTRL_HEADER or command != PARAMS_COMMAND:
         return None
     if version != PARAMS_VERSION:
-        LOGGER.warning("Sensing PARM version %d is unsupported; require V%d. Update backend and viewer together.",
-                       version, PARAMS_VERSION)
+        LOGGER.warning(
+            "Sensing PARM version %d is unsupported; require V%d. Update backend and viewer together.",
+            version,
+            PARAMS_VERSION,
+        )
         return None
     if not 1 <= frame_decimation <= 1000:
         LOGGER.warning("Sensing PARM has invalid frame decimation")
@@ -403,9 +429,7 @@ def _decode_wire_complex_payload(payload: bytes, expected_count: int, wire_data_
         )
     data = np.frombuffer(payload, dtype=np.complex64)
     if data.size != expected_count:
-        raise ValueError(
-            f"Dense payload complex count mismatch: got {data.size}, expected {expected_count}."
-        )
+        raise ValueError(f"Dense payload complex count mismatch: got {data.size}, expected {expected_count}.")
     return data
 
 
@@ -415,7 +439,9 @@ def decode_sensing_payload(
     params: ViewerRuntimeParams,
 ) -> DecodedSensingFrame:
     if len(payload) >= COMPACT_HEADER_STRUCT.size:
-        magic_version, mask_hash, re_count, frame_start_symbol_index = COMPACT_HEADER_STRUCT.unpack_from(payload)
+        magic_version, mask_hash, re_count, frame_start_symbol_index = COMPACT_HEADER_STRUCT.unpack_from(
+            payload
+        )
         if magic_version == COMPACT_MAGIC_VERSION:
             if not params.is_compact_raw():
                 raise ValueError(
@@ -424,13 +450,15 @@ def decode_sensing_payload(
             rows = int(params.active_rows)
             cols = int(params.active_cols)
             if rows <= 0 or cols <= 0:
-                raise ValueError("Compact sensing payload received before valid compact dimensions were known.")
+                raise ValueError(
+                    "Compact sensing payload received before valid compact dimensions were known."
+                )
             expected_re_count = rows * cols
             if re_count != expected_re_count:
                 raise ValueError(
                     f"Compact payload RE count mismatch: got {re_count}, expected {expected_re_count}."
                 )
-            data_bytes = payload[COMPACT_HEADER_STRUCT.size:]
+            data_bytes = payload[COMPACT_HEADER_STRUCT.size :]
             expected_bytes = re_count * params.wire_complex_bytes()
             if len(data_bytes) != expected_bytes:
                 raise ValueError(
@@ -441,9 +469,8 @@ def decode_sensing_payload(
                     f"Compact mask hash mismatch: got 0x{mask_hash:08x}, expected 0x{params.compact_mask_hash:08x}."
                 )
             matrix = _decode_wire_complex_payload(
-                data_bytes,
-                expected_re_count,
-                params.wire_data_format).reshape((rows, cols))
+                data_bytes, expected_re_count, params.wire_data_format
+            ).reshape((rows, cols))
             return DecodedSensingFrame(
                 frame_id=int(frame_start_symbol_index),
                 matrix=matrix,
@@ -512,7 +539,7 @@ def decode_aggregate_sensing_payload(
     offset = AGGREGATE_HEADER_STRUCT.size
     inner_frame_hint = int(frame_start_symbol_index & 0xFFFFFFFF)
     for ch_id in channel_ids:
-        ch_payload = payload[offset:offset + channel_payload_bytes]
+        ch_payload = payload[offset : offset + channel_payload_bytes]
         decoded = decode_sensing_payload(inner_frame_hint, ch_payload, params)
         if not decoded.used_compact_header:
             decoded = DecodedSensingFrame(
@@ -560,15 +587,13 @@ def decode_sensing_metadata_payload(payload: bytes) -> DecodedSensingMetadata:
         raise ValueError(f"Unexpected metadata magic {magic!r}")
     total_bytes = int(total_bytes)
     if total_bytes != len(payload):
-        raise ValueError(
-            f"Metadata payload size mismatch: got {len(payload)}, expected {total_bytes}"
-        )
+        raise ValueError(f"Metadata payload size mismatch: got {len(payload)}, expected {total_bytes}")
 
     offset = SENSING_METADATA_HEADER_STRUCT.size
     cfar_points = np.empty((0, 2), dtype=np.int32)
     if cfar_point_count:
         point_bytes = int(cfar_point_count) * 8
-        point_slice = payload[offset:offset + point_bytes]
+        point_slice = payload[offset : offset + point_bytes]
         if len(point_slice) != point_bytes:
             raise ValueError("Metadata CFAR point payload truncated")
         cfar_points = np.frombuffer(point_slice, dtype="<i4").reshape((-1, 2)).astype(np.int32, copy=False)
@@ -577,7 +602,7 @@ def decode_sensing_metadata_payload(payload: bytes) -> DecodedSensingMetadata:
     target_clusters: list[dict] = []
     if cluster_count:
         cluster_bytes = int(cluster_count) * SENSING_CLUSTER_DTYPE.itemsize
-        cluster_slice = payload[offset:offset + cluster_bytes]
+        cluster_slice = payload[offset : offset + cluster_bytes]
         if len(cluster_slice) != cluster_bytes:
             raise ValueError("Metadata cluster payload truncated")
         cluster_arr = np.frombuffer(cluster_slice, dtype=SENSING_CLUSTER_DTYPE)
@@ -599,7 +624,7 @@ def decode_sensing_metadata_payload(payload: bytes) -> DecodedSensingMetadata:
     total_md_values = int(md_rows) * int(md_cols)
     if total_md_values > 0:
         md_bytes = total_md_values * np.dtype("<f4").itemsize
-        md_slice = payload[offset:offset + md_bytes]
+        md_slice = payload[offset : offset + md_bytes]
         if len(md_slice) != md_bytes:
             raise ValueError("Metadata micro-Doppler payload truncated")
         md_spectrum = np.frombuffer(md_slice, dtype="<f4").reshape((int(md_rows), int(md_cols)))
@@ -648,7 +673,7 @@ def decode_aggregate_sensing_metadata_payload(
             raise ValueError("Aggregate metadata payload truncated before per-channel header")
         (_, total_bytes, *_) = SENSING_METADATA_HEADER_STRUCT.unpack_from(payload, offset)
         total_bytes = int(total_bytes)
-        channel_payload = payload[offset:offset + total_bytes]
+        channel_payload = payload[offset : offset + total_bytes]
         if len(channel_payload) != total_bytes:
             raise ValueError("Aggregate metadata channel payload truncated")
         meta = decode_sensing_metadata_payload(channel_payload)

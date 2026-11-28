@@ -31,8 +31,8 @@
  * never stored here so BS and UE field values match for the same air frame.
  */
 struct AirFrameIdentity {
-    uint64_t timeline_epoch = 0;         ///< Canonical OTA epoch (epoch32)
-    uint64_t frame_seq = 0;              ///< Absolute air-frame index
+    uint64_t timeline_epoch = 0; ///< Canonical OTA epoch (epoch32)
+    uint64_t frame_seq = 0;      ///< Absolute air-frame index
     uint64_t frame_start_symbol = 0;
     int64_t scheduled_time_ns = -1;      ///< BS planned TX start
     int64_t ue_frame_start_time_ns = -1; ///< UE boundary
@@ -82,8 +82,7 @@ public:
         _samples_per_frame = samples_per_frame;
         _num_symbols = num_symbols;
         _sample_rate = sample_rate;
-        _frame_duration_ns = samples_to_ns_unlocked(
-            static_cast<int64_t>(samples_per_frame));
+        _frame_duration_ns = samples_to_ns_unlocked(static_cast<int64_t>(samples_per_frame));
         _half_frame_samples = static_cast<int64_t>(samples_per_frame / 2);
         _half_frame_duration_ns = samples_to_ns_unlocked(_half_frame_samples);
     }
@@ -92,26 +91,18 @@ public:
         if (!(sample_rate > 0.0)) {
             return 0;
         }
-        return static_cast<int64_t>(std::llround(
-            static_cast<double>(samples) * 1.0e9 / sample_rate));
+        return static_cast<int64_t>(std::llround(static_cast<double>(samples) * 1.0e9 / sample_rate));
     }
 
-    static int64_t boundary_time_ns(
-        int64_t raw_first_sample_time_ns,
-        int64_t alignment_sample_adjust,
-        double sample_rate)
-    {
+    static int64_t boundary_time_ns(int64_t raw_first_sample_time_ns, int64_t alignment_sample_adjust,
+                                    double sample_rate) {
         if (raw_first_sample_time_ns < 0) {
             return -1;
         }
-        return raw_first_sample_time_ns +
-               samples_to_ns(alignment_sample_adjust, sample_rate);
+        return raw_first_sample_time_ns + samples_to_ns(alignment_sample_adjust, sample_rate);
     }
 
-    static int64_t mid_time_from_boundary_ns(
-        int64_t boundary_ns,
-        int64_t half_frame_duration_ns)
-    {
+    static int64_t mid_time_from_boundary_ns(int64_t boundary_ns, int64_t half_frame_duration_ns) {
         if (boundary_ns < 0) {
             return -1;
         }
@@ -141,8 +132,7 @@ public:
     AirFrameIdentity stamp_rx_boundary(int64_t ue_boundary_time_ns) {
         std::lock_guard<std::mutex> lock(_mu);
         _last_ue_frame_start_time_ns = ue_boundary_time_ns;
-        const int64_t mid_ns = mid_time_from_boundary_ns(
-            ue_boundary_time_ns, _half_frame_duration_ns);
+        const int64_t mid_ns = mid_time_from_boundary_ns(ue_boundary_time_ns, _half_frame_duration_ns);
         AirFrameIdentity out;
         out.ue_frame_start_time_ns = ue_boundary_time_ns;
         out.ue_frame_mid_time_ns = mid_ns;
@@ -154,8 +144,7 @@ public:
         // Nearest-frame index relative to the SIB anchor (handles pipeline lag
         // and occasional missed RX stamps without async counter reset).
         const long double frames_ld =
-            static_cast<long double>(delta_ns) /
-            static_cast<long double>(_frame_duration_ns);
+            static_cast<long double>(delta_ns) / static_cast<long double>(_frame_duration_ns);
         const int64_t frames = static_cast<int64_t>(std::llround(frames_ld));
         int64_t seq_i = static_cast<int64_t>(_anchor_seq) + frames;
         if (seq_i < 0) {
@@ -176,12 +165,8 @@ public:
      * @param frame_seq  Absolute (or modulo-extended) BS frame index.
      * @return true if OTA epoch changed or large same-epoch seq reset (protocol reset).
      */
-    bool apply_identity_sib_anchor(
-        uint64_t timeline_epoch,
-        uint64_t frame_seq,
-        int64_t ue_boundary_time_ns = -1,
-        int64_t ue_mid_time_ns = -1)
-    {
+    bool apply_identity_sib_anchor(uint64_t timeline_epoch, uint64_t frame_seq,
+                                   int64_t ue_boundary_time_ns = -1, int64_t ue_mid_time_ns = -1) {
         std::lock_guard<std::mutex> lock(_mu);
         const bool had = _anchor_valid;
         const uint64_t prev_epoch = _anchor_epoch;
@@ -194,14 +179,13 @@ public:
         if (had && !epoch_changed) {
             abs_seq = extend_mod_seq(prev_seq, frame_seq, /*mod_bits=*/32);
         }
-        const bool seq_reset =
-            had && !epoch_changed && (abs_seq + 64ull < prev_seq);
+        const bool seq_reset = had && !epoch_changed && (abs_seq + 64ull < prev_seq);
 
         const int64_t boundary =
             (ue_boundary_time_ns >= 0) ? ue_boundary_time_ns : _last_ue_frame_start_time_ns;
         const int64_t mid = (ue_mid_time_ns >= 0)
-            ? ue_mid_time_ns
-            : mid_time_from_boundary_ns(boundary, _half_frame_duration_ns);
+                                ? ue_mid_time_ns
+                                : mid_time_from_boundary_ns(boundary, _half_frame_duration_ns);
 
         _anchor_epoch = timeline_epoch;
         _anchor_seq = abs_seq;
@@ -261,9 +245,7 @@ public:
     }
 
 private:
-    int64_t samples_to_ns_unlocked(int64_t samples) const {
-        return samples_to_ns(samples, _sample_rate);
-    }
+    int64_t samples_to_ns_unlocked(int64_t samples) const { return samples_to_ns(samples, _sample_rate); }
 
     mutable std::mutex _mu;
     size_t _samples_per_frame = 0;
@@ -291,12 +273,7 @@ private:
  */
 class AirFrameClock {
 public:
-    void configure(
-        size_t samples_per_frame,
-        size_t num_symbols,
-        double sample_rate,
-        double tick_rate)
-    {
+    void configure(size_t samples_per_frame, size_t num_symbols, double sample_rate, double tick_rate) {
         _samples_per_frame = samples_per_frame;
         _num_symbols = num_symbols;
         _sample_rate = sample_rate;
@@ -311,17 +288,11 @@ public:
     int64_t frame_ticks() const { return _frame_ticks; }
     int64_t t0_ticks() const { return _t0_ticks.load(std::memory_order_acquire); }
 
-    uint64_t timeline_epoch() const {
-        return _timeline_epoch.load(std::memory_order_acquire);
-    }
+    uint64_t timeline_epoch() const { return _timeline_epoch.load(std::memory_order_acquire); }
 
-    uint64_t mod_generation() const {
-        return _mod_generation.load(std::memory_order_acquire);
-    }
+    uint64_t mod_generation() const { return _mod_generation.load(std::memory_order_acquire); }
 
-    uint64_t next_seq() const {
-        return _next_seq.load(std::memory_order_acquire);
-    }
+    uint64_t next_seq() const { return _next_seq.load(std::memory_order_acquire); }
 
     /**
      * @brief New boot/session epoch from high-entropy id; seq reset to 0.
@@ -356,8 +327,7 @@ public:
         if (epoch == 0) {
             epoch = make_boot_epoch();
             uint64_t expected = 0;
-            if (!_timeline_epoch.compare_exchange_strong(
-                    expected, epoch, std::memory_order_acq_rel)) {
+            if (!_timeline_epoch.compare_exchange_strong(expected, epoch, std::memory_order_acq_rel)) {
                 epoch = expected;
             }
         }
@@ -369,12 +339,11 @@ public:
         // Canonical field = OTA epoch32 (not the full 64-bit boot id).
         id.timeline_epoch = ota_epoch32(timeline_epoch());
         id.frame_seq = frame_seq;
-        id.frame_start_symbol =
-            (_num_symbols == 0) ? 0 : (frame_seq * static_cast<uint64_t>(_num_symbols));
+        id.frame_start_symbol = (_num_symbols == 0) ? 0 : (frame_seq * static_cast<uint64_t>(_num_symbols));
         const int64_t ticks = ticks_from_seq(frame_seq);
         if (_tick_rate > 0.0 && ticks >= 0) {
-            id.scheduled_time_ns = static_cast<int64_t>(std::llround(
-                radio::TimeSpec::from_ticks(ticks, _tick_rate).get_real_secs() * 1e9));
+            id.scheduled_time_ns = static_cast<int64_t>(
+                std::llround(radio::TimeSpec::from_ticks(ticks, _tick_rate).get_real_secs() * 1e9));
         }
         id.mod_generation = gen;
         id.valid = (id.timeline_epoch != 0);
@@ -420,8 +389,7 @@ public:
      */
     uint64_t cancel_and_force_next_seq(uint64_t seq) {
         std::lock_guard<std::mutex> lock(_claim_mu);
-        const uint64_t gen =
-            _mod_generation.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t gen = _mod_generation.fetch_add(1, std::memory_order_relaxed) + 1;
         _next_seq.store(seq, std::memory_order_relaxed);
         return gen;
     }
@@ -456,16 +424,11 @@ public:
         return static_cast<uint32_t>(frame_seq & 0xFFFFFFFFu);
     }
 
-    static int64_t compute_frame_ticks(
-        size_t samples_per_frame,
-        double sample_rate,
-        double tick_rate)
-    {
+    static int64_t compute_frame_ticks(size_t samples_per_frame, double sample_rate, double tick_rate) {
         if (samples_per_frame == 0 || !(sample_rate > 0.0) || !(tick_rate > 0.0)) {
             return 0;
         }
-        const double exact =
-            static_cast<double>(samples_per_frame) * tick_rate / sample_rate;
+        const double exact = static_cast<double>(samples_per_frame) * tick_rate / sample_rate;
         return static_cast<int64_t>(std::llround(exact));
     }
 
@@ -483,8 +446,7 @@ private:
     static uint64_t make_boot_epoch() {
         // Distinguish process restarts: mix random bits with coarse wall time.
         std::random_device rd;
-        const uint64_t r =
-            (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+        const uint64_t r = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
         const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
         uint64_t epoch = r ^ static_cast<uint64_t>(now);
         // epoch32=0 is the explicit OTA unlock marker. A non-zero 64-bit value

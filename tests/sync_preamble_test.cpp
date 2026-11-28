@@ -9,14 +9,15 @@ namespace {
 constexpr size_t kFft = 1024, kCp = 128, kSymbol = kFft + kCp;
 
 void require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition)
+        throw std::runtime_error(message);
 }
 
 AlignedVector time_symbol(AlignedVector frequency) {
     AlignedVector useful(kFft), symbol(kSymbol);
-    auto plan = fftwf_plan_dft_1d(kFft,
-        reinterpret_cast<fftwf_complex*>(frequency.data()),
-        reinterpret_cast<fftwf_complex*>(useful.data()), FFTW_BACKWARD, FFTW_ESTIMATE);
+    auto plan =
+        fftwf_plan_dft_1d(kFft, reinterpret_cast<fftwf_complex*>(frequency.data()),
+                          reinterpret_cast<fftwf_complex*>(useful.data()), FFTW_BACKWARD, FFTW_ESTIMATE);
     require(plan != nullptr, "FFTW plan failed");
     fftwf_execute(plan);
     fftwf_destroy_plan(plan);
@@ -25,10 +26,9 @@ AlignedVector time_symbol(AlignedVector frequency) {
     return symbol;
 }
 
-SyncProcessor::PreambleValidation validate(const AlignedVector& data, size_t primary,
-                                          bool repeated = true, bool training = true) {
-    return SyncProcessor::validate_sync_preamble(
-        data, primary, kFft, kCp, repeated, training, 16, 100e6);
+SyncProcessor::PreambleValidation validate(const AlignedVector& data, size_t primary, bool repeated = true,
+                                           bool training = true) {
+    return SyncProcessor::validate_sync_preamble(data, primary, kFft, kCp, repeated, training, 16, 100e6);
 }
 } // namespace
 
@@ -82,9 +82,11 @@ int main() {
         constexpr int kRepeats = 10000;
         int accepted = 0;
         const auto begin = std::chrono::steady_clock::now();
-        for (int i = 0; i < kRepeats; ++i) accepted += validate(noisy, primary).valid;
-        const double microseconds = std::chrono::duration<double, std::micro>(
-            std::chrono::steady_clock::now() - begin).count() / kRepeats;
+        for (int i = 0; i < kRepeats; ++i)
+            accepted += validate(noisy, primary).valid;
+        const double microseconds =
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count() /
+            kRepeats;
         require(accepted == kRepeats, "repeated validation was unstable");
         std::cout << "Sync preamble regression passed; validation_us=" << microseconds << '\n';
         return 0;

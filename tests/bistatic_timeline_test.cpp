@@ -16,7 +16,8 @@
 
 namespace {
 void require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition)
+        throw std::runtime_error(message);
 }
 
 int free_tcp_port() {
@@ -27,7 +28,7 @@ int free_tcp_port() {
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t length = sizeof(address);
     const bool ok = bind(fd, reinterpret_cast<sockaddr*>(&address), length) == 0 &&
-        getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == 0;
+                    getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == 0;
     close(fd);
     require(ok, "TCP port allocation failed");
     return ntohs(address.sin_port);
@@ -52,7 +53,8 @@ struct Subscriber {
     AlignedVector receive(int timeout_ms) {
         zmq_pollitem_t item{socket, 0, ZMQ_POLLIN, 0};
         require(zmq_poll(&item, 1, timeout_ms) >= 0, "SUB poll failed");
-        if (!(item.revents & ZMQ_POLLIN)) return {};
+        if (!(item.revents & ZMQ_POLLIN))
+            return {};
         zmq_msg_t message;
         zmq_msg_init(&message);
         require(zmq_msg_recv(&message, socket, 0) >= 0, "SUB receive failed");
@@ -96,9 +98,8 @@ void test_timeline(bool pending_update, bool forward_gap = false) {
     const Config cfg = test_config();
     std::atomic<bool> running{true};
     const int port = free_tcp_port();
-    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic,
-                          "127.0.0.1", port, 123456, running,
-                          nullptr, nullptr, {}, {}, {});
+    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic, "127.0.0.1", port, 123456, running,
+                           nullptr, nullptr, {}, {}, {});
     Subscriber subscriber(port);
     SharedSensingRuntime params;
     params.enable_mti = false;
@@ -142,9 +143,8 @@ void test_stride_larger_than_frame() {
     const Config cfg = test_config();
     std::atomic<bool> running{true};
     const int port = free_tcp_port();
-    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic,
-                          "127.0.0.1", port, 123457, running,
-                          nullptr, nullptr, {}, {}, {});
+    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic, "127.0.0.1", port, 123457, running,
+                           nullptr, nullptr, {}, {}, {});
     Subscriber subscriber(port);
     SharedSensingRuntime params;
     params.enable_mti = false;
@@ -194,7 +194,7 @@ void test_phase_reference() {
         const auto moving = std::polar(0.2f, float(2 * M_PI * 7 * m / rows));
         for (size_t k = 0; k < bins; ++k) {
             expected[m * stride + k] = std::complex<float>(0.8f + 0.4f * m / rows, 0) +
-                moving * std::polar(1.0f, float(-2 * M_PI * 12 * k / bins));
+                                       moving * std::polar(1.0f, float(-2 * M_PI * 12 * k / bins));
             data[m * stride + k] = expected[m * stride + k] * common;
         }
     }
@@ -209,11 +209,13 @@ void test_phase_reference() {
             const auto i = m * stride + k;
             require(std::abs(data[i] - expected[i]) < 0.001f, "Common phase was not removed");
             require(std::abs(std::abs(data[i]) - std::abs(before[i])) < 2e-6f, "Amplitude changed");
-            target += std::complex<double>(data[i]) * std::polar(1.0, 2 * M_PI * 12 * k / bins) / double(bins);
+            target +=
+                std::complex<double>(data[i]) * std::polar(1.0, 2 * M_PI * 12 * k / bins) / double(bins);
         }
         require(std::abs(std::abs(target) - 0.2) < 0.0001, "Moving echo amplitude changed");
-        if (m) require(std::abs(std::arg(target * std::conj(target_prev)) - 2 * M_PI * 7 / rows) < 0.001,
-                       "Moving target Doppler was removed or biased");
+        if (m)
+            require(std::abs(std::arg(target * std::conj(target_prev)) - 2 * M_PI * 7 / rows) < 0.001,
+                    "Moving target Doppler was removed or biased");
         target_prev = target;
         for (size_t k = bins; k < stride; ++k)
             require(data[m * stride + k] == std::complex<float>{}, "Padding was modified");
@@ -221,10 +223,14 @@ void test_phase_reference() {
     for (int mode = 0; mode < 4; ++mode) {
         data.assign(rows * stride, {1.0f, 0.0f});
         for (size_t k = 0; k < bins; ++k) {
-            if (mode == 0) data[stride + k] = {};
-            if (mode == 1) data[stride + k] = {(k % 2) ? 1.0f : -1.0f, 0.0f};
-            if (mode == 2) data[stride + k] = {std::numeric_limits<float>::quiet_NaN(), 0};
-            if (mode == 3) data[stride + k] = {std::numeric_limits<float>::infinity(), 0};
+            if (mode == 0)
+                data[stride + k] = {};
+            if (mode == 1)
+                data[stride + k] = {(k % 2) ? 1.0f : -1.0f, 0.0f};
+            if (mode == 2)
+                data[stride + k] = {std::numeric_limits<float>::quiet_NaN(), 0};
+            if (mode == 3)
+                data[stride + k] = {std::numeric_limits<float>::infinity(), 0};
         }
         const auto original = data;
         require(!reference.apply(data.data(), rows, stride, 0.05f, coherence), "Invalid reference accepted");
@@ -236,16 +242,24 @@ void test_phase_reference() {
     // must move the output while preserving the same physical reference phase.
     for (float delay : {3.0f, -3.0f, 0.375f, -11.25f, 67.0f}) {
         data = before;
-        for (size_t m = 0; m < rows; ++m) for (size_t k = 0; k < bins; ++k)
-            data[m * stride + k] *= std::polar(1.0f, float(2 * M_PI * (double(k) - bins / 2) * delay / bins));
+        for (size_t m = 0; m < rows; ++m)
+            for (size_t k = 0; k < bins; ++k)
+                data[m * stride + k] *=
+                    std::polar(1.0f, float(2 * M_PI * (double(k) - bins / 2) * delay / bins));
         require(reference.set_user_delay_offset(delay), "Valid display shift was rejected");
-        require(reference.apply(data.data(), rows, stride, 0.05f, coherence), "Display shift lost the phase reference");
-        for (size_t m = 0; m < rows; ++m) for (size_t k = 0; k < bins; ++k) {
-            const auto shifted = expected[m * stride + k] * std::polar(1.0f, float(2 * M_PI * (double(k) - bins / 2) * delay / bins));
-            require(std::abs(data[m * stride + k] - shifted) < 0.001f, "Display shift changed reference phase or target Doppler");
-        }
+        require(reference.apply(data.data(), rows, stride, 0.05f, coherence),
+                "Display shift lost the phase reference");
+        for (size_t m = 0; m < rows; ++m)
+            for (size_t k = 0; k < bins; ++k) {
+                const auto shifted =
+                    expected[m * stride + k] *
+                    std::polar(1.0f, float(2 * M_PI * (double(k) - bins / 2) * delay / bins));
+                require(std::abs(data[m * stride + k] - shifted) < 0.001f,
+                        "Display shift changed reference phase or target Doppler");
+            }
     }
-    std::cout << "Phase reference: arbitrary jumps, relative moving Doppler, amplitude and invalid data passed\n";
+    std::cout
+        << "Phase reference: arbitrary jumps, relative moving Doppler, amplitude and invalid data passed\n";
 }
 
 void test_phase_pipeline(bool enabled) {
@@ -253,8 +267,8 @@ void test_phase_pipeline(bool enabled) {
     cfg.sensing.bistatic_phase_reference = enabled;
     std::atomic<bool> running{true};
     const int port = free_tcp_port();
-    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic,
-                          "127.0.0.1", port, 123458, running, nullptr, nullptr, {}, {}, {});
+    SensingChannel channel(cfg, {}, SensingChannel::SensingRole::Bistatic, "127.0.0.1", port, 123458, running,
+                           nullptr, nullptr, {}, {}, {});
     Subscriber subscriber(port);
     SharedSensingRuntime params;
     params.enable_mti = false;
@@ -265,13 +279,16 @@ void test_phase_pipeline(bool enabled) {
     AlignedVector output;
     for (int attempt = 0; attempt < 20 && output.empty(); ++attempt) {
         auto input = frame(2.3f);
-        for (auto& row : input.rx_symbols) for (auto& value : row) value *= std::complex<float>(0, 1);
+        for (auto& row : input.rx_symbols)
+            for (auto& value : row)
+                value *= std::complex<float>(0, 1);
         channel.process_bistatic_frame(input, attempt * 10);
         output = subscriber.receive(100);
     }
     require(!output.empty(), "Phase pipeline produced no output");
     for (const auto value : output)
-        require(std::abs(value - (enabled ? std::complex<float>(2.3f, 0) : std::complex<float>(0, 2.3f))) < 1e-4f,
+        require(std::abs(value - (enabled ? std::complex<float>(2.3f, 0) : std::complex<float>(0, 2.3f))) <
+                    1e-4f,
                 "Phase correction placement/default-off behavior is wrong");
 
     if (enabled) {
@@ -280,16 +297,20 @@ void test_phase_pipeline(bool enabled) {
         auto shifted = frame(2.3f);
         shifted.user_delay_offset = -3.0f;
         shifted.delay_offset = -3.0f;
-        for (auto& row : shifted.rx_symbols) for (auto& value : row) value *= std::complex<float>(0, 1);
+        for (auto& row : shifted.rx_symbols)
+            for (auto& value : row)
+                value *= std::complex<float>(0, 1);
         channel.process_bistatic_frame(shifted, 1010);
         require(subscriber.receive(50).empty(), "Display change mixed old and new coordinates");
         channel.process_bistatic_frame(shifted, 1020);
         output = subscriber.receive(1000);
         require(!output.empty(), "Display translation stopped sensing output");
-        for (size_t m = 0; m < 2; ++m) for (size_t k = 0; k < 64; ++k) {
-            const auto expected = std::polar(2.3f, float(-2 * M_PI * (double(k) - 32) * 3 / 64));
-            require(std::abs(output[m * 64 + k] - expected) < 1e-4f, "Display translation/reference sign mismatch");
-        }
+        for (size_t m = 0; m < 2; ++m)
+            for (size_t k = 0; k < 64; ++k) {
+                const auto expected = std::polar(2.3f, float(-2 * M_PI * (double(k) - 32) * 3 / 64));
+                require(std::abs(output[m * 64 + k] - expected) < 1e-4f,
+                        "Display translation/reference sign mismatch");
+            }
     }
     channel.stop_bistatic();
 }
@@ -299,20 +320,29 @@ void test_phase_config() {
     const int fd = mkstemp(path);
     require(fd >= 0, "Temporary config failed");
     close(fd);
-    struct Cleanup { const char* path; ~Cleanup() { unlink(path); } } cleanup{path};
+    struct Cleanup {
+        const char* path;
+        ~Cleanup() { unlink(path); }
+    } cleanup{path};
     for (int mode = 0; mode < 7; ++mode) {
         std::ofstream file(path);
         file << "sensing:\n  bi_enabled: " << (mode == 3 ? "false" : "true")
              << "\n  bistatic_phase_reference: true\n  phase_reference_min_coherence: "
-             << (mode == 1 ? "0" : mode == 2 ? "1.1" : mode == 6 ? ".nan" : "0.1")
+             << (mode == 1   ? "0"
+                 : mode == 2 ? "1.1"
+                 : mode == 6 ? ".nan"
+                             : "0.1")
              << "\n  output_mode: " << (mode == 4 ? "compact_mask" : "dense")
-             << "\n  sensing_delay_correction_mode: " << (mode == 5 ? "ertm_absolute" : "los_tracking") << '\n';
+             << "\n  sensing_delay_correction_mode: " << (mode == 5 ? "ertm_absolute" : "los_tracking")
+             << '\n';
         file.close();
         Config cfg = make_default_ue_config();
         const bool loaded = load_ue_config_from_yaml(cfg, path);
-        if (loaded != (mode == 0)) throw std::runtime_error("Phase config validation mismatch mode=" + std::to_string(mode));
-        if (loaded) require(cfg.sensing.bistatic_phase_reference && cfg.sensing.phase_reference_min_coherence == 0.1f,
-                            "Phase config fields were not parsed");
+        if (loaded != (mode == 0))
+            throw std::runtime_error("Phase config validation mismatch mode=" + std::to_string(mode));
+        if (loaded)
+            require(cfg.sensing.bistatic_phase_reference && cfg.sensing.phase_reference_min_coherence == 0.1f,
+                    "Phase config fields were not parsed");
     }
 }
 
@@ -324,7 +354,8 @@ void test_frame_decimator() {
         const bool expected = i % 5 == 0;
         require(a.keep(3 + i * 100, 100) == expected, "Incorrect CPI selection");
         // Losing an entire input CPI must not shift another channel's selection.
-        if (i != 7) require(b.keep(3 + i * 100, 100) == expected, "Channels selected different CPIs");
+        if (i != 7)
+            require(b.keep(3 + i * 100, 100) == expected, "Channels selected different CPIs");
     }
     a.schedule(1, 3050);
     require(a.keep(3003, 100), "CPI before control boundary changed unexpectedly");
@@ -341,10 +372,10 @@ void test_frame_decimation_pipeline() {
     Config cfg = test_config();
     std::atomic<bool> running{true};
     const int ref_port = free_tcp_port(), dec_port = free_tcp_port();
-    SensingChannel reference(cfg, {}, SensingChannel::SensingRole::Bistatic,
-        "127.0.0.1", ref_port, 124000, running, nullptr, nullptr, {}, {}, {});
-    SensingChannel decimated(cfg, {}, SensingChannel::SensingRole::Bistatic,
-        "127.0.0.1", dec_port, 124001, running, nullptr, nullptr, {}, {}, {});
+    SensingChannel reference(cfg, {}, SensingChannel::SensingRole::Bistatic, "127.0.0.1", ref_port, 124000,
+                             running, nullptr, nullptr, {}, {}, {});
+    SensingChannel decimated(cfg, {}, SensingChannel::SensingRole::Bistatic, "127.0.0.1", dec_port, 124001,
+                             running, nullptr, nullptr, {}, {}, {});
     Subscriber ref_sub(ref_port), dec_sub(dec_port);
     SharedSensingRuntime params;
     params.sensing_symbol_stride = 10;
@@ -367,7 +398,11 @@ void test_frame_decimation_pipeline() {
     for (; start < 400; start += 20) {
         feed(start, 1.0f);
         auto r = ref_sub.receive(100), d = dec_sub.receive(100);
-        if (!r.empty() && !d.empty()) { ready = true; start += 20; break; }
+        if (!r.empty() && !d.empty()) {
+            ready = true;
+            start += 20;
+            break;
+        }
     }
     require(ready, "Decimation test subscriptions did not connect");
     params.frame_decimation = 3;

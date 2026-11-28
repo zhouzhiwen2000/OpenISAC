@@ -21,7 +21,7 @@ void require(bool condition, const char* message) {
 
 struct TemporaryConfig {
     std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("openisac-ldpc-config-" + std::to_string(getpid()) + ".yaml");
+                                 ("openisac-ldpc-config-" + std::to_string(getpid()) + ".yaml");
     ~TemporaryConfig() { std::filesystem::remove(path); }
     void write(const std::string& value) const { std::ofstream(path) << value; }
 };
@@ -38,8 +38,7 @@ size_t frame_errors(const LDPCCodec::AlignedByteVector& expected,
     require(actual.size() == expected.size(), "decoded payload length changed");
     size_t errors = 0;
     for (size_t begin = 0; begin < expected.size(); begin += 63) {
-        if (!std::equal(expected.begin() + begin, expected.begin() + begin + 63,
-                        actual.begin() + begin)) {
+        if (!std::equal(expected.begin() + begin, expected.begin() + begin + 63, actual.begin() + begin)) {
             ++errors;
         }
     }
@@ -70,29 +69,28 @@ void test_yaml() {
         file.write("{}\n");
         Config legacy;
         require(loader(legacy, file.path.string()), "legacy YAML failed to load");
-        require(legacy.ldpc.decoder_iterations == 12 &&
-                legacy.ldpc.nms_normalization_factor == 0.75f, "omitted YAML defaults mismatch");
+        require(legacy.ldpc.decoder_iterations == 12 && legacy.ldpc.nms_normalization_factor == 0.75f,
+                "omitted YAML defaults mismatch");
 
         file.write("ldpc:\n  decoder_iterations: 6\n  nms_normalization_factor: 1.0\n");
         Config explicit_values;
         require(loader(explicit_values, file.path.string()), "explicit YAML failed to load");
         require(explicit_values.ldpc.decoder_iterations == 6 &&
-                explicit_values.ldpc.nms_normalization_factor == 1.0f,
+                    explicit_values.ldpc.nms_normalization_factor == 1.0f,
                 "explicit iteration and normalization values were overridden");
 
         file.write("ldpc:\n  decoder_iterations: 12\n  nms_normalization_factor: 0.75\n"
                    "  fixed_point: true\n  fixed_point_scale: 32\n");
         Config tuned;
         require(loader(tuned, file.path.string()), "configured YAML failed to load");
-        require(tuned.ldpc.decoder_iterations == 12 &&
-                tuned.ldpc.nms_normalization_factor == 0.75f && tuned.ldpc.fixed_point,
+        require(tuned.ldpc.decoder_iterations == 12 && tuned.ldpc.nms_normalization_factor == 0.75f &&
+                    tuned.ldpc.fixed_point,
                 "CPU LDPC YAML settings were not loaded");
 
-        for (const std::string invalid : {
-                "decoder_iterations: 0", "decoder_iterations: -1",
-                "nms_normalization_factor: 0", "nms_normalization_factor: 1.1",
-                "nms_normalization_factor: .nan", "nms_normalization_factor: .inf",
-                "fixed_point: true\n  nms_normalization_factor: 0.8"}) {
+        for (const std::string invalid :
+             {"decoder_iterations: 0", "decoder_iterations: -1", "nms_normalization_factor: 0",
+              "nms_normalization_factor: 1.1", "nms_normalization_factor: .nan",
+              "nms_normalization_factor: .inf", "fixed_point: true\n  nms_normalization_factor: 0.8"}) {
             file.write("ldpc:\n  " + invalid + "\n");
             Config rejected;
             require(!loader(rejected, file.path.string()), "unsupported LDPC YAML was accepted");
@@ -102,14 +100,14 @@ void test_yaml() {
 
 void test_decoder(const std::string& root) {
     const auto factory_defaults = make_ldpc_5041008_cfg();
-    require(factory_defaults.decoder_iterations == 12 &&
-            factory_defaults.nms_normalization_factor == 0.75f,
+    require(factory_defaults.decoder_iterations == 12 && factory_defaults.nms_normalization_factor == 0.75f,
             "standalone codec defaults mismatch");
     constexpr size_t kFrames = 256;
     std::mt19937 rng(12345);
     std::uniform_int_distribution<int> byte(0, 255);
     LDPCCodec::AlignedByteVector info(kFrames * 63);
-    for (auto& value : info) value = static_cast<int8_t>(byte(rng));
+    for (auto& value : info)
+        value = static_cast<int8_t>(byte(rng));
     LdpcDecodeConfig defaults;
     LDPCCodec encoder(codec_config(defaults, root));
     LDPCCodec::AlignedIntVector encoded;
@@ -121,7 +119,8 @@ void test_decoder(const std::string& root) {
     std::cout << "Encoded codewords with nonzero syndrome=" << invalid_codewords << '\n';
     require(invalid_codewords == 0, "encoder generated invalid codewords");
     LDPCCodec::AlignedFloatVector clean(encoded.size());
-    for (size_t i = 0; i < encoded.size(); ++i) clean[i] = encoded[i] ? -10.0f : 10.0f;
+    for (size_t i = 0; i < encoded.size(); ++i)
+        clean[i] = encoded[i] ? -10.0f : 10.0f;
     const size_t default_clean_errors = decode_errors(defaults, root, clean, info);
     std::cout << "Clean codewords: default=" << default_clean_errors << '\n';
     require(default_clean_errors == 0, "default decode broke clean payloads");
@@ -140,8 +139,8 @@ void test_decoder(const std::string& root) {
     const size_t iteration_clean_errors = decode_errors(iteration_clean, root, clean, info);
     const size_t factor_clean_errors = decode_errors(factor_clean, root, clean, info);
     const size_t tuned_clean_errors = decode_errors(tuned, root, clean, info);
-    std::cout << "Clean codewords: iterations=" << iteration_clean_errors
-              << " factor=" << factor_clean_errors << " combined=" << tuned_clean_errors << '\n';
+    std::cout << "Clean codewords: iterations=" << iteration_clean_errors << " factor=" << factor_clean_errors
+              << " combined=" << tuned_clean_errors << '\n';
     require(iteration_clean_errors == 0, "iteration tuning broke clean payloads");
     require(factor_clean_errors == 0, "NMS tuning broke clean payloads");
     require(tuned_clean_errors == 0, "tuned decode broke clean payloads");

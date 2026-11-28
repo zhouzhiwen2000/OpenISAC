@@ -211,9 +211,7 @@ class BackendViewerRuntime:
         self._sender_ip: str | None = self._host
         self._control_port = int(launch_cfg.control_port)
         self._control_endpoint = make_tcp_endpoint(self._host, self._control_port)
-        self._control_socket = make_control_dealer(
-            self._control_endpoint, identity=f"viewer-{os.getpid()}"
-        )
+        self._control_socket = make_control_dealer(self._control_endpoint, identity=f"viewer-{os.getpid()}")
         self._local_control_port = 0
         self._control_socket_lock = threading.Lock()
         self._last_error: str | None = None
@@ -429,18 +427,16 @@ class BackendViewerRuntime:
         # Push any V6 radio params for the Qt main thread to apply.
         radio = {}
         if params.center_freq_hz > 0.0:
-            radio['center_freq_hz'] = params.center_freq_hz
+            radio["center_freq_hz"] = params.center_freq_hz
         if params.sample_rate_hz > 0.0:
-            radio['sample_rate_hz'] = params.sample_rate_hz
+            radio["sample_rate_hz"] = params.sample_rate_hz
         if params.antenna_spacing_m > 0.0:
-            radio['antenna_spacing_m'] = params.antenna_spacing_m
+            radio["antenna_spacing_m"] = params.antenna_spacing_m
         if radio:
             try:
                 self.radio_params_queue.put_nowait(radio)
             except Full:
-                LOGGER.warning(
-                    "Backend sensing viewer radio-parameter queue full; dropping newest update"
-                )
+                LOGGER.warning("Backend sensing viewer radio-parameter queue full; dropping newest update")
 
     def _aggregate_logical_channel_count(self, payload: bytes) -> int | None:
         if len(payload) < 24:
@@ -698,7 +694,7 @@ class BackendViewerRuntime:
             raise ValueError("Current sensing stream is not dense range-doppler")
 
         rd_complex = np.asarray(
-            raw_frame[:viewer_params.wire_rows, :viewer_params.wire_cols],
+            raw_frame[: viewer_params.wire_rows, : viewer_params.wire_cols],
             dtype=np.complex64,
         )
         rd_shifted = np.fft.fftshift(rd_complex, axes=0)
@@ -800,6 +796,7 @@ class BackendViewerRuntime:
 
     def _receiver_loop(self) -> None:
         import time as _time
+
         endpoint = make_tcp_endpoint(self._host, self.launch_cfg.port)
         try:
             sock = make_data_sub(endpoint, rcvhwm=4)
@@ -943,7 +940,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.target_sector_plot.setMenuEnabled(False)
         self.target_sector_plot.setMinimumHeight(360)
         self.target_sector_sensor_item = pg.ScatterPlotItem(
-            [0.0], [0.0], symbol="t", size=14,
+            [0.0],
+            [0.0],
+            symbol="t",
+            size=14,
             pen=pg.mkPen("#ffffff", width=1.5),
             brush=pg.mkBrush(255, 255, 255, 220),
         )
@@ -958,7 +958,9 @@ class MainWindow(QtWidgets.QMainWindow):
             for _ in (-60.0, -30.0, 0.0, 30.0, 60.0)
         ]
         self.target_sector_points_item = pg.ScatterPlotItem(
-            [], [], size=14,
+            [],
+            [],
+            size=14,
             pen=pg.mkPen("#0b132b", width=1.2),
             brush=pg.mkBrush(255, 145, 77, 210),
         )
@@ -1003,7 +1005,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rd_colorbar.setImageItem(self.rd_img, insert_in=self.rd_plot.plotItem)
         self.rd_click_marker = pg.ScatterPlotItem([], [], symbol="x", size=12, pen=pg.mkPen("w", width=2))
         self.rd_cfar_marker = pg.ScatterPlotItem(
-            [], [], symbol="o", size=7,
+            [],
+            [],
+            symbol="o",
+            size=7,
             pen=pg.mkPen("#00e5ff", width=1.5),
             brush=pg.mkBrush(0, 229, 255, 70),
         )
@@ -1281,7 +1286,14 @@ class MainWindow(QtWidgets.QMainWindow):
         control_layout.addLayout(align_layout)
 
         quick_layout = QtWidgets.QHBoxLayout()
-        for label, val in [("+57600", 57600), ("-57600", -57600), ("+10", 10), ("-10", -10), ("+1", 1), ("-1", -1)]:
+        for label, val in [
+            ("+57600", 57600),
+            ("-57600", -57600),
+            ("+10", 10),
+            ("-10", -10),
+            ("+1", 1),
+            ("-1", -1),
+        ]:
             btn = QtWidgets.QPushButton(label)
             btn.clicked.connect(lambda _checked=False, v=val: self._send_alignment_command(v))
             quick_layout.addWidget(btn)
@@ -1303,7 +1315,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.spin_frame_decimation.setValue(1)
         self.spin_frame_decimation.setToolTip(
             "Process/output one complete sensing frame out of N. "
-            "1 keeps all frames; STRD and within-frame Doppler sampling stay unchanged.")
+            "1 keeps all frames; STRD and within-frame Doppler sampling stay unchanged."
+        )
         decimation_layout.addWidget(self.spin_frame_decimation)
         btn_decimation = QtWidgets.QPushButton("Set")
         btn_decimation.clicked.connect(self.set_frame_decimation)
@@ -1419,7 +1432,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._last_render_key = None
             self._force_ui_refresh = True
             self._last_params_text = ""
-            self._set_status_label_text(self.lbl_sender, f"Sender: {host}:{self.runtime.launch_cfg.control_port}")
+            self._set_status_label_text(
+                self.lbl_sender, f"Sender: {host}:{self.runtime.launch_cfg.control_port}"
+            )
             self._set_status_label_text(self.lbl_params, "Params: waiting...")
             self._set_status_label_text(self.lbl_status, f"Status: Connecting to {host}...")
             print(f"[CTRL] Reconnected viewer sockets to backend {host}")
@@ -1540,7 +1555,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.runtime.launch_cfg.mode == "mono":
             self.runtime.send_control_command(b"ALCH", int(self._selected_channel))
         if self.runtime.send_control_command(CALIBRATE_SYSTEM_RESPONSE_COMMAND, 0):
-            print("Requested Hsys calibration. Keep RF TX/RX directly connected until backend reports completion.")
+            print(
+                "Requested Hsys calibration. Keep RF TX/RX directly connected until backend reports completion."
+            )
 
     def _apply_backend_settings(self) -> None:
         try:
@@ -1692,10 +1709,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 "calibration_inlier_count": np.array(int(np.count_nonzero(inlier_mask)), dtype=np.int32),
                 "center_freq_hz": np.array(float(self.center_freq_hz), dtype=np.float64),
                 "display_channel": np.array(int(self._selected_channel), dtype=np.int32),
-                "target_sector_zero_range_bin": np.array(int(self.target_sector_zero_range_bin), dtype=np.int32),
-                "target_sector_max_range_bins": np.array(int(self.target_sector_max_range_bins), dtype=np.int32),
+                "target_sector_zero_range_bin": np.array(
+                    int(self.target_sector_zero_range_bin), dtype=np.int32
+                ),
+                "target_sector_max_range_bins": np.array(
+                    int(self.target_sector_max_range_bins), dtype=np.int32
+                ),
                 "range_scale_sample_rate_hz": np.array(
-                    float(self.range_scale_sample_rate_hz) if self.range_scale_sample_rate_hz is not None else np.nan,
+                    float(self.range_scale_sample_rate_hz)
+                    if self.range_scale_sample_rate_hz is not None
+                    else np.nan,
                     dtype=np.float64,
                 ),
             }
@@ -1725,10 +1748,16 @@ class MainWindow(QtWidgets.QMainWindow):
         center_freq_raw = data.get("center_freq_hz")
         if center_freq_raw is not None:
             center_freq_arr = np.asarray(center_freq_raw, dtype=np.float64).ravel()
-            if center_freq_arr.size > 0 and np.isfinite(center_freq_arr[0]) and float(center_freq_arr[0]) > 0.0:
+            if (
+                center_freq_arr.size > 0
+                and np.isfinite(center_freq_arr[0])
+                and float(center_freq_arr[0]) > 0.0
+            ):
                 self.center_freq_hz = float(center_freq_arr[0])
                 self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
-        print(f"Auto-loaded phase calibration from {path}: {self._format_complex_bias_vector(self.channel_bias_vector)}")
+        print(
+            f"Auto-loaded phase calibration from {path}: {self._format_complex_bias_vector(self.channel_bias_vector)}"
+        )
         return True
 
     def _auto_load_latest_phase_calibration(self) -> bool:
@@ -1793,7 +1822,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.target_sector_plot.setYRange(0.0, 1.08 * max_range, padding=0.0)
         self.target_sector_plot.setTitle(f"Target Sector View [{scale_text}]")
 
-    def _update_target_sector_plot(self, entries: list[dict], axis_unit: str, scale_text: str, range_scale: float) -> None:
+    def _update_target_sector_plot(
+        self, entries: list[dict], axis_unit: str, scale_text: str, range_scale: float
+    ) -> None:
         self._clear_target_sector_labels()
         max_range = self._target_sector_max_display_range(range_scale)
         self._update_target_sector_background(max_range=max_range, axis_unit=axis_unit, scale_text=scale_text)
@@ -1801,12 +1832,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.target_sector_points_item.setData([], [])
             return
         valid_entries = [
-            entry for entry in entries
+            entry
+            for entry in entries
             if entry.get("aoa_deg") is not None and float(entry.get("range_value", -1.0)) >= 0.0
         ]
         if not valid_entries:
             self.target_sector_points_item.setData([], [])
-            self.target_sector_plot.setTitle(f"Target Sector View [{scale_text}; AoA pending or target before zero bin]")
+            self.target_sector_plot.setTitle(
+                f"Target Sector View [{scale_text}; AoA pending or target before zero bin]"
+            )
             return
         valid_entries = valid_entries[:TARGET_SECTOR_POINT_LIMIT]
         spots = []
@@ -1816,12 +1850,14 @@ class MainWindow(QtWidgets.QMainWindow):
             x_pos = radius * np.sin(theta_rad)
             y_pos = max(0.0, radius * np.cos(theta_rad))
             color = "#ff7f50" if int(entry["rank"]) == 1 else "#4cc9f0"
-            spots.append({
-                "pos": (x_pos, y_pos),
-                "size": 16 if int(entry["rank"]) == 1 else 13,
-                "brush": pg.mkBrush(color),
-                "pen": pg.mkPen("#0b132b", width=1.2),
-            })
+            spots.append(
+                {
+                    "pos": (x_pos, y_pos),
+                    "size": 16 if int(entry["rank"]) == 1 else 13,
+                    "brush": pg.mkBrush(color),
+                    "pen": pg.mkPen("#0b132b", width=1.2),
+                }
+            )
             label = pg.TextItem(text=f"{int(entry['rank'])}", color="w", anchor=(0.5, 1.0))
             label.setPos(x_pos, y_pos)
             self.target_sector_plot.addItem(label)
@@ -1877,21 +1913,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"S={strength_db:6.1f}dB N={int(cluster['cluster_size']):2d} "
                 f"C=({centroid_r:5.1f},{centroid_d:5.1f}) {aoa_text}"
             )
-            entries.append({
-                "rank": rank,
-                "range_idx": r_idx,
-                "relative_range_bins": relative_range_bins,
-                "range_value": range_value,
-                "aoa_deg": aoa_deg,
-                "strength_db": strength_db,
-            })
+            entries.append(
+                {
+                    "rank": rank,
+                    "range_idx": r_idx,
+                    "relative_range_bins": relative_range_bins,
+                    "range_value": range_value,
+                    "aoa_deg": aoa_deg,
+                    "strength_db": strength_db,
+                }
+            )
         return entries, "\n".join(lines), axis_unit, scale_text, range_scale
 
     def update_top_targets_text(self, frame: DisplayFrame | None) -> None:
         entries, text, axis_unit, scale_text, range_scale = self._build_top_target_entries(frame)
         self.targets_text.setPlainText(text)
         if entries is None:
-            self._update_target_sector_plot([], "bin", self._format_target_sector_scale_text("range bin"), 1.0)
+            self._update_target_sector_plot(
+                [], "bin", self._format_target_sector_scale_text("range bin"), 1.0
+            )
             return
         self._update_target_sector_plot(entries, axis_unit, scale_text, range_scale)
 
@@ -1901,7 +1941,10 @@ class MainWindow(QtWidgets.QMainWindow):
             f"AoA: calibrating {count}/{self.phase_calibration_target_samples}; "
             "walk at 0 deg and keep the moving target dominant"
         )
-        if self.phase_calibration_last_range_idx is not None and self.phase_calibration_last_doppler_bin is not None:
+        if (
+            self.phase_calibration_last_range_idx is not None
+            and self.phase_calibration_last_doppler_bin is not None
+        ):
             status += (
                 f"; last {self.phase_calibration_last_target_desc} "
                 f"R={self.phase_calibration_last_range_idx},D={self.phase_calibration_last_doppler_bin:+.0f}"
@@ -1997,14 +2040,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_phase_calibration_button()
         if bias is None or inlier_mask is None:
             if PHASE_CALIBRATION_AUTO_SAVE and sample_count > 0:
-                fail_bias = self.channel_bias_vector if self.phase_calibrated else np.ones(self.runtime.channel_count(), dtype=np.complex128)
+                fail_bias = (
+                    self.channel_bias_vector
+                    if self.phase_calibrated
+                    else np.ones(self.runtime.channel_count(), dtype=np.complex128)
+                )
                 self._save_phase_calibration_data(
                     "failed",
                     samples,
                     frame_ids,
                     range_indices,
                     doppler_bins,
-                    np.asarray(inlier_mask, dtype=bool) if inlier_mask is not None else np.zeros(sample_count, dtype=bool),
+                    np.asarray(inlier_mask, dtype=bool)
+                    if inlier_mask is not None
+                    else np.zeros(sample_count, dtype=bool),
                     float(threshold) if threshold is not None else np.nan,
                     fail_bias,
                 )
@@ -2015,7 +2064,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.phase_calibrated = True
         if PHASE_CALIBRATION_AUTO_SAVE:
             self._save_phase_calibration_data(
-                "success", samples, frame_ids, range_indices, doppler_bins, np.asarray(inlier_mask, dtype=bool), float(threshold), self.channel_bias_vector
+                "success",
+                samples,
+                frame_ids,
+                range_indices,
+                doppler_bins,
+                np.asarray(inlier_mask, dtype=bool),
+                float(threshold),
+                self.channel_bias_vector,
             )
         self._reset_phase_calibration_collection()
         self.update_phase_probe_text()
@@ -2033,7 +2089,11 @@ class MainWindow(QtWidgets.QMainWindow):
             clusters = list(latest_frame.target_clusters or [])
             if clusters:
                 strongest = clusters[0]
-                return int(strongest["peak_doppler_idx"]), int(strongest["peak_range_idx"]), "detector strongest target"
+                return (
+                    int(strongest["peak_doppler_idx"]),
+                    int(strongest["peak_range_idx"]),
+                    "detector strongest target",
+                )
         metric = np.abs(np.asarray(synced_rd))
         safe_metric = np.where(np.isfinite(metric), metric, -np.inf)
         peak_flat = int(np.argmax(safe_metric))
@@ -2237,14 +2297,18 @@ class MainWindow(QtWidgets.QMainWindow):
             self._set_status_label_text(self.lbl_phase_sync, "Phase Sync: unavailable (need >=2 channels)")
             self._set_aoa_status_text("AoA: unavailable (need >=2 channels)")
             return
-        frame_tags = ", ".join([f"CH{i + 1}={ch.last_frame_id}" for i, ch in enumerate(self.runtime.channels())])
+        frame_tags = ", ".join(
+            [f"CH{i + 1}={ch.last_frame_id}" for i, ch in enumerate(self.runtime.channels())]
+        )
         if not self.phase_ready or self.synced_frame_id is None or self.synced_rd_complex is None:
             self._set_status_label_text(
                 self.lbl_phase_sync,
                 f"Phase Sync: waiting synchronized aggregate frame across {self.runtime.channel_count()} channels ({frame_tags})",
             )
             self._set_aoa_status_text(
-                "AoA: waiting phase sync (calibrated)" if self.phase_calibrated else "AoA: waiting phase sync (not calibrated)"
+                "AoA: waiting phase sync (calibrated)"
+                if self.phase_calibrated
+                else "AoA: waiting phase sync (not calibrated)"
             )
             return
         self._set_status_label_text(
@@ -2259,30 +2323,49 @@ class MainWindow(QtWidgets.QMainWindow):
             self.phase_target_range_idx = None
             self.phase_target_doppler_idx = None
             self._update_phase_curve_plot()
-            self._set_status_label_text(self.lbl_phase_clicked, "Phase@Clicked: unavailable (need >=2 channels)")
+            self._set_status_label_text(
+                self.lbl_phase_clicked, "Phase@Clicked: unavailable (need >=2 channels)"
+            )
             self._set_aoa_status_text("AoA: unavailable (need >=2 channels)")
             return
         ch = self._get_display_channel_runtime()
         frame = ch.latest_frame if ch is not None else None
-        if frame is None or not frame.target_clusters or self.synced_frame_id is None or int(frame.frame_id) != int(self.synced_frame_id):
+        if (
+            frame is None
+            or not frame.target_clusters
+            or self.synced_frame_id is None
+            or int(frame.frame_id) != int(self.synced_frame_id)
+        ):
             self.phase_curve_raw = None
             self.phase_curve_comp = None
             self.phase_target_range_idx = None
             self.phase_target_doppler_idx = None
             self._update_phase_curve_plot()
             self._set_status_label_text(self.lbl_phase_clicked, "Phase@Clicked: click RD map to query")
-            self._set_aoa_status_text("AoA: calibrated; waiting clustered top target" if self.phase_calibrated else "AoA: not calibrated; waiting clustered top target")
+            self._set_aoa_status_text(
+                "AoA: calibrated; waiting clustered top target"
+                if self.phase_calibrated
+                else "AoA: not calibrated; waiting clustered top target"
+            )
             return
         top_target = frame.target_clusters[0]
-        phase_result = self._compute_phase_vectors_at(int(top_target["peak_doppler_idx"]), int(top_target["peak_range_idx"]))
+        phase_result = self._compute_phase_vectors_at(
+            int(top_target["peak_doppler_idx"]), int(top_target["peak_range_idx"])
+        )
         if phase_result is None:
             self.phase_curve_raw = None
             self.phase_curve_comp = None
             self.phase_target_range_idx = None
             self.phase_target_doppler_idx = None
             self._update_phase_curve_plot()
-            self._set_status_label_text(self.lbl_phase_clicked, "Phase@Clicked: waiting synchronized aggregate frame data")
-            self._set_aoa_status_text("AoA: waiting same-frame phase (calibrated)" if self.phase_calibrated else "AoA: waiting same-frame phase")
+            self._set_status_label_text(
+                self.lbl_phase_clicked, "Phase@Clicked: waiting synchronized aggregate frame data"
+            )
+            self._set_aoa_status_text(
+                "AoA: waiting same-frame phase (calibrated)"
+                if self.phase_calibrated
+                else "AoA: waiting same-frame phase"
+            )
             return
         _, r_idx, doppler_bin, phase_raw, phase_comp = phase_result
         self.phase_curve_raw = phase_raw
@@ -2306,12 +2389,14 @@ class MainWindow(QtWidgets.QMainWindow):
                 clicked_text = "Phase@Clicked: waiting synchronized aggregate frame data"
         self._set_status_label_text(self.lbl_phase_clicked, clicked_text)
         if aoa_deg is None or slope is None:
-            self._set_aoa_status_text(f"AoA@Strongest(clustered top target) R={r_idx},D={doppler_bin:+.0f}: estimation unavailable")
+            self._set_aoa_status_text(
+                f"AoA@Strongest(clustered top target) R={r_idx},D={doppler_bin:+.0f}: estimation unavailable"
+            )
             return
         calib_tag = "calibrated" if self.phase_calibrated else "uncalibrated"
         self._set_aoa_status_text(
             f"AoA@Strongest(clustered top target) R={r_idx},D={doppler_bin:+.0f}: {aoa_deg:+.2f} deg, "
-            f"slope={slope:+.4f} rad/ch, fc={self.center_freq_hz/1e9:.3f} GHz ({calib_tag})"
+            f"slope={slope:+.4f} rad/ch, fc={self.center_freq_hz / 1e9:.3f} GHz ({calib_tag})"
         )
 
     def _refresh(self) -> None:
@@ -2321,18 +2406,18 @@ class MainWindow(QtWidgets.QMainWindow):
                 radio = self.runtime.radio_params_queue.get_nowait()
             except Exception:
                 break
-            if 'center_freq_hz' in radio:
-                self.center_freq_hz = radio['center_freq_hz']
-                if hasattr(self, 'txt_center_freq_ghz'):
+            if "center_freq_hz" in radio:
+                self.center_freq_hz = radio["center_freq_hz"]
+                if hasattr(self, "txt_center_freq_ghz"):
                     self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
                 print(f"[PARM] center_freq auto-set to {self.center_freq_hz / 1e9:.6f} GHz")
-            if 'sample_rate_hz' in radio:
-                self.range_scale_sample_rate_hz = radio['sample_rate_hz']
+            if "sample_rate_hz" in radio:
+                self.range_scale_sample_rate_hz = radio["sample_rate_hz"]
                 self.range_scale_source = "PARM packet"
                 print(f"[PARM] sample_rate auto-set to {self.range_scale_sample_rate_hz:.0f} Hz")
-            if 'antenna_spacing_m' in radio:
-                self.antenna_spacing_m = radio['antenna_spacing_m']
-                if hasattr(self, 'txt_antenna_spacing_mm'):
+            if "antenna_spacing_m" in radio:
+                self.antenna_spacing_m = radio["antenna_spacing_m"]
+                if hasattr(self, "txt_antenna_spacing_mm"):
                     self.txt_antenna_spacing_mm.setText(f"{self.antenna_spacing_m * 1e3:.3f}")
                 print(f"[PARM] antenna_spacing auto-set to {self.antenna_spacing_m * 1e3:.3f} mm")
 
@@ -2375,13 +2460,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if sender_ip is None:
             self._set_status_label_text(
-                self.lbl_sender,
-                f"Sender: Detecting... | listen=0.0.0.0:{self.runtime.launch_cfg.port}"
+                self.lbl_sender, f"Sender: Detecting... | listen=0.0.0.0:{self.runtime.launch_cfg.port}"
             )
         else:
             self._set_status_label_text(
                 self.lbl_sender,
-                f"Sender(CH{channel.ch_id + 1}): {sender_ip}:{control_port} | Frame: {channel.last_frame_id}"
+                f"Sender(CH{channel.ch_id + 1}): {sender_ip}:{control_port} | Frame: {channel.last_frame_id}",
             )
 
         params_text = (
@@ -2419,12 +2503,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.rd_img.setImage(rd_data, autoLevels=False)
             rows, cols = rd_data.shape
             self.physical_plot_axes.update(
-                self.rd_plot, self.md_plot, frame.viewer_params,
+                self.rd_plot,
+                self.md_plot,
+                frame.viewer_params,
                 range_fft_size=frame.viewer_params.range_fft_size,
                 doppler_fft_size=frame.viewer_params.doppler_fft_size,
                 source_rows=frame.viewer_params.wire_rows,
                 display_bins=frame.display_doppler_bins,
-                displayed_rows=rows, downsample=frame.display_downsample,
+                displayed_rows=rows,
+                downsample=frame.display_downsample,
             )
             doppler_min = -0.5 * float(rows)
             self.rd_doppler_min = doppler_min
@@ -2467,27 +2554,29 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_status,
             f"Status: CH{frame.ch_id + 1} frame={frame.frame_id} "
             f"CFAR={frame.cfar_hits}/{frame.cfar_shown_hits} "
-            f"targets={cluster_count} md={md_status}"
+            f"targets={cluster_count} md={md_status}",
         )
         self._set_status_label_text(
             self.lbl_buffer,
-            f"MD Buffer(CH{frame.ch_id + 1}): {'backend ' + str(frame.md.shape[0]) + 'x' + str(frame.md.shape[1]) if frame.md is not None and getattr(frame.md, 'size', 0) > 0 else 'backend'}"
+            f"MD Buffer(CH{frame.ch_id + 1}): {'backend ' + str(frame.md.shape[0]) + 'x' + str(frame.md.shape[1]) if frame.md is not None and getattr(frame.md, 'size', 0) > 0 else 'backend'}",
         )
         cfar_stats = frame.cfar_stats or {}
         self._set_status_label_text(
             self.lbl_cfar,
             f"Detector(CH{frame.ch_id + 1}): bCFAR {'on' if self.btn_cfar.isChecked() else 'off'} "
             f"raw={frame.cfar_hits} sh={frame.cfar_shown_hits} "
-            f"p={cfar_stats.get('power_min_db', 0.0):.0f}"
+            f"p={cfar_stats.get('power_min_db', 0.0):.0f}",
         )
         self._set_status_label_text(
             self.lbl_queue,
-            f"Q(agg/disp) AGG:{self.runtime.pending_bundle_count()} DISP:{self.runtime.display_queue_size()} CH{frame.ch_id + 1}"
+            f"Q(agg/disp) AGG:{self.runtime.pending_bundle_count()} DISP:{self.runtime.display_queue_size()} CH{frame.ch_id + 1}",
         )
         now = time.time()
         elapsed = now - self._last_fps_ts
         if elapsed > 0.5:
-            self._set_status_label_text(self.lbl_fps, f"FPS: {self._frame_counter / elapsed:.1f} | DSP: 0.0ms")
+            self._set_status_label_text(
+                self.lbl_fps, f"FPS: {self._frame_counter / elapsed:.1f} | DSP: 0.0ms"
+            )
             self._frame_counter = 0
             self._last_fps_ts = now
 

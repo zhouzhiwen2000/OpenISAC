@@ -54,7 +54,7 @@ def parse_viewer_args(description: str, default_port: int) -> ViewerArgs:
 def normalize_endpoint(text: str, default_port: int) -> tuple[str, str, int]:
     value = (text or "").strip()
     if value.startswith("tcp://"):
-        value = value[len("tcp://"):]
+        value = value[len("tcp://") :]
     if not value:
         value = "127.0.0.1"
 
@@ -64,7 +64,7 @@ def normalize_endpoint(text: str, default_port: int) -> tuple[str, str, int]:
         end = value.find("]")
         if end >= 0:
             host = value[1:end]
-            rest = value[end + 1:].strip()
+            rest = value[end + 1 :].strip()
             if rest.startswith(":") and rest[1:]:
                 port = int(rest[1:])
     elif value.count(":") == 1:

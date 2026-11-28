@@ -218,14 +218,18 @@ except Exception:
             x = x.ravel()
         step = nperseg - noverlap
         if isinstance(window, str):
-            w = np.hamming(nperseg).astype(np.float32) if window.lower() == "hamming" else np.ones(nperseg, dtype=np.float32)
+            w = (
+                np.hamming(nperseg).astype(np.float32)
+                if window.lower() == "hamming"
+                else np.ones(nperseg, dtype=np.float32)
+            )
         else:
             w = np.asarray(window).astype(np.float32)
         n_frames = 1 + max(0, (len(x) - nperseg) // step)
         Zxx = np.empty((nfft, n_frames), dtype=np.complex64)
         for i in range(n_frames):
             start = i * step
-            seg = x[start:start + nperseg]
+            seg = x[start : start + nperseg]
             if len(seg) < nperseg:
                 seg = np.pad(seg, (0, nperseg - len(seg)))
             buf = np.zeros(nfft, dtype=np.complex64)

@@ -84,8 +84,9 @@ def parse_args() -> argparse.Namespace:
         default=Path("scripts/bench_ber_bler_evm_ue_template.yaml"),
     )
     parser.add_argument("--isolate-script", type=Path, default=Path("scripts/isolate_cpus.py"))
-    parser.add_argument("--tx-gains", type=str, required=True,
-                        help="Comma-separated TX gains in dB, for example 60,55,50,45")
+    parser.add_argument(
+        "--tx-gains", type=str, required=True, help="Comma-separated TX gains in dB, for example 60,55,50,45"
+    )
     parser.add_argument("--payload-bytes", type=int, default=1024)
     parser.add_argument("--packets-per-point", type=int, default=256)
     parser.add_argument("--prbs-seed", type=lambda value: int(value, 0), default=0x5A)
@@ -149,8 +150,12 @@ def main() -> None:
     mod_cfg = load_yaml(args.mod_config)
     demod_cfg = load_yaml(args.demod_config)
     ensure_distinct_control_ports(mod_cfg, demod_cfg)
-    configure_measurement(mod_cfg, run_id, run_dir, args.payload_bytes, args.prbs_seed, args.packets_per_point)
-    configure_measurement(demod_cfg, run_id, run_dir, args.payload_bytes, args.prbs_seed, args.packets_per_point)
+    configure_measurement(
+        mod_cfg, run_id, run_dir, args.payload_bytes, args.prbs_seed, args.packets_per_point
+    )
+    configure_measurement(
+        demod_cfg, run_id, run_dir, args.payload_bytes, args.prbs_seed, args.packets_per_point
+    )
     demod_cfg["rx_agc_enable"] = False
     if args.rx_gain is not None:
         demod_cfg["rx_gain"] = float(args.rx_gain)

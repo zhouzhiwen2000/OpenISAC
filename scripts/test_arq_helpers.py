@@ -8,6 +8,7 @@ Build & run:
     g++ -std=c++17 -I../include -o test_arq_helpers test_arq_helpers.cpp -lfftw3f
     ./test_arq_helpers
 """
+
 import subprocess
 import sys
 import tempfile
@@ -752,6 +753,7 @@ int main() {
 }
 """
 
+
 def main():
     repo_root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="openisac-arq-test-") as tmp:
@@ -761,10 +763,16 @@ def main():
         test_cpp.write_text(TEST_SOURCE)
 
         build_cmd = [
-            "g++", "-std=c++17", "-O2",
+            "g++",
+            "-std=c++17",
+            "-O2",
             f"-I{repo_root / 'include'}",
-            "-o", str(test_bin), str(test_cpp), str(repo_root / "src" / "AsyncLogger.cpp"),
-            "-lfftw3f", "-lpthread"
+            "-o",
+            str(test_bin),
+            str(test_cpp),
+            str(repo_root / "src" / "AsyncLogger.cpp"),
+            "-lfftw3f",
+            "-lpthread",
         ]
         print(f"Building: {' '.join(build_cmd)}")
         result = subprocess.run(build_cmd, capture_output=True, text=True, timeout=60)
@@ -779,6 +787,7 @@ def main():
             print(f"STDERR:\n{result.stderr}")
 
         return result.returncode
+
 
 if __name__ == "__main__":
     sys.exit(main())

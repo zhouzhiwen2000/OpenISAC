@@ -40,14 +40,22 @@ inline uhd::tx_metadata_t to_uhd(const TxMetadata& m) {
 
 inline RxError rx_error_from_uhd(uhd::rx_metadata_t::error_code_t code) {
     switch (code) {
-        case uhd::rx_metadata_t::ERROR_CODE_NONE: return RxError::None;
-        case uhd::rx_metadata_t::ERROR_CODE_TIMEOUT: return RxError::Timeout;
-        case uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND: return RxError::LateCommand;
-        case uhd::rx_metadata_t::ERROR_CODE_BROKEN_CHAIN: return RxError::BrokenChain;
-        case uhd::rx_metadata_t::ERROR_CODE_OVERFLOW: return RxError::Overflow;
-        case uhd::rx_metadata_t::ERROR_CODE_ALIGNMENT: return RxError::Alignment;
-        case uhd::rx_metadata_t::ERROR_CODE_BAD_PACKET: return RxError::BadPacket;
-        default: return RxError::BadPacket;
+    case uhd::rx_metadata_t::ERROR_CODE_NONE:
+        return RxError::None;
+    case uhd::rx_metadata_t::ERROR_CODE_TIMEOUT:
+        return RxError::Timeout;
+    case uhd::rx_metadata_t::ERROR_CODE_LATE_COMMAND:
+        return RxError::LateCommand;
+    case uhd::rx_metadata_t::ERROR_CODE_BROKEN_CHAIN:
+        return RxError::BrokenChain;
+    case uhd::rx_metadata_t::ERROR_CODE_OVERFLOW:
+        return RxError::Overflow;
+    case uhd::rx_metadata_t::ERROR_CODE_ALIGNMENT:
+        return RxError::Alignment;
+    case uhd::rx_metadata_t::ERROR_CODE_BAD_PACKET:
+        return RxError::BadPacket;
+    default:
+        return RxError::BadPacket;
     }
 }
 
@@ -64,32 +72,47 @@ inline void fill_rx_metadata(const uhd::rx_metadata_t& um, RxMetadata& m) {
 
 inline AsyncEvent async_event_from_uhd(uhd::async_metadata_t::event_code_t code) {
     switch (code) {
-        case uhd::async_metadata_t::EVENT_CODE_BURST_ACK: return AsyncEvent::BurstAck;
-        case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW: return AsyncEvent::Underflow;
-        case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW_IN_PACKET: return AsyncEvent::UnderflowInPacket;
-        case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR: return AsyncEvent::SeqError;
-        case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR_IN_BURST: return AsyncEvent::SeqErrorInBurst;
-        case uhd::async_metadata_t::EVENT_CODE_TIME_ERROR: return AsyncEvent::TimeError;
-        case uhd::async_metadata_t::EVENT_CODE_USER_PAYLOAD: return AsyncEvent::UserPayload;
-        default: return AsyncEvent::Unknown;
+    case uhd::async_metadata_t::EVENT_CODE_BURST_ACK:
+        return AsyncEvent::BurstAck;
+    case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW:
+        return AsyncEvent::Underflow;
+    case uhd::async_metadata_t::EVENT_CODE_UNDERFLOW_IN_PACKET:
+        return AsyncEvent::UnderflowInPacket;
+    case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR:
+        return AsyncEvent::SeqError;
+    case uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR_IN_BURST:
+        return AsyncEvent::SeqErrorInBurst;
+    case uhd::async_metadata_t::EVENT_CODE_TIME_ERROR:
+        return AsyncEvent::TimeError;
+    case uhd::async_metadata_t::EVENT_CODE_USER_PAYLOAD:
+        return AsyncEvent::UserPayload;
+    default:
+        return AsyncEvent::Unknown;
     }
 }
 
 inline uhd::stream_cmd_t::stream_mode_t to_uhd(StreamMode mode) {
     switch (mode) {
-        case StreamMode::StartContinuous: return uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS;
-        case StreamMode::StopContinuous: return uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS;
-        case StreamMode::NumSampsAndDone: return uhd::stream_cmd_t::STREAM_MODE_NUM_SAMPS_AND_DONE;
-        case StreamMode::NumSampsAndMore: return uhd::stream_cmd_t::STREAM_MODE_NUM_SAMPS_AND_MORE;
+    case StreamMode::StartContinuous:
+        return uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS;
+    case StreamMode::StopContinuous:
+        return uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS;
+    case StreamMode::NumSampsAndDone:
+        return uhd::stream_cmd_t::STREAM_MODE_NUM_SAMPS_AND_DONE;
+    case StreamMode::NumSampsAndMore:
+        return uhd::stream_cmd_t::STREAM_MODE_NUM_SAMPS_AND_MORE;
     }
     return uhd::stream_cmd_t::STREAM_MODE_START_CONTINUOUS;
 }
 
 inline uhd::tune_request_t::policy_t to_uhd(TunePolicy p) {
     switch (p) {
-        case TunePolicy::None: return uhd::tune_request_t::POLICY_NONE;
-        case TunePolicy::Auto: return uhd::tune_request_t::POLICY_AUTO;
-        case TunePolicy::Manual: return uhd::tune_request_t::POLICY_MANUAL;
+    case TunePolicy::None:
+        return uhd::tune_request_t::POLICY_NONE;
+    case TunePolicy::Auto:
+        return uhd::tune_request_t::POLICY_AUTO;
+    case TunePolicy::Manual:
+        return uhd::tune_request_t::POLICY_MANUAL;
     }
     return uhd::tune_request_t::POLICY_AUTO;
 }
@@ -116,7 +139,8 @@ inline uhd::stream_args_t to_uhd(const StreamArgs& args) {
     uhd::stream_args_t ua(args.cpu_format, args.wire_format);
     ua.channels = args.channels;
     for (const auto& kv : args.args) {
-        if (kv.first == "sim_suffix") continue;  // sim-only hint; not a UHD arg
+        if (kv.first == "sim_suffix")
+            continue; // sim-only hint; not a UHD arg
         ua.args[kv.first] = kv.second;
     }
     return ua;
@@ -131,15 +155,13 @@ public:
     size_t num_channels() const override { return _s->get_num_channels(); }
     size_t max_num_samps() const override { return _s->get_max_num_samps(); }
 
-    size_t send(const sample_t* buff, size_t nsamps, const TxMetadata& md,
-                double timeout) override {
+    size_t send(const sample_t* buff, size_t nsamps, const TxMetadata& md, double timeout) override {
         static const sample_t dummy{0.0f, 0.0f};
         const void* b = buff ? static_cast<const void*>(buff) : static_cast<const void*>(&dummy);
         return _s->send(b, nsamps, to_uhd(md), timeout);
     }
 
-    size_t send(const sc16_t* buff, size_t nsamps, const TxMetadata& md,
-                double timeout) override {
+    size_t send(const sc16_t* buff, size_t nsamps, const TxMetadata& md, double timeout) override {
         static const sc16_t dummy{0, 0};
         const void* b = buff ? static_cast<const void*>(buff) : static_cast<const void*>(&dummy);
         return _s->send(b, nsamps, to_uhd(md), timeout);
@@ -147,7 +169,8 @@ public:
 
     bool recv_async_msg(AsyncMetadata& md, double timeout) override {
         uhd::async_metadata_t um;
-        if (!_s->recv_async_msg(um, timeout)) return false;
+        if (!_s->recv_async_msg(um, timeout))
+            return false;
         md.event_code = async_event_from_uhd(um.event_code);
         md.channel = um.channel;
         md.has_time_spec = um.has_time_spec;
@@ -166,8 +189,7 @@ public:
     size_t num_channels() const override { return _s->get_num_channels(); }
     size_t max_num_samps() const override { return _s->get_max_num_samps(); }
 
-    size_t recv(sample_t* buff, size_t nsamps, RxMetadata& md, double timeout,
-                bool one_packet) override {
+    size_t recv(sample_t* buff, size_t nsamps, RxMetadata& md, double timeout, bool one_packet) override {
         uhd::rx_metadata_t um;
         void* b = buff;
         const size_t got = _s->recv(b, nsamps, um, timeout, one_packet);
@@ -193,13 +215,15 @@ class UhdDevice : public IDevice {
 public:
     explicit UhdDevice(const DeviceConfig& cfg) {
         _usrp = uhd::usrp::multi_usrp::make(cfg.device_args);
-        if (!cfg.clock_source.empty()) _usrp->set_clock_source(cfg.clock_source);
-        if (!cfg.time_source.empty()) _usrp->set_time_source(cfg.time_source);
+        if (!cfg.clock_source.empty())
+            _usrp->set_clock_source(cfg.clock_source);
+        if (!cfg.time_source.empty())
+            _usrp->set_time_source(cfg.time_source);
     }
 
     bool supports(Capability cap) const override {
         (void)cap;
-        return true;  // a real USRP supports every modeled capability
+        return true; // a real USRP supports every modeled capability
     }
 
     void set_clock_source(const std::string& s) override { _usrp->set_clock_source(s); }
@@ -229,9 +253,7 @@ public:
         const auto r = _usrp->get_rx_gain_range(chan);
         return GainRange{r.start(), r.stop(), r.step()};
     }
-    void set_rx_antenna(const std::string& ant, size_t chan) override {
-        _usrp->set_rx_antenna(ant, chan);
-    }
+    void set_rx_antenna(const std::string& ant, size_t chan) override { _usrp->set_rx_antenna(ant, chan); }
 
     TuneResult set_tx_freq(const TuneRequest& req, size_t chan) override {
         return from_uhd(_usrp->set_tx_freq(to_uhd(req), chan));
@@ -273,14 +295,15 @@ std::map<std::string, RegistryEntry>& registry() {
     return r;
 }
 
-}  // namespace
+} // namespace
 
 IDevicePtr make_device(const DeviceConfig& cfg) {
     if (cfg.backend != "uhd" && cfg.backend != "sim" && cfg.backend != "xr1710g")
         throw std::invalid_argument("Unknown radio backend: " + cfg.backend);
     // Read-only consumers have independent cursors and never share a hardware
     // controller. UHD/SIM retain their existing per-process device registry.
-    if (cfg.backend == "xr1710g") return make_xr1710g_device(cfg);
+    if (cfg.backend == "xr1710g")
+        return make_xr1710g_device(cfg);
     const bool is_sim = (cfg.backend == "sim");
     const std::string key = cfg.backend + "|" + (is_sim ? cfg.sim_session : cfg.device_args);
 
@@ -294,17 +317,16 @@ IDevicePtr make_device(const DeviceConfig& cfg) {
                 (!cfg.time_source.empty() && cfg.time_source != e.time_source)) {
                 throw std::runtime_error(
                     "Clock/time source conflict on shared device (" + cfg.device_args +
-                    "): existing clock='" + e.clock_source + "', requested clock='" +
-                    cfg.clock_source + "', existing time='" + e.time_source +
-                    "', requested time='" + cfg.time_source +
+                    "): existing clock='" + e.clock_source + "', requested clock='" + cfg.clock_source +
+                    "', existing time='" + e.time_source + "', requested time='" + cfg.time_source +
                     "'. Use distinct device_args if different REF/PPS sources are required.");
             }
         }
         return it->second.device;
     }
 
-    IDevicePtr dev = is_sim ? make_sim_device(cfg)
-                            : std::static_pointer_cast<IDevice>(std::make_shared<UhdDevice>(cfg));
+    IDevicePtr dev =
+        is_sim ? make_sim_device(cfg) : std::static_pointer_cast<IDevice>(std::make_shared<UhdDevice>(cfg));
     reg.emplace(key, RegistryEntry{dev, cfg.clock_source, cfg.time_source});
     return dev;
 }
@@ -315,4 +337,4 @@ void set_thread_priority(float priority, bool realtime) {
     uhd::set_thread_priority_safe(priority, realtime);
 }
 
-}  // namespace radio
+} // namespace radio

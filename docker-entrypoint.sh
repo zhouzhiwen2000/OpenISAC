@@ -18,12 +18,21 @@ CPU numbers in YAML are host CPU IDs. Use scripts/docker_run.sh for host network
 real-time limits and USB access. Mount external configuration read-only.
 HELP
 }
-if [[ $# -eq 0 || "$1" == --help || "$1" == -h ]]; then usage; exit 0; fi
+if [[ $# -eq 0 || "$1" == --help || "$1" == -h ]]; then
+    usage
+    exit 0
+fi
 target="$1"
 shift
 case "$target" in
-    bs|BS) target=BS; role=BS ;;
-    ue|UE) target=UE; role=UE ;;
+    bs | BS)
+        target=BS
+        role=BS
+        ;;
+    ue | UE)
+        target=UE
+        role=UE
+        ;;
     usrp-check) exec python3 "$app_home/docker_uhd_prepare.py" "$@" ;;
     doctor) exec python3 "$app_home/docker_preflight.py" "$@" ;;
     *) exec "$target" "$@" ;;
@@ -34,18 +43,28 @@ if [[ ! -x "$binary" ]]; then
     exit 127
 fi
 profile="${OPENISAC_PROFILE:-x310}"
-case "${1:-}" in x310|b210|sim|sim-duplex) profile="$1"; shift ;; esac
+case "${1:-}" in x310 | b210 | sim | sim-duplex)
+    profile="$1"
+    shift
+    ;;
+esac
 case "$profile" in
-    x310|X310) suffix=X310 ;; b210|B210) suffix=B210 ;;
+    x310 | X310) suffix=X310 ;; b210 | B210) suffix=B210 ;;
     sim) suffix=Sim ;; sim-duplex) suffix=Sim_Duplex ;;
-    *) echo "Unknown profile: $profile" >&2; exit 2 ;;
+    *)
+        echo "Unknown profile: $profile" >&2
+        exit 2
+        ;;
 esac
 mkdir -p "$run_dir"
 cd "$run_dir"
 runtime_yaml="$role.yaml"
 source_config="${OPENISAC_CONFIG:-$app_home/config/${role}_${suffix}.yaml}"
 if [[ -n "${OPENISAC_CONFIG:-}" || ! -f "$runtime_yaml" || "${OPENISAC_REFRESH_CONFIG:-0}" == 1 ]]; then
-    if [[ ! -f "$source_config" ]]; then echo "Config file not found: $source_config" >&2; exit 2; fi
+    if [[ ! -f "$source_config" ]]; then
+        echo "Config file not found: $source_config" >&2
+        exit 2
+    fi
     if [[ ! "$source_config" -ef "$runtime_yaml" ]]; then
         config_tmp=$(mktemp "$run_dir/.${role}.yaml.XXXXXX")
         trap 'rm -f "$config_tmp"' EXIT

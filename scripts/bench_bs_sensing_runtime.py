@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Benchmark monostatic sensing on BS with runtime STRD/SKIP/MTI control."""
+
 from __future__ import annotations
 
 import argparse
@@ -149,10 +150,10 @@ def _wait_for_mode_apply(
         text = log_bytes.decode(errors="ignore")
         for match in _APPLIED_RE.finditer(text):
             if (
-                int(match.group(1)) == channel_id and
-                int(match.group(2)) == stride and
-                int(match.group(3)) == int(mti) and
-                int(match.group(4)) == int(skip)
+                int(match.group(1)) == channel_id
+                and int(match.group(2)) == stride
+                and int(match.group(3)) == int(mti)
+                and int(match.group(4)) == int(skip)
             ):
                 return time.time(), log_bytes
         time.sleep(0.2)
@@ -185,16 +186,18 @@ def _parse_profile_reports(log_bytes: bytes, channel_id: int = 0) -> list[dict[s
     for match in _PROFILE_RE.finditer(text):
         if int(match.group(1)) != channel_id:
             continue
-        reports.append({
-            "gather_us": float(match.group(2)),
-            "prep_us": float(match.group(3)),
-            "chest_shift_us": float(match.group(4)),
-            "mti_us": float(match.group(5)),
-            "fft_us": float(match.group(6)),
-            "send_us": float(match.group(7)),
-            "total_us": float(match.group(8)),
-            "profile_batch_count": float(match.group(9)),
-        })
+        reports.append(
+            {
+                "gather_us": float(match.group(2)),
+                "prep_us": float(match.group(3)),
+                "chest_shift_us": float(match.group(4)),
+                "mti_us": float(match.group(5)),
+                "fft_us": float(match.group(6)),
+                "send_us": float(match.group(7)),
+                "total_us": float(match.group(8)),
+                "profile_batch_count": float(match.group(9)),
+            }
+        )
     return reports
 
 
@@ -228,7 +231,9 @@ def _std(reports: list[dict[str, float]], key: str) -> float:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Benchmark BS monostatic sensing with runtime control changes.")
+    parser = argparse.ArgumentParser(
+        description="Benchmark BS monostatic sensing with runtime control changes."
+    )
     parser.add_argument("--build-dir", type=Path, default=Path("build"))
     parser.add_argument(
         "--mod-config",
@@ -380,12 +385,34 @@ def main() -> None:
 
                     write_csv(
                         thread_csv,
-                        ["run_id", "case_id", "pid", "tid", "comm", "allowed_cpus", "last_processor", "role", "avg_cpu_pct", "peak_cpu_pct", "samples"],
+                        [
+                            "run_id",
+                            "case_id",
+                            "pid",
+                            "tid",
+                            "comm",
+                            "allowed_cpus",
+                            "last_processor",
+                            "role",
+                            "avg_cpu_pct",
+                            "peak_cpu_pct",
+                            "samples",
+                        ],
                         thread_rows,
                     )
                     write_csv(
                         role_csv,
-                        ["run_id", "case_id", "pid", "allowed_cpus", "role", "avg_cpu_pct", "peak_cpu_pct", "thread_count", "threads"],
+                        [
+                            "run_id",
+                            "case_id",
+                            "pid",
+                            "allowed_cpus",
+                            "role",
+                            "avg_cpu_pct",
+                            "peak_cpu_pct",
+                            "thread_count",
+                            "threads",
+                        ],
                         role_rows,
                     )
                     apply_log.write_bytes(apply_logs)
@@ -396,42 +423,44 @@ def main() -> None:
                         "bs:sensing_process_loop_ch0",
                     )
 
-                    summary_rows.append({
-                        "run_id": run_id,
-                        "case_id": case_id,
-                        "sample_rate": args.sample_rate,
-                        "fft_size": args.fft_size,
-                        "strd": stride,
-                        "skip": int(skip),
-                        "mti": int(mti),
-                        "profile_reports": len(reports),
-                        "sensing_thread_avg_cpu_pct": sensing_avg_cpu,
-                        "sensing_thread_peak_cpu_pct": sensing_peak_cpu,
-                        "avg_gather_us": _avg(reports, "gather_us"),
-                        "std_gather_us": _std(reports, "gather_us"),
-                        "avg_prep_us": _avg(reports, "prep_us"),
-                        "std_prep_us": _std(reports, "prep_us"),
-                        "avg_chest_shift_us": _avg(reports, "chest_shift_us"),
-                        "std_chest_shift_us": _std(reports, "chest_shift_us"),
-                        "avg_mti_us": _avg(reports, "mti_us"),
-                        "std_mti_us": _std(reports, "mti_us"),
-                        "avg_fft_us": _avg(reports, "fft_us"),
-                        "std_fft_us": _std(reports, "fft_us"),
-                        "avg_send_us": _avg(reports, "send_us"),
-                        "std_send_us": _std(reports, "send_us"),
-                        "avg_total_us": _avg(reports, "total_us"),
-                        "std_total_us": _std(reports, "total_us"),
-                        "avg_profile_batch_count": _avg(reports, "profile_batch_count"),
-                        "paired_rx_queue_full": drop_counts["paired_rx_queue_full"],
-                        "paired_tx_queue_full": drop_counts["paired_tx_queue_full"],
-                        "drop_rx_seq_mismatch": drop_counts["drop_rx_seq_mismatch"],
-                        "drop_tx_seq_mismatch": drop_counts["drop_tx_seq_mismatch"],
-                        "drop_events_total": drop_counts["drop_events_total"],
-                        "thread_cpu_summary": str(thread_csv),
-                        "thread_role_cpu_summary": str(role_csv),
-                        "apply_log": str(apply_log),
-                        "sample_log": str(sample_log),
-                    })
+                    summary_rows.append(
+                        {
+                            "run_id": run_id,
+                            "case_id": case_id,
+                            "sample_rate": args.sample_rate,
+                            "fft_size": args.fft_size,
+                            "strd": stride,
+                            "skip": int(skip),
+                            "mti": int(mti),
+                            "profile_reports": len(reports),
+                            "sensing_thread_avg_cpu_pct": sensing_avg_cpu,
+                            "sensing_thread_peak_cpu_pct": sensing_peak_cpu,
+                            "avg_gather_us": _avg(reports, "gather_us"),
+                            "std_gather_us": _std(reports, "gather_us"),
+                            "avg_prep_us": _avg(reports, "prep_us"),
+                            "std_prep_us": _std(reports, "prep_us"),
+                            "avg_chest_shift_us": _avg(reports, "chest_shift_us"),
+                            "std_chest_shift_us": _std(reports, "chest_shift_us"),
+                            "avg_mti_us": _avg(reports, "mti_us"),
+                            "std_mti_us": _std(reports, "mti_us"),
+                            "avg_fft_us": _avg(reports, "fft_us"),
+                            "std_fft_us": _std(reports, "fft_us"),
+                            "avg_send_us": _avg(reports, "send_us"),
+                            "std_send_us": _std(reports, "send_us"),
+                            "avg_total_us": _avg(reports, "total_us"),
+                            "std_total_us": _std(reports, "total_us"),
+                            "avg_profile_batch_count": _avg(reports, "profile_batch_count"),
+                            "paired_rx_queue_full": drop_counts["paired_rx_queue_full"],
+                            "paired_tx_queue_full": drop_counts["paired_tx_queue_full"],
+                            "drop_rx_seq_mismatch": drop_counts["drop_rx_seq_mismatch"],
+                            "drop_tx_seq_mismatch": drop_counts["drop_tx_seq_mismatch"],
+                            "drop_events_total": drop_counts["drop_events_total"],
+                            "thread_cpu_summary": str(thread_csv),
+                            "thread_role_cpu_summary": str(role_csv),
+                            "apply_log": str(apply_log),
+                            "sample_log": str(sample_log),
+                        }
+                    )
 
                     print(
                         f"{case_id}: reports={len(reports)}"
