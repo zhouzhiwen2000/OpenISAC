@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-01 - 项目署名与引用规范
+
+中英文 README 新增东南大学曾勇教授课题组的开发署名、官网徽章和论文 BibTeX 条目，明确第三方在宣传材料、媒体报道和集成文档中必须保留课题组署名及官网链接。
+
 ## 2026-11-29 - 贡献者开发环境与源码检查
 
 新增独立的贡献者开发依赖和贡献指南。`make format-install` 安装固定版本工具，`make format` 整理源码，`make format-check` 检查全库或相对指定 Git 版本的改动。新增的 Python 和主机 C++ 标识符可用 `make naming-check` 检查。

@@ -8,6 +8,11 @@
 
 # OpenISAC
 
+[![课题组官网：www.yzgroup.top](https://img.shields.io/badge/Official_Group_Website-www.yzgroup.top-00695C)](https://www.yzgroup.top)
+
+**OpenISAC 由东南大学曾勇教授课题组（Prof. Yong Zeng's Research Group, Southeast University）开发。**<br>
+课题组官网：**[www.yzgroup.top](https://www.yzgroup.top)**
+
 [English Version](README.md) | [更新日志](CHANGELOG.md)
 
 OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平台，重点服务于学术研究和 PHY 层快速迭代。
@@ -84,13 +89,33 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 - 需要构建兼容 Wi-Fi/NR 的系统
 - 需要完整 MAC/协议栈、互操作性或面向认证的行为
 
-## 引用
+## 引用与署名
 
-我们的论文已正式发表于 **IEEE Internet of Things Journal**。如果您觉得这个仓库有用，请引用：
+在科研、演示、商业或宣传材料中使用 **OpenISAC** 时，请注明开发团队为 **东南大学曾勇教授课题组（Prof. Yong Zeng's Research Group, Southeast University）**，附上课题组官网链接 **[www.yzgroup.top](https://www.yzgroup.top)**，并引用以下论文。
 
 > Z. Zhou, C. Zhang, X. Xu, and Y. Zeng, "OpenISAC: An Open-Source Real-Time Experimentation Platform for OFDM-ISAC," *IEEE Internet of Things Journal*, vol. 13, no. 17, pp. 41254–41269, Sept. 1, 2026, doi: 10.1109/JIOT.2026.3710751.
 >
 > [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/pdf/2601.03535)]
+
+```bibtex
+@article{zhou2026openisac,
+  title = {{OpenISAC}: An Open-Source Real-Time Experimentation Platform for {OFDM-ISAC}},
+  author = {Zhou, Zhiwen and Zhang, Chaoyue and Xu, Xiaoli and Zeng, Yong},
+  journal = {IEEE Internet of Things Journal},
+  year = {2026},
+  volume = {13},
+  number = {17},
+  pages = {41254--41269},
+  month = sep,
+  doi = {10.1109/JIOT.2026.3710751}
+}
+```
+
+## 许可证
+
+OpenISAC 采用 [BSD 2-Clause 许可证](LICENSE)。再分发源代码时，必须保留原版权声明、许可条件和免责声明。再分发二进制文件时，必须在随附文档或其他材料中载明上述内容。
+
+按本项目的署名规范，第三方必须在宣传材料、媒体报道以及集成 OpenISAC 的产品或系统文档中保留[课题组署名和官网链接](#引用与署名)。
 
 ## 作者
 

@@ -8,6 +8,11 @@
 
 # OpenISAC
 
+[![Official Group Website: www.yzgroup.top](https://img.shields.io/badge/Official_Group_Website-www.yzgroup.top-00695C)](https://www.yzgroup.top)
+
+**Developed by Prof. Yong Zeng's Research Group, Southeast University (东南大学曾勇教授课题组).**<br>
+Official Group Website: **[www.yzgroup.top](https://www.yzgroup.top)**
+
 [中文版本](README_zh.md) | [Changelog](CHANGELOG.md)
 
 OpenISAC is a real-time OFDM platform for integrated sensing and communication (ISAC), built for academic experiments and rapid PHY iteration.
@@ -84,13 +89,33 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 - Building a Wi-Fi/NR-compatible system
 - Requiring full MAC/stack behavior, interoperability, or certification-oriented behavior
 
-## Citation
+## Citation & Attribution
 
-Our paper is published in **IEEE Internet of Things Journal**. If you find this repository useful, please cite it:
+If you use **OpenISAC** in your research, demonstrations, or commercial/promotional materials, please explicitly credit **Prof. Yong Zeng's Research Group, Southeast University (东南大学曾勇教授课题组)** with a link to our website (**[www.yzgroup.top](https://www.yzgroup.top)**) and cite our paper.
 
 > Z. Zhou, C. Zhang, X. Xu, and Y. Zeng, "OpenISAC: An Open-Source Real-Time Experimentation Platform for OFDM-ISAC," *IEEE Internet of Things Journal*, vol. 13, no. 17, pp. 41254–41269, Sept. 1, 2026, doi: 10.1109/JIOT.2026.3710751.
 >
 > [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/pdf/2601.03535)]
+
+```bibtex
+@article{zhou2026openisac,
+  title = {{OpenISAC}: An Open-Source Real-Time Experimentation Platform for {OFDM-ISAC}},
+  author = {Zhou, Zhiwen and Zhang, Chaoyue and Xu, Xiaoli and Zeng, Yong},
+  journal = {IEEE Internet of Things Journal},
+  year = {2026},
+  volume = {13},
+  number = {17},
+  pages = {41254--41269},
+  month = sep,
+  doi = {10.1109/JIOT.2026.3710751}
+}
+```
+
+## License
+
+OpenISAC is distributed under the [BSD 2-Clause License](LICENSE). Source redistributions must retain the copyright notice, license conditions, and disclaimer. Binary redistributions must reproduce them in the accompanying documentation or other materials.
+
+The project's attribution policy requires third parties to retain the [group credit and website link](#citation--attribution) in promotional materials, media coverage, and documentation for products or systems that integrate OpenISAC.
 
 ## Authors
 
