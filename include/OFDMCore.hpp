@@ -3660,11 +3660,17 @@ public:
         }
     }
 
-    /**
-     * @brief Channel estimation with conjugate multiplication and in-place FFT shift.
-     * For mono-static sensing where TX symbols have unit magnitude.
-     * Operates on internal channel buffer.
-     */
+    /** @brief Least-squares sensing channel on one RE, with zero output for an unexcited carrier. */
+    static std::complex<float> estimate_sensing_bin(std::complex<float> rx, std::complex<float> tx) {
+        const float power = std::norm(tx);
+        if (power == 0.0f)
+            return {};
+        const float scale = 1.0f / power;
+        return {(rx.real() * tx.real() + rx.imag() * tx.imag()) * scale,
+                (rx.imag() * tx.real() - rx.real() * tx.imag()) * scale};
+    }
+
+    /** @brief Estimate Y conj(X) / |X|² on each occupied RE and FFT-shift the result in place. */
     void channel_estimate_with_shift(const std::vector<AlignedVector>& tx_symbols, size_t symbol_count = 0) {
         const size_t fft_size = _params.fft_size;
         const size_t half_size = fft_size / 2;
@@ -3675,28 +3681,19 @@ public:
             auto* __restrict__ ch_data = _channel_buffer.data() + i * _params.range_fft_size;
             const auto* __restrict__ tx_data = tx_symbols[i].data();
 
-// Combined: channel estimation with multiplication + FFT shift
-#pragma omp simd simdlen(16) aligned(ch_data, tx_data : 64)
-            for (size_t k = 0; k < half_size; ++k) {
-                // First half
-                float ch_real = ch_data[k].real();
-                float ch_imag = ch_data[k].imag();
-                float tx_real = tx_data[k].real();
-                float tx_imag = tx_data[k].imag();
-
-                float est_real = ch_real * tx_real + ch_imag * tx_imag;
-                float est_imag = ch_imag * tx_real - ch_real * tx_imag;
-
-                // Second half
-                float ch2_real = ch_data[k + half_size].real();
-                float ch2_imag = ch_data[k + half_size].imag();
-                float tx2_real = tx_data[k + half_size].real();
-                float tx2_imag = tx_data[k + half_size].imag();
-
-                // FFT shift: swap halves
-                ch_data[k] = std::complex<float>(ch2_real * tx2_real + ch2_imag * tx2_imag,
-                                                 ch2_imag * tx2_real - ch2_real * tx2_imag);
-                ch_data[k + half_size] = std::complex<float>(est_real, est_imag);
+            if (fft_size % 2 == 0) {
+#pragma omp simd simdlen(16) aligned(tx_data : 64)
+                for (size_t k = 0; k < half_size; ++k) {
+                    const auto first = estimate_sensing_bin(ch_data[k], tx_data[k]);
+                    ch_data[k] = estimate_sensing_bin(ch_data[k + half_size], tx_data[k + half_size]);
+                    ch_data[k + half_size] = first;
+                }
+            } else {
+                // A regular compact mask may select an odd number of subcarriers.
+#pragma omp simd simdlen(16) aligned(tx_data : 64)
+                for (size_t k = 0; k < fft_size; ++k)
+                    ch_data[k] = estimate_sensing_bin(ch_data[k], tx_data[k]);
+                std::rotate(ch_data, ch_data + fft_size - half_size, ch_data + fft_size);
             }
             if (_params.range_fft_size > fft_size) {
                 std::fill(ch_data + fft_size, ch_data + _params.range_fft_size,

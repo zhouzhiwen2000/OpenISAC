@@ -168,6 +168,41 @@ void test_stride_larger_than_frame() {
     channel.stop_bistatic();
 }
 
+void test_sensing_ls() {
+    const float q = 1.0f / std::sqrt(10.0f);
+    const std::complex<float> refs[] = {
+        {q, -q}, {-3 * q, q}, {3 * q, -3 * q}, std::polar(1.0f, 0.7853982f), {}};
+    constexpr size_t rows = 5;
+    for (size_t bins : {1u, 64u, 65u}) {
+        const size_t stride = 80;
+        SensingProcessor processor({bins, stride, rows, rows});
+        std::vector<AlignedVector> tx(rows, AlignedVector(bins));
+        auto& buffer = processor.channel_buffer();
+        std::fill(buffer.begin(), buffer.end(), std::complex<float>(9.0f, -7.0f));
+        for (size_t row = 0; row < rows; ++row) {
+            for (size_t k = 0; k < bins; ++k) {
+                const auto x = refs[(row + k) % rows];
+                tx[row][k] = x;
+                if (x != std::complex<float>{})
+                    buffer[row * stride + k] = x * std::complex<float>(0.25f + k * 0.01f, -0.75f);
+            }
+        }
+        processor.channel_estimate_with_shift(tx);
+        for (size_t row = 0; row < rows; ++row) {
+            for (size_t k = 0; k < bins; ++k) {
+                const size_t shifted = (k + bins / 2) % bins;
+                const auto h = tx[row][k] == std::complex<float>{}
+                                   ? std::complex<float>{}
+                                   : std::complex<float>(0.25f + k * 0.01f, -0.75f);
+                require(raw_fft_bin_to_shifted_index(k, bins) == shifted, "Incorrect calibration bin");
+                require(std::abs(buffer[row * stride + shifted] - h) < 2e-6f, "Sensing LS estimate failed");
+            }
+            for (size_t k = bins; k < stride; ++k)
+                require(buffer[row * stride + k] == std::complex<float>{}, "Sensing padding was not cleared");
+        }
+    }
+}
+
 void test_mti_history() {
     SensingProcessor used({64, 64, 2, 2});
     SensingProcessor fresh({64, 64, 2, 2});
@@ -447,6 +482,7 @@ int main() {
         test_phase_config();
         test_stride_larger_than_frame();
         test_mti_history();
+        test_sensing_ls();
         std::cout << "Bistatic timeline restart, pending controls, sparse stride and MTI checks passed\n";
         return 0;
     } catch (const std::exception& error) {

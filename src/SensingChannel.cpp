@@ -2256,7 +2256,8 @@ void SensingChannel::_process_compact_monostatic_frame(const AlignedVector& rx_f
         const size_t end = layout.selected_symbol_offsets[row + 1];
         for (size_t idx = begin; idx < end; ++idx) {
             const size_t sc = static_cast<size_t>(layout.flat_subcarrier_indices[idx]);
-            compact_output[idx] = _compute.demod_fft_out[sc] * std::conj(tx_symbol[sc]);
+            compact_output[idx] =
+                SensingProcessor::estimate_sensing_bin(_compute.demod_fft_out[sc], tx_symbol[sc]);
         }
     }
 
@@ -2295,7 +2296,7 @@ void SensingChannel::_process_compact_bistatic_frame(const SensingFrame& frame,
         const size_t end = layout.selected_symbol_offsets[row + 1];
         for (size_t idx = begin; idx < end; ++idx) {
             const size_t sc = static_cast<size_t>(layout.flat_subcarrier_indices[idx]);
-            compact_output[idx] = rx_symbol[sc] * std::conj(tx_symbol[sc]);
+            compact_output[idx] = SensingProcessor::estimate_sensing_bin(rx_symbol[sc], tx_symbol[sc]);
         }
     }
 

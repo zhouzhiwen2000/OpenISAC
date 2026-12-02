@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-02 - 感知信道估计按发射符号功率归一化
+
+单站和双站感知对每个有效子载波按实际发射或重建的参考符号功率做归一化，避免 16QAM 等非恒模星座的幅度变化进入距离–多普勒谱。零参考子载波输出零。
+
 ## 2026-12-01 - 项目署名与引用规范
 
 中英文 README 新增东南大学曾勇教授课题组的开发署名、官网徽章和论文 BibTeX 条目，明确第三方在宣传材料、媒体报道和集成文档中必须保留课题组署名及官网链接。

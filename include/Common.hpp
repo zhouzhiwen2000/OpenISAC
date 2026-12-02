@@ -1830,7 +1830,8 @@ inline uint16_t float32_to_half_ieee_bits(float value) {
 
 inline size_t raw_fft_bin_to_shifted_index(size_t subcarrier_index, size_t fft_size) {
     const size_t half_fft = fft_size / 2;
-    return (subcarrier_index < half_fft) ? (subcarrier_index + half_fft) : (subcarrier_index - half_fft);
+    const size_t split = fft_size - half_fft;
+    return subcarrier_index < split ? subcarrier_index + half_fft : subcarrier_index - split;
 }
 
 inline uint32_t sensing_mask_hash_from_layout(size_t num_symbols, size_t fft_size,
