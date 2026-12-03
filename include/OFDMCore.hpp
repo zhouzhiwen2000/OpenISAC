@@ -1122,10 +1122,12 @@ private:
         }
     }
 
+    using BchSyndromes = std::array<uint8_t, 2 * kMiniHeaderBchT>;
     struct BchTables {
         std::array<uint8_t, 127> exp{};
         std::array<int16_t, 128> log{};
         std::array<uint8_t, 64> generator{};
+        std::array<BchSyndromes, kMiniHeaderBchBits> syndrome_columns{};
     };
 
     static int header_bit(uint64_t word, size_t bit_idx) {
@@ -1153,6 +1155,12 @@ private:
             }
             if (value != 1) {
                 throw std::runtime_error("BCH GF(2^7) primitive polynomial order check failed.");
+            }
+            // Each set bit contributes one fixed column to all BCH syndromes.
+            for (size_t pos = 0; pos < t.syndrome_columns.size(); ++pos) {
+                auto& column = t.syndrome_columns[pos];
+                for (size_t j = 0; j < column.size(); ++j)
+                    column[j] = t.exp[((j + 1) * pos) % 127];
             }
 
             auto gf_mul_local = [&t](uint8_t a, uint8_t b) -> uint8_t {
@@ -1260,18 +1268,14 @@ private:
         return code_bits;
     }
 
-    static std::array<uint8_t, 2 * kMiniHeaderBchT>
-    bch_syndromes(const std::array<uint8_t, kMiniHeaderBchBits>& code_bits) {
-        const auto& tables = bch_tables();
-        std::array<uint8_t, 2 * kMiniHeaderBchT> syndromes{};
-        for (size_t syndrome = 1; syndrome <= syndromes.size(); ++syndrome) {
-            uint8_t accum = 0;
-            for (size_t pos = 0; pos < kMiniHeaderBchBits; ++pos) {
-                if (code_bits[pos]) {
-                    accum ^= tables.exp[(syndrome * pos) % 127];
-                }
-            }
-            syndromes[syndrome - 1] = accum;
+    static BchSyndromes bch_syndromes(const std::array<uint8_t, kMiniHeaderBchBits>& code_bits) {
+        const auto& columns = bch_tables().syndrome_columns;
+        BchSyndromes syndromes{};
+        for (size_t pos = 0; pos < code_bits.size(); ++pos) {
+            const uint8_t mask = static_cast<uint8_t>(-code_bits[pos]);
+#pragma omp simd
+            for (size_t j = 0; j < syndromes.size(); ++j)
+                syndromes[j] ^= columns[pos][j] & mask;
         }
         return syndromes;
     }

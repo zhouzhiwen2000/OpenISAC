@@ -13,8 +13,10 @@ struct LDPCCodec::Impl {
     // register at int16 (vs 16 at float), so its n_frames is doubled.
     std::unique_ptr<aff3ct::tools::Codec_LDPC<short, short>> codec_q16;
     std::unique_ptr<LDPC5041008SIMD> custom_encoder;
-    LDPC5041008SIMD::ByteVec custom_input_bytes;
-    LDPC5041008SIMD::IntVec custom_encoded_bits;
+    AlignedFloatVector float_tail;
+    AlignedShortVector short_tail;
+    AlignedIntVector float_hard_bits;
+    AlignedShortVector short_hard_bits;
     AlignedIntVector unpacked_bits;
     AlignedIntVector tmp_in;
     AlignedIntVector tmp_out;
@@ -132,13 +134,7 @@ void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& e
     }
 
     if (impl_->custom_encoder) {
-        impl_->custom_input_bytes.resize(input.size());
-        std::copy(input.begin(), input.end(), impl_->custom_input_bytes.begin());
-
-        impl_->custom_encoder->encode_bytes(impl_->custom_input_bytes, impl_->custom_encoded_bits);
-
-        encoded_bits.resize(impl_->custom_encoded_bits.size());
-        std::copy(impl_->custom_encoded_bits.begin(), impl_->custom_encoded_bits.end(), encoded_bits.begin());
+        impl_->custom_encoder->encode_bytes(input, encoded_bits);
         return;
     }
 
@@ -168,64 +164,70 @@ void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& e
     }
 }
 
-void LDPCCodec::decode_frame(const AlignedFloatVector& llr_input, AlignedByteVector& decoded_bytes) {
-    auto& decoder = impl_->codec->get_decoder_siho();
-    const size_t N = decoder.get_N();
-    const size_t K = decoder.get_K();
+namespace {
+template <typename Decoder, typename LlrVector, typename BitVector>
+void decode_packed(Decoder& decoder, const LlrVector& input, LlrVector& tail, BitVector& hard_bits,
+                   LDPCCodec::AlignedByteVector& output) {
+    const size_t n = decoder.get_N();
+    const size_t k = decoder.get_K();
     const size_t batch = decoder.get_n_frames();
-    const size_t total_frames = llr_input.size() / N;
-
-    AlignedIntVector decoded_bits(total_frames * K, 0);
-
-    size_t i = 0;
-    for (; i + batch <= total_frames; i += batch) {
-        decoder.decode_siho(llr_input.data() + i * N, decoded_bits.data() + i * K, -1, false);
+    const size_t blocks = input.size() / n;
+    output.resize(blocks * k / 8);
+    hard_bits.resize(batch * k);
+    for (size_t first = 0; first < blocks; first += batch) {
+        const size_t active = std::min(batch, blocks - first);
+        const auto* llrs = input.data() + first * n;
+        if (active < batch) {
+            tail.resize(batch * n);
+            std::copy_n(llrs, active * n, tail.data());
+            std::fill(tail.begin() + active * n, tail.end(), 0);
+            llrs = tail.data();
+        }
+        decoder.decode_siho(llrs, hard_bits.data(), -1, false);
+        // Custom alists can have a non-byte-aligned K. Keep their bits contiguous across waves.
+        if (k % 8 != 0) {
+            for (size_t bit = 0; bit < active * k && first * k + bit < output.size() * 8; ++bit) {
+                const size_t index = first * k + bit;
+                auto& byte = output[index / 8];
+                if (index % 8 == 0) {
+                    byte = 0;
+                }
+                byte |= (hard_bits[bit] & 1) << (7 - index % 8);
+            }
+            continue;
+        }
+        auto* packed = output.data() + first * k / 8;
+#pragma omp simd
+        for (size_t byte = 0; byte < active * k / 8; ++byte) {
+            uint8_t value = 0;
+            for (int bit = 0; bit < 8; ++bit) {
+                value |= (hard_bits[byte * 8 + bit] & 1) << (7 - bit);
+            }
+            packed[byte] = static_cast<int8_t>(value);
+        }
     }
+}
+} // namespace
 
-    const size_t remaining = total_frames - i;
-    if (remaining > 0) {
-        AlignedFloatVector tmp_in(batch * N, 0.0f);
-        AlignedIntVector tmp_out(batch * K, 0);
-        std::memcpy(tmp_in.data(), llr_input.data() + i * N, remaining * N * sizeof(float));
-        decoder.decode_siho(tmp_in.data(), tmp_out.data(), -1, false);
-        std::memcpy(decoded_bits.data() + i * K, tmp_out.data(), remaining * K * sizeof(int32_t));
-    }
-
-    decoded_bytes.resize(decoded_bits.size() / 8);
-    pack_bits(decoded_bits, decoded_bytes);
+void LDPCCodec::decode_frame(const AlignedFloatVector& input, AlignedByteVector& output) {
+    decode_packed(impl_->codec->get_decoder_siho(), input, impl_->float_tail, impl_->float_hard_bits, output);
 }
 
-void LDPCCodec::decode_frame(const AlignedShortVector& llr_input, AlignedByteVector& decoded_bytes) {
+void LDPCCodec::decode_frame(const AlignedShortVector& input, AlignedByteVector& output) {
     if (!impl_->codec_q16) {
         throw std::runtime_error("LDPCCodec::decode_frame(int16) requires LDPCConfig::fixed_point = true");
     }
-    auto& decoder = impl_->codec_q16->get_decoder_siho();
-    const size_t N = decoder.get_N();
-    const size_t K = decoder.get_K();
-    const size_t batch = decoder.get_n_frames();
-    const size_t total_frames = llr_input.size() / N;
+    decode_packed(impl_->codec_q16->get_decoder_siho(), input, impl_->short_tail, impl_->short_hard_bits, output);
+}
 
-    // decode_siho writes short hard bits; collect them, then pack to bytes via
-    // an int view (pack_bits takes AlignedIntVector).
-    std::vector<short> decoded_bits(total_frames * K, 0);
-
-    size_t i = 0;
-    for (; i + batch <= total_frames; i += batch) {
-        decoder.decode_siho(llr_input.data() + i * N, decoded_bits.data() + i * K, -1, false);
+size_t LDPCCodec::decode_batch_size(bool fixed_point) const {
+    if (fixed_point) {
+        if (!impl_->codec_q16) {
+            throw std::logic_error("Q16 decoder is not configured");
+        }
+        return impl_->codec_q16->get_decoder_siho().get_n_frames();
     }
-
-    const size_t remaining = total_frames - i;
-    if (remaining > 0) {
-        AlignedShortVector tmp_in(batch * N, 0);
-        std::vector<short> tmp_out(batch * K, 0);
-        std::memcpy(tmp_in.data(), llr_input.data() + i * N, remaining * N * sizeof(int16_t));
-        decoder.decode_siho(tmp_in.data(), tmp_out.data(), -1, false);
-        std::memcpy(decoded_bits.data() + i * K, tmp_out.data(), remaining * K * sizeof(short));
-    }
-
-    AlignedIntVector decoded_bits_int(decoded_bits.begin(), decoded_bits.end());
-    decoded_bytes.resize(decoded_bits_int.size() / 8);
-    pack_bits(decoded_bits_int, decoded_bytes);
+    return impl_->codec->get_decoder_siho().get_n_frames();
 }
 
 size_t LDPCCodec::get_K() const {
@@ -271,23 +273,6 @@ void LDPCCodec::unpack_bits(const AlignedByteVector& input_data, AlignedIntVecto
         unpacked_bits[byte_idx * 8 + 5] = (byte >> 2) & 1;
         unpacked_bits[byte_idx * 8 + 6] = (byte >> 1) & 1;
         unpacked_bits[byte_idx * 8 + 7] = (byte >> 0) & 1;
-    }
-}
-
-void LDPCCodec::pack_bits(const AlignedIntVector& bits, AlignedByteVector& output_data) {
-    const int output_bytes = static_cast<int>(output_data.size());
-#pragma omp simd
-    for (int byte_idx = 0; byte_idx < output_bytes; ++byte_idx) {
-        uint8_t byte = 0;
-        byte |= (bits[byte_idx * 8 + 0] & 1) << 7;
-        byte |= (bits[byte_idx * 8 + 1] & 1) << 6;
-        byte |= (bits[byte_idx * 8 + 2] & 1) << 5;
-        byte |= (bits[byte_idx * 8 + 3] & 1) << 4;
-        byte |= (bits[byte_idx * 8 + 4] & 1) << 3;
-        byte |= (bits[byte_idx * 8 + 5] & 1) << 2;
-        byte |= (bits[byte_idx * 8 + 6] & 1) << 1;
-        byte |= (bits[byte_idx * 8 + 7] & 1) << 0;
-        output_data[byte_idx] = static_cast<int8_t>(byte);
     }
 }
 

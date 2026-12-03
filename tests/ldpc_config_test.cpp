@@ -115,6 +115,12 @@ void test_decoder(const std::string& root) {
     require(encoded.size() == kFrames * 1008, "unexpected LDPC codeword geometry");
     LDPC5041008SIMD syndrome(root + "/LDPC_504_1008.alist", root + "/LDPC_504_1008G.alist");
     const LDPC5041008SIMD::IntVec words(encoded.begin(), encoded.end());
+    LDPC5041008SIMD::IntVec info_bits(info.size() * 8), reference;
+    for (size_t bit = 0; bit < info_bits.size(); ++bit) {
+        info_bits[bit] = (static_cast<uint8_t>(info[bit / 8]) >> (7 - bit % 8)) & 1;
+    }
+    syndrome.encode_bits(info_bits, reference);
+    require(words == reference, "byte encoder differs from generator-row reference");
     const int invalid_codewords = syndrome.check_syndrome_frames(words);
     std::cout << "Encoded codewords with nonzero syndrome=" << invalid_codewords << '\n';
     require(invalid_codewords == 0, "encoder generated invalid codewords");

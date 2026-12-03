@@ -51,6 +51,8 @@ public:
     // construction. Input LLRs are quantized int16 (pow2 scaled at the demapper).
     void decode_frame(const AlignedShortVector& llr_input, AlignedByteVector& decoded_bytes);
 
+    /** @brief Number of codewords per AFF3CT decode call for the requested LLR precision. */
+    size_t decode_batch_size(bool fixed_point) const;
     size_t get_K() const;
     size_t get_N() const;
 
@@ -66,7 +68,6 @@ private:
     std::unique_ptr<Impl> impl_;
 
     static void unpack_bits(const AlignedByteVector& input_data, AlignedIntVector& unpacked_bits);
-    static void pack_bits(const AlignedIntVector& bits, AlignedByteVector& output_data);
 };
 
 /**

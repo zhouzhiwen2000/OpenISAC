@@ -37,6 +37,7 @@
 #include "Common.hpp"
 #include "OFDMCore.hpp"
 #include "LDPCCodec.hpp"
+#include "LdpcPacketBatch.hpp"
 #include "TimedStreamRestart.hpp"
 
 class UplinkRxEngine {
@@ -831,7 +832,7 @@ public:
                 }
                 backoff.reset();
                 if (frame->generation == _stream_generation.load(std::memory_order_acquire)) {
-                    _decode_llr_stream(frame->llr, _deint_scratch_i16, _payload_llr_scratch_i16,
+                    _decode_llr_stream(frame->llr, _deint_scratch_i16, _payload_llr_scratch_i16, _short_batch,
                                        frame->frame_index, frame->generation, frame->applied_duti_samples,
                                        frame->channel_freq, frame->identity, frame->iq_scale);
                 } else {
@@ -851,7 +852,7 @@ public:
                 }
                 backoff.reset();
                 if (frame->generation == _stream_generation.load(std::memory_order_acquire)) {
-                    _decode_llr_stream(frame->llr, _deint_scratch, _payload_llr_scratch, frame->frame_index,
+                    _decode_llr_stream(frame->llr, _deint_scratch, _payload_llr_scratch, _float_batch, frame->frame_index,
                                        frame->generation, frame->applied_duti_samples, frame->channel_freq,
                                        frame->identity, frame->iq_scale);
                 } else {
@@ -1161,7 +1162,7 @@ public:
 
     template <typename LlrVec, typename ScratchVec>
     void _decode_llr_stream(const LlrVec& frame_llr, ScratchVec& deint_scratch, LlrVec& payload_scratch,
-                            uint64_t air_frame_index, uint64_t ul_rx_generation, int32_t applied_duti_samples,
+                            LdpcPacketBatch<LlrVec>& batch, uint64_t air_frame_index, uint64_t ul_rx_generation, int32_t applied_duti_samples,
                             const AlignedVector& channel_freq, const AirFrameIdentity& air_identity,
                             float iq_scale) {
         const size_t bits_per_block = _ldpc.get_N();
@@ -1171,6 +1172,34 @@ public:
             LOG_G_ERROR_M(UlRx) << "[UL-RX] LDPC dimensions do not match packet framing; dropping LLR frame";
             return;
         }
+        auto deliver = [&](const LdpcMiniHeader& hdr, const uint8_t* payload_ptr) {
+            // ARQ intercept: if callback set and returns true, skip UDP output
+            if (!_arq_payload_intercept ||
+                !_arq_payload_intercept(payload_ptr, hdr.payload_len, hdr.seq, hdr.flags)) {
+                try {
+                    _udp_out->send(payload_ptr, hdr.payload_len);
+                    if (LOG_MOD_ON(UlRx) && air_identity.valid &&
+                        (_decoded_count.load(std::memory_order_relaxed) % 4096) == 0) {
+                        LOG_G_INFO_M(UlRx)
+                            << "[UL-RX] decoded packet air_frame=" << air_identity.frame_seq
+                            << " epoch=" << air_identity.timeline_epoch << " arq_seq=" << hdr.seq;
+                    }
+                } catch (const std::exception& e) {
+                    LOG_G_WARN_M(UlRx) << "[UL-RX] UDP output failed; dropping decoded packet"
+                                       << ": seq=" << hdr.seq << ", air_frame=" << air_frame_index
+                                       << ", payload_bytes=" << hdr.payload_len << ", error=" << e.what();
+                    return;
+                }
+            }
+            _decoded_count.fetch_add(1, std::memory_order_relaxed);
+        };
+        auto flush = [&]() {
+            try {
+                batch.flush(_ldpc, _decoded_scratch, deliver);
+            } catch (const std::exception& e) {
+                LOG_RT_WARN_HZ_M(UlRx, 1) << "[UL-RX] LDPC decode failed: " << e.what();
+            }
+        };
         bool identity_checked = false;
         size_t symbol_offset = 0;
         while ((symbol_offset + LdpcPacketFraming::kControlSymbols) * 2 <= frame_llr.size()) {
@@ -1184,6 +1213,7 @@ public:
                 LdpcMiniHeader identity_hdr{};
                 if (LdpcPacketFraming::decode_identity_control_llrs(
                         frame_llr.data() + control_off + LdpcPacketFraming::kMarkerBits, identity_hdr)) {
+                    flush();
                     const bool matched =
                         _double_check_ul_identity(identity_hdr, air_frame_index, air_identity);
                     if (!identity_checked) {
@@ -1237,43 +1267,13 @@ public:
             _payload_rate.recover_inplace(payload_llr, deint_scratch);
             _bit_interleaver->deinterleave_inplace(payload_llr, deint_scratch);
             _descrambler.soft_descramble(payload_llr);
-            LDPCCodec::AlignedByteVector& decoded = _decoded_scratch;
-            try {
-                _ldpc.decode_frame(payload_llr, decoded);
-            } catch (const std::exception& e) {
-                LOG_RT_WARN_HZ_M(UlRx, 1) << "[UL-RX] LDPC decode failed: " << e.what();
-                symbol_offset = next_off;
-                continue;
-            }
-            if (decoded.size() >= hdr.payload_len) {
-                const auto* payload_ptr = reinterpret_cast<const uint8_t*>(decoded.data());
-                // ARQ intercept: if callback set and returns true, skip UDP output
-                if (!_arq_payload_intercept ||
-                    !_arq_payload_intercept(payload_ptr, hdr.payload_len, hdr.seq, hdr.flags)) {
-                    try {
-                        _udp_out->send(payload_ptr, hdr.payload_len);
-                        if (LOG_MOD_ON(UlRx) && air_identity.valid &&
-                            (_decoded_count.load(std::memory_order_relaxed) % 4096) == 0) {
-                            LOG_G_INFO_M(UlRx)
-                                << "[UL-RX] decoded packet air_frame=" << air_identity.frame_seq
-                                << " epoch=" << air_identity.timeline_epoch << " arq_seq=" << hdr.seq;
-                        }
-                    } catch (const std::exception& e) {
-                        LOG_G_WARN_M(UlRx) << "[UL-RX] UDP output failed; dropping decoded packet"
-                                           << ": seq=" << hdr.seq << ", air_frame=" << air_frame_index
-                                           << ", payload_bytes=" << hdr.payload_len << ", error=" << e.what();
-                        symbol_offset = next_off;
-                        continue;
-                    }
-                }
-                _decoded_count.fetch_add(1, std::memory_order_relaxed);
-            } else {
-                LOG_RT_WARN_HZ_M(UlRx, 5) << "[UL-RX] LDPC decoder returned a short payload; dropping packet"
-                                          << ": seq=" << hdr.seq << ", decoded_bytes=" << decoded.size()
-                                          << ", expected_bytes=" << hdr.payload_len;
+            batch.append(hdr, payload_llr);
+            if (batch.ready(_ldpc)) {
+                flush();
             }
             symbol_offset = next_off;
         }
+        flush();
     }
 
     void _estimate_sync_channel_ls_wiener(const AlignedVector& rx_symbol, const AlignedVector& tx_zc,
@@ -1525,6 +1525,8 @@ public:
     LDPCCodec::AlignedFloatVector _payload_llr_scratch;     // reused per-packet LDPC input
     LDPCCodec::AlignedShortVector _deint_scratch_i16;       // int16 path scratch
     LDPCCodec::AlignedShortVector _payload_llr_scratch_i16; // int16 path per-packet input
+    LdpcPacketBatch<LDPCCodec::AlignedFloatVector> _float_batch;
+    LdpcPacketBatch<LDPCCodec::AlignedShortVector> _short_batch;
     LDPCCodec::AlignedByteVector _decoded_scratch;          // reused per-packet LDPC output
     Scrambler _descrambler{LdpcPacketFraming::scrambler_bits(_payload_modulation), 0x5A};
     std::unique_ptr<UdpSender> _udp_out;

@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <Common.hpp>
 #include "LDPCCodec.hpp"
+#include "LdpcPacketBatch.hpp"
 #include "MeasurementCsv.hpp"
 #include "UplinkTxEngine.hpp"
 #include "OFDMCore.hpp"
@@ -1352,6 +1353,8 @@ private:
         AlignedFloatVector payload_llr;
         LDPCCodec::AlignedShortVector payload_llr_i16;
         LDPCCodec::AlignedByteVector decoded_payload;
+        LdpcPacketBatch<AlignedFloatVector> float_batch;
+        LdpcPacketBatch<LDPCCodec::AlignedShortVector> short_batch;
 
         explicit CpuLdpcWorkerContext(const LDPCCodec::LDPCConfig& ldpc_cfg) : decoder(ldpc_cfg) {}
 
@@ -5894,7 +5897,7 @@ private:
     // sample type so the float and int16 (Q16) paths share one body.
     template <typename LlrVec, typename ScratchVec>
     void _decode_llr_frame(const LlrVec& llr, ScratchVec& deint_scratch, LlrVec& payload_scratch,
-                           CpuLdpcWorkerContext& ctx, CpuLdpcResult& result, float iq_scale) {
+                           LdpcPacketBatch<LlrVec>& batch, CpuLdpcWorkerContext& ctx, CpuLdpcResult& result, float iq_scale) {
         const size_t bits_per_block = ctx.decoder.get_N();
         const size_t bytes_per_ldpc_block = (ctx.decoder.get_K() + 7) / 8;
         if (bits_per_block != LdpcPacketFraming::kLdpcCodeBitsPerBlock ||
@@ -5903,6 +5906,20 @@ private:
             return;
         }
 
+        auto flush = [&]() {
+            try {
+                batch.flush(ctx.decoder, ctx.decoded_payload, [&](const LdpcMiniHeader& header, const uint8_t* data) {
+                    CpuLdpcPacketRef ref;
+                    ref.mini_header = header;
+                    ref.payload_offset = result.payload_bytes.size();
+                    ref.payload_len = header.payload_len;
+                    result.payload_bytes.insert(result.payload_bytes.end(), data, data + header.payload_len);
+                    result.packets.push_back(ref);
+                });
+            } catch (const std::exception& e) {
+                LOG_G_WARN_M(Demod) << "[Demod] Payload LDPC decode failed: " << e.what();
+            }
+        };
         size_t symbol_offset = 0;
         while ((symbol_offset + LdpcPacketFraming::kControlSymbols) * 2 <= llr.size()) {
             const size_t control_llr_offset = symbol_offset * 2;
@@ -5917,6 +5934,7 @@ private:
                 LdpcMiniHeader identity_hdr{};
                 if (LdpcPacketFraming::decode_identity_control_llrs(
                         llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits, identity_hdr)) {
+                    flush();
                     CpuLdpcPacketRef ref;
                     ref.mini_header = identity_hdr;
                     ref.payload_offset = 0;
@@ -5967,25 +5985,13 @@ private:
             _bit_interleaver->deinterleave_inplace(payload_scratch, deint_scratch);
             _descrambler.soft_descramble(payload_scratch);
 
-            try {
-                ctx.decoder.decode_frame(payload_scratch, ctx.decoded_payload);
-                if (ctx.decoded_payload.size() < mini_header.payload_len) {
-                    LOG_G_WARN_M(Demod) << "[Demod] Decoded payload shorter than mini-header length.";
-                } else {
-                    CpuLdpcPacketRef ref;
-                    ref.mini_header = mini_header;
-                    ref.payload_offset = result.payload_bytes.size();
-                    ref.payload_len = mini_header.payload_len;
-                    result.payload_bytes.insert(result.payload_bytes.end(), ctx.decoded_payload.begin(),
-                                                ctx.decoded_payload.begin() +
-                                                    static_cast<std::ptrdiff_t>(mini_header.payload_len));
-                    result.packets.push_back(ref);
-                }
-            } catch (const std::exception& e) {
-                LOG_G_WARN_M(Demod) << "[Demod] Payload LDPC decode failed: " << e.what();
+            batch.append(mini_header, payload_scratch);
+            if (batch.ready(ctx.decoder)) {
+                flush();
             }
             symbol_offset = next_symbol_offset;
         }
+        flush();
     }
 
     // Serial half: stateful packet handling in frame order on the
@@ -6467,10 +6473,10 @@ private:
                     << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 result->dropped = true; // stale after resync; token keeps order
             } else if (task.is_i16) {
-                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16, ctx.payload_llr_i16, ctx, *result,
+                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16, ctx.payload_llr_i16, ctx.short_batch, ctx, *result,
                                   task.iq_scale);
             } else {
-                _decode_llr_frame(task.llr, ctx.deint_scratch, ctx.payload_llr, ctx, *result, task.iq_scale);
+                _decode_llr_frame(task.llr, ctx.deint_scratch, ctx.payload_llr, ctx.float_batch, ctx, *result, task.iq_scale);
             }
             _release_cpu_ldpc_task(task);
             slot.result_queue.producer_commit();

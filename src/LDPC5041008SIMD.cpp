@@ -6,6 +6,10 @@
 #include <sstream>
 #include <stdexcept>
 
+#ifdef __AVX512F__
+#include <immintrin.h>
+#endif
+
 namespace {
 
 static inline std::string trim_copy(const std::string& s) {
@@ -22,6 +26,18 @@ LDPC5041008SIMD::LDPC5041008SIMD(const std::string& h_alist_path, const std::str
     : h_alist_(read_alist(h_alist_path)), g_alist_(read_alist(g_alist_path)) {
     build_generator_bitmasks();
     build_parity_check_bitmasks();
+    nibble_table_.resize((K / 4) * 16);
+    for (int group = 0; group < K / 4; ++group) {
+        auto* table = nibble_table_.data() + group * 16;
+        for (int bit = 0; bit < 4; ++bit) {
+            const auto* row = g_info_words_.data() + (4 * group + 3 - bit) * CODEWORD_WORDS;
+            for (int prior = 0; prior < (1 << bit); ++prior) {
+                for (int w = 0; w < CODEWORD_WORDS; ++w) {
+                    table[prior + (1 << bit)].words[w] = table[prior].words[w] ^ row[w];
+                }
+            }
+        }
+    }
 }
 
 int LDPC5041008SIMD::simd_width() {
@@ -208,14 +224,6 @@ void LDPC5041008SIMD::build_parity_check_bitmasks() {
     throw std::runtime_error(ss.str());
 }
 
-void LDPC5041008SIMD::unpack_info_bytes(const int8_t* info_bytes, int32_t* info_bits) {
-#pragma omp simd
-    for (int i = 0; i < K; ++i) {
-        const uint8_t v = static_cast<uint8_t>(info_bytes[i >> 3]);
-        info_bits[i] = static_cast<int32_t>((v >> (7 - (i & 7))) & 1u);
-    }
-}
-
 void LDPC5041008SIMD::encode_frame_bits(const int32_t* info_bits, int32_t* codeword_bits) const {
     std::array<uint64_t, CODEWORD_WORDS> cw_words{};
 
@@ -255,21 +263,42 @@ void LDPC5041008SIMD::encode_bits(const IntVec& info_bits, IntVec& codeword_bits
     }
 }
 
-void LDPC5041008SIMD::encode_bytes(const ByteVec& info_bytes, IntVec& codeword_bits) const {
-    if (info_bytes.empty() || (info_bytes.size() % static_cast<size_t>(K_BYTES)) != 0) {
-        throw std::runtime_error("encode_bytes: info_bytes size must be a non-zero multiple of K_BYTES=63");
+void LDPC5041008SIMD::encode_frame_bytes(const int8_t* info_bytes, int32_t* codeword_bits) const {
+    PackedCodeword result{};
+#ifdef __AVX512F__
+    static_assert(CODEWORD_WORDS == 16 && N % 16 == 0);
+    __m512i low = _mm512_setzero_si512();
+    __m512i high = _mm512_setzero_si512();
+#endif
+    for (int byte = 0; byte < K_BYTES; ++byte) {
+        const auto value = static_cast<uint8_t>(info_bytes[byte]);
+        const auto* table = nibble_table_.data() + byte * 32;
+        const auto* upper = table[value >> 4].words.data();
+        const auto* lower = table[16 + (value & 15)].words.data();
+#ifdef __AVX512F__
+        // 0x96 is the three-input XOR truth table.
+        low = _mm512_ternarylogic_epi64(low, _mm512_load_si512(upper), _mm512_load_si512(lower), 0x96);
+        high = _mm512_ternarylogic_epi64(high, _mm512_load_si512(upper + 8), _mm512_load_si512(lower + 8), 0x96);
+#else
+#pragma omp simd
+        for (int w = 0; w < CODEWORD_WORDS; ++w) {
+            result.words[w] ^= upper[w] ^ lower[w];
+        }
+#endif
     }
-
-    const size_t frames = info_bytes.size() / static_cast<size_t>(K_BYTES);
-    codeword_bits.resize(frames * static_cast<size_t>(N));
-
-    std::array<int32_t, K> info_bits{};
-    for (size_t f = 0; f < frames; ++f) {
-        const int8_t* in = info_bytes.data() + f * static_cast<size_t>(K_BYTES);
-        int32_t* out = codeword_bits.data() + f * static_cast<size_t>(N);
-        unpack_info_bytes(in, info_bits.data());
-        encode_frame_bits(info_bits.data(), out);
+#ifdef __AVX512F__
+    _mm512_store_si512(result.words.data(), low);
+    _mm512_store_si512(result.words.data() + 8, high);
+    for (int i = 0; i < N; i += 16) {
+        const auto mask = static_cast<__mmask16>(result.words[i / 64] >> (i % 64));
+        _mm512_storeu_si512(codeword_bits + i, _mm512_maskz_set1_epi32(mask, 1));
     }
+#else
+#pragma omp simd
+    for (int i = 0; i < N; ++i) {
+        codeword_bits[i] = static_cast<int32_t>((result.words[i / 64] >> (i % 64)) & 1u);
+    }
+#endif
 }
 
 void LDPC5041008SIMD::pack_codeword_bits_to_words(const int32_t* codeword_bits, uint64_t* codeword_words) {

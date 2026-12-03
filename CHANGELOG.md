@@ -8,6 +8,12 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-04 - CPU LDPC 编解码性能优化
+
+CPU 发送端按四位查表编码，支持 AVX-512 和通用 CPU 路径。UE 下行和 BS 上行复用译码缓冲，将同一帧内已到达的载荷合批译码，按原顺序交付，并在控制标识及帧尾刷新。沿用原有空口码字和 YAML 设置。
+
+接收端预计算 BCH 包头各码位对 20 个校验子的贡献，加快数据包头及帧标识的校验和纠错。
+
 ## 2026-12-02 - 感知信道估计按发射符号功率归一化
 
 单站和双站感知对每个有效子载波按实际发射或重建的参考符号功率做归一化，避免 16QAM 等非恒模星座的幅度变化进入距离–多普勒谱。零参考子载波输出零。

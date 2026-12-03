@@ -6,6 +6,7 @@
 #include <random>
 #include <stdexcept>
 #include "LDPCCodec.hpp"
+#include "LdpcPacketBatch.hpp"
 #include "OFDMCore.hpp"
 
 namespace {
@@ -16,6 +17,26 @@ void require(bool ok, const char* text) {
 constexpr const char* rates[] = {"1/2", "2/3", "3/4"};
 constexpr size_t lengths[] = {1008, 756, 672};
 constexpr const char* modes[] = {"BPSK", "QPSK", "8PSK", "16QAM", "32QAM", "64QAM"};
+void bch_header_correction() {
+    using Frame = LdpcPacketFraming;
+    const LdpcMiniHeader header{Frame::kVersion, 0, 1316, Frame::payload_blocks_field_for_len(1316), 123};
+    std::array<int, Frame::kMiniHeaderSymbols> symbols{};
+    Frame::write_mini_header_qpsk(header, symbols.data());
+    std::array<int16_t, Frame::kMiniHeaderBchBits> clean{};
+    for (size_t bit = 0; bit < clean.size(); ++bit)
+        clean[bit] = (symbols[bit / 2] >> (1 - bit % 2)) & 1 ? -100 : 100;
+    for (size_t start = 0; start < clean.size(); ++start) {
+        auto llrs = clean;
+        for (size_t errors = 0; errors <= Frame::kMiniHeaderBchT; ++errors) {
+            LdpcMiniHeader decoded{};
+            require(Frame::decode_mini_header_llrs(llrs.data(), decoded) &&
+                        Frame::pack_header(decoded) == Frame::pack_header(header),
+                    "BCH mini-header correction mismatch");
+            const size_t pos = (start + errors * 17) % llrs.size();
+            llrs[pos] = -llrs[pos];
+        }
+    }
+}
 void yaml_config() {
     const auto path =
         std::filesystem::temp_directory_path() / ("openisac-rate-" + std::to_string(getpid()) + ".yaml");
@@ -41,12 +62,55 @@ void yaml_config() {
         }
     }
 }
+template <typename LlrVector>
+void test_packet_batch(LDPCCodec& codec) {
+    LdpcPacketBatch<LlrVector> batch;
+    LlrVector llrs;
+    LDPCCodec::AlignedByteVector decoded;
+    LDPCCodec::AlignedIntVector bits;
+    std::vector<LDPCCodec::AlignedByteVector> expected;
+    size_t delivered = 0;
+    auto deliver = [&](const LdpcMiniHeader& header, const uint8_t* data) {
+        require(header.seq == delivered && header.payload_len == expected.at(delivered).size(),
+                "batched packet order or length changed");
+        const auto& original = expected.at(delivered++);
+        require(std::memcmp(original.data(), data, original.size()) == 0, "batched payload mismatch");
+    };
+    std::vector<uint16_t> lengths(32, 1);
+    lengths.insert(lengths.end(), {63, 64, 512, 2016, 1316, 65, 4096, 17});
+    for (const uint16_t length : lengths) {
+        LDPCCodec::AlignedByteVector packet(length);
+        for (size_t i = 0; i < length; ++i) {
+            packet[i] = static_cast<int8_t>(expected.size() * 13 + i * 71);
+        }
+        LdpcMiniHeader header{};
+        header.seq = static_cast<uint16_t>(expected.size());
+        header.payload_len = length;
+        expected.push_back(packet);
+        packet.resize(LdpcPacketFraming::payload_blocks_for_len(length) * 63, 0);
+        codec.encode_frame(packet, bits);
+        llrs.resize(bits.size());
+        for (size_t i = 0; i < bits.size(); ++i) {
+            llrs[i] = bits[i] ? -16 : 16;
+        }
+        batch.append(header, llrs);
+        if (batch.ready(codec)) {
+            batch.flush(codec, decoded, deliver);
+        }
+    }
+    batch.flush(codec, decoded, deliver);
+    batch.flush(codec, decoded, deliver);
+    require(delivered == expected.size(), "frame tail lost or duplicated");
+}
+
 void round_trips(const std::string& root) {
     auto cfg = make_ldpc_5041008_cfg();
     cfg.fixed_point = true;
     cfg.h_matrix_path = root + "/LDPC_504_1008.alist";
     cfg.g_matrix_path = root + "/LDPC_504_1008G.alist";
     LDPCCodec codec(cfg);
+    test_packet_batch<LDPCCodec::AlignedShortVector>(codec);
+    test_packet_batch<LDPCCodec::AlignedFloatVector>(codec);
     std::mt19937 random(5941);
     std::normal_distribution<float> noise(0.0f, 0.004f);
     // Cross a full float and Q16 SIMD batch and exercise a partial final batch.
@@ -120,6 +184,7 @@ int main(int argc, char** argv) {
     try {
         require(argc == 2, "usage: LDPCRateTest SOURCE_ROOT");
         yaml_config();
+        bch_header_correction();
         round_trips(argv[1]);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
