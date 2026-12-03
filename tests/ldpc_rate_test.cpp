@@ -65,8 +65,7 @@ void yaml_config() {
         }
     }
 }
-template <typename LlrVector>
-void test_packet_batch(LDPCCodec& codec) {
+template <typename LlrVector> void test_packet_batch(LDPCCodec& codec) {
     LdpcPacketBatch<LlrVector> batch;
     LlrVector llrs;
     LDPCCodec::AlignedByteVector decoded;

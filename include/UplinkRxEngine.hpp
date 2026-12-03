@@ -851,9 +851,9 @@ public:
                 }
                 backoff.reset();
                 if (frame->generation == _stream_generation.load(std::memory_order_acquire)) {
-                    _decode_llr_stream(frame->llr, _deint_scratch, _payload_llr_scratch, _float_batch, frame->frame_index,
-                                       frame->generation, frame->applied_duti_samples, frame->channel_freq,
-                                       frame->identity, frame->iq_scale);
+                    _decode_llr_stream(frame->llr, _deint_scratch, _payload_llr_scratch, _float_batch,
+                                       frame->frame_index, frame->generation, frame->applied_duti_samples,
+                                       frame->channel_freq, frame->identity, frame->iq_scale);
                 } else {
                     LOG_RT_WARN_HZ_M(UlRx, 5)
                         << "[UL-RX] dropping stale floating-point LLR frame"

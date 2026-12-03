@@ -453,8 +453,10 @@ function singleEnabledIfRuleSatisfied(model, rule) {
   if (!rule || !rule.key) return true;
   const expected = Object.prototype.hasOwnProperty.call(rule, "value") ? rule.value : true;
   const resolved = modelValueForKey(model, rule.key);
-  if (Object.prototype.hasOwnProperty.call(rule, "default") &&
-      (!resolved.found || resolved.value == null || resolved.value === "")) {
+  if (
+    Object.prototype.hasOwnProperty.call(rule, "default") &&
+    (!resolved.found || resolved.value == null || resolved.value === "")
+  ) {
     return rule.default === expected;
   }
   if (typeof expected === "boolean") {

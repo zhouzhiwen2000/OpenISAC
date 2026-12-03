@@ -278,7 +278,8 @@ void LDPC5041008SIMD::encode_frame_bytes(const int8_t* info_bytes, int32_t* code
 #ifdef __AVX512F__
         // 0x96 is the three-input XOR truth table.
         low = _mm512_ternarylogic_epi64(low, _mm512_load_si512(upper), _mm512_load_si512(lower), 0x96);
-        high = _mm512_ternarylogic_epi64(high, _mm512_load_si512(upper + 8), _mm512_load_si512(lower + 8), 0x96);
+        high =
+            _mm512_ternarylogic_epi64(high, _mm512_load_si512(upper + 8), _mm512_load_si512(lower + 8), 0x96);
 #else
 #pragma omp simd
         for (int w = 0; w < CODEWORD_WORDS; ++w) {

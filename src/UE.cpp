@@ -5891,14 +5891,16 @@ private:
                            float iq_scale) {
         auto flush = [&]() {
             try {
-                batch.flush(ctx.decoder, ctx.decoded_payload, [&](const LdpcMiniHeader& header, const uint8_t* data) {
-                    CpuLdpcPacketRef ref;
-                    ref.mini_header = header;
-                    ref.payload_offset = result.payload_bytes.size();
-                    ref.payload_len = header.payload_len;
-                    result.payload_bytes.insert(result.payload_bytes.end(), data, data + header.payload_len);
-                    result.packets.push_back(ref);
-                });
+                batch.flush(ctx.decoder, ctx.decoded_payload,
+                            [&](const LdpcMiniHeader& header, const uint8_t* data) {
+                                CpuLdpcPacketRef ref;
+                                ref.mini_header = header;
+                                ref.payload_offset = result.payload_bytes.size();
+                                ref.payload_len = header.payload_len;
+                                result.payload_bytes.insert(result.payload_bytes.end(), data,
+                                                            data + header.payload_len);
+                                result.packets.push_back(ref);
+                            });
             } catch (const std::exception& e) {
                 LOG_G_WARN_M(Demod) << "[Demod] Payload LDPC decode failed: " << e.what();
             }
@@ -6448,10 +6450,11 @@ private:
                     << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 result->dropped = true; // stale after resync; token keeps order
             } else if (task.is_i16) {
-                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16, ctx.payload_llr_i16, ctx.short_batch, ctx, *result,
-                                  task.iq_scale);
+                _decode_llr_frame(task.llr_i16, ctx.deint_scratch_i16, ctx.payload_llr_i16, ctx.short_batch,
+                                  ctx, *result, task.iq_scale);
             } else {
-                _decode_llr_frame(task.llr, ctx.deint_scratch, ctx.payload_llr, ctx.float_batch, ctx, *result, task.iq_scale);
+                _decode_llr_frame(task.llr, ctx.deint_scratch, ctx.payload_llr, ctx.float_batch, ctx, *result,
+                                  task.iq_scale);
             }
             _release_cpu_ldpc_task(task);
             slot.result_queue.producer_commit();

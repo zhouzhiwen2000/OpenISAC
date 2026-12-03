@@ -31,7 +31,8 @@ public:
     void encode_bytes(const std::vector<int8_t, ByteAllocator>& info_bytes,
                       std::vector<int32_t, BitAllocator>& codeword_bits) const {
         if (info_bytes.empty() || info_bytes.size() % K_BYTES != 0) {
-            throw std::runtime_error("encode_bytes: info_bytes size must be a non-zero multiple of K_BYTES=63");
+            throw std::runtime_error(
+                "encode_bytes: info_bytes size must be a non-zero multiple of K_BYTES=63");
         }
         const size_t blocks = info_bytes.size() / K_BYTES;
         codeword_bits.resize(blocks * N);
