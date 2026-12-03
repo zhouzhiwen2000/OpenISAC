@@ -596,12 +596,41 @@ common:
   order: 60
   fields:
   - type: scalar
+    key: code_mode
+    kind: string
+    comment: Payload LDPC mother code. Long codes require CPU BS and UE. Match both endpoints.
+    default: short
+    optional: true
+    options: [short, long]
+  - type: scalar
+    key: long_info_bits
+    kind: int
+    comment: Information bits in the 16200-bit long mother code. Choose 13320 or 14400.
+    default: 14400
+    optional: true
+    options: [13320, 14400]
+    enabled_if:
+      key: code_mode
+      default: short
+      value: long
+  - type: scalar
+    key: outer_code
+    kind: string
+    comment: Optional CPU payload BCH correction followed by CRC-24 verification. Match both endpoints.
+    default: none
+    optional: true
+    options: [none, bch2_crc24, bch4_crc24]
+  - type: scalar
     key: code_rate
     kind: string
     comment: Payload code rate; BS and UE must match; restart both backends to apply
     default: '1/2'
     optional: true
     options: ['1/2', '2/3', '3/4']
+    enabled_if:
+      key: code_mode
+      default: short
+      value: short
   - type: scalar
     key: decoder_iterations
     kind: int

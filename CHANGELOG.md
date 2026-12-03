@@ -8,6 +8,11 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-04 - CPU 载荷长码与可选 BCH/CRC-24
+
+- CPU BS/UE 上下行支持短 LDPC 与两档 16,200 位长 LDPC。两端通过 YAML 或配置编辑器选择相同的码型，旧配置沿用原空口格式。
+- 载荷可选 BCH 纠 2 位或 4 位并用 CRC-24 检错。接收端在所有分段验证通过后交付整包。
+
 ## 2026-12-04 - CPU LDPC 编解码性能优化
 
 CPU 发送端按四位查表编码，支持 AVX-512 和通用 CPU 路径。UE 下行和 BS 上行复用译码缓冲，将同一帧内已到达的载荷合批译码，按原顺序交付，并在控制标识及帧尾刷新。沿用原有空口码字和 YAML 设置。

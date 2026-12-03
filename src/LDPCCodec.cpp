@@ -3,6 +3,7 @@
 #include <aff3ct.hpp>
 
 #include "LDPC5041008SIMD.hpp"
+#include "LongLdpcEncoder.hpp"
 
 struct LDPCCodec::Impl {
     LDPCConfig cfg;
@@ -13,6 +14,12 @@ struct LDPCCodec::Impl {
     // register at int16 (vs 16 at float), so its n_frames is doubled.
     std::unique_ptr<aff3ct::tools::Codec_LDPC<short, short>> codec_q16;
     std::unique_ptr<LDPC5041008SIMD> custom_encoder;
+    std::unique_ptr<LongLdpcEncoder> long_encoder;
+    AlignedIntVector parity;
+    AlignedFloatVector float_failures;
+    AlignedShortVector short_failures;
+    std::vector<size_t> failed_indices;
+    AlignedByteVector repaired;
     AlignedFloatVector float_tail;
     AlignedShortVector short_tail;
     AlignedIntVector float_hard_bits;
@@ -21,7 +28,7 @@ struct LDPCCodec::Impl {
     AlignedIntVector tmp_in;
     AlignedIntVector tmp_out;
 
-    explicit Impl(const LDPCConfig& config) : cfg(config) {
+    Impl(const LDPCConfig& config, Usage usage) : cfg(config) {
         LdpcDecodeConfig decode_cfg;
         decode_cfg.decoder_iterations = cfg.decoder_iterations;
         decode_cfg.nms_normalization_factor = cfg.nms_normalization_factor;
@@ -55,10 +62,16 @@ struct LDPCCodec::Impl {
             }
         }
 
-        if (cfg.use_custom_encoder) {
+        if (cfg.long_info_bits) {
+            long_encoder = std::make_unique<LongLdpcEncoder>(cfg.long_info_bits);
+            if (usage == Usage::EncodeAndDecode)
+                parity.resize(16200 - cfg.long_info_bits);
+        } else if (cfg.use_custom_encoder) {
             custom_encoder = std::make_unique<LDPC5041008SIMD>(cfg.h_matrix_path, cfg.g_matrix_path);
         }
 
+        if (usage == Usage::EncodeOnly && (custom_encoder || long_encoder))
+            return;
         init_aff3ct_params();
         codec = std::unique_ptr<aff3ct::tools::Codec_LDPC<int, float>>(codec_factory->build<int, float>());
         codec->set_n_frames(cfg.n_frames);
@@ -94,9 +107,13 @@ struct LDPCCodec::Impl {
             normalization.str(),
             "--dec-synd-depth",
             "1",
-            "--dec-h-path",
-            cfg.h_matrix_path,
+
         };
+        if (cfg.long_info_bits) {
+            args.insert(args.end(), {"-K", std::to_string(cfg.long_info_bits), "-N", "16200"});
+        } else {
+            args.insert(args.end(), {"--dec-h-path", cfg.h_matrix_path});
+        }
         if (!cfg.dec_simd.empty()) {
             args.push_back("--dec-simd");
             args.push_back(cfg.dec_simd);
@@ -123,7 +140,7 @@ struct LDPCCodec::Impl {
     }
 };
 
-LDPCCodec::LDPCCodec(const LDPCConfig& config) : impl_(std::make_unique<Impl>(config)) {}
+LDPCCodec::LDPCCodec(const LDPCConfig& config, Usage usage) : impl_(std::make_unique<Impl>(config, usage)) {}
 
 LDPCCodec::~LDPCCodec() = default;
 
@@ -133,6 +150,17 @@ void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& e
         return;
     }
 
+    if (impl_->long_encoder) {
+        const size_t bytes = impl_->cfg.long_info_bits / 8;
+        if (input.size() % bytes)
+            throw std::invalid_argument("Incomplete long LDPC information word");
+        const size_t blocks = input.size() / bytes;
+        encoded_bits.resize(blocks * 16200);
+        for (size_t i = 0; i < blocks; ++i)
+            impl_->long_encoder->encode(reinterpret_cast<const uint8_t*>(input.data() + i * bytes),
+                                        encoded_bits.data() + i * 16200);
+        return;
+    }
     if (impl_->custom_encoder) {
         impl_->custom_encoder->encode_bytes(input, encoded_bits);
         return;
@@ -207,17 +235,65 @@ void decode_packed(Decoder& decoder, const LlrVector& input, LlrVector& tail, Bi
         }
     }
 }
+// For a systematic code, equality of every regenerated parity bit verifies
+// a full hard-decision codeword. Batch only the failures through soft BP.
+template <class State, class Decoder, class Soft, class Hard>
+void decode_payload(State& state, Decoder& decoder, const Soft& input, Soft& tail, Hard& hard, Soft& failures,
+                    LDPCCodec::AlignedByteVector& output) {
+    if (!state.long_encoder) {
+        decode_packed(decoder, input, tail, hard, output);
+        return;
+    }
+    const size_t k = state.cfg.long_info_bits;
+    constexpr size_t n = 16200;
+    if (input.size() % n)
+        throw std::invalid_argument("Incomplete long LDPC codeword");
+    const size_t bytes = k / 8;
+    output.resize(input.size() / n * bytes);
+    failures.clear();
+    state.failed_indices.clear();
+    for (size_t offset = 0, index = 0; offset < input.size(); offset += n, ++index) {
+        const auto* llr = input.data() + offset;
+        auto* candidate = reinterpret_cast<uint8_t*>(output.data() + index * bytes);
+#pragma omp simd
+        for (size_t i = 0; i < bytes; ++i) {
+            uint8_t value = 0;
+            for (int b = 0; b < 8; ++b)
+                value |= unsigned(llr[i * 8 + b] < 0) << (7 - b);
+            candidate[i] = value;
+        }
+        state.long_encoder->parity(candidate, state.parity.data());
+        unsigned differs = 0;
+#pragma omp simd reduction(| : differs)
+        for (size_t i = 0; i < n - k; ++i)
+            differs |= unsigned(state.parity[i]) ^ unsigned(llr[k + i] < 0);
+        if (differs) {
+            failures.insert(failures.end(), llr, llr + n);
+            state.failed_indices.push_back(index);
+        }
+    }
+    if (failures.empty())
+        return;
+    decode_packed(decoder, failures, tail, hard, state.repaired);
+    for (size_t i = 0; i < state.failed_indices.size(); ++i)
+        std::copy_n(state.repaired.data() + i * bytes, bytes,
+                    output.data() + state.failed_indices[i] * bytes);
+}
 } // namespace
 
 void LDPCCodec::decode_frame(const AlignedFloatVector& input, AlignedByteVector& output) {
-    decode_packed(impl_->codec->get_decoder_siho(), input, impl_->float_tail, impl_->float_hard_bits, output);
+    if (!impl_->codec)
+        throw std::logic_error("LDPC decoder is not configured");
+    decode_payload(*impl_, impl_->codec->get_decoder_siho(), input, impl_->float_tail, impl_->float_hard_bits,
+                   impl_->float_failures, output);
 }
 
 void LDPCCodec::decode_frame(const AlignedShortVector& input, AlignedByteVector& output) {
     if (!impl_->codec_q16) {
         throw std::runtime_error("LDPCCodec::decode_frame(int16) requires LDPCConfig::fixed_point = true");
     }
-    decode_packed(impl_->codec_q16->get_decoder_siho(), input, impl_->short_tail, impl_->short_hard_bits, output);
+    decode_payload(*impl_, impl_->codec_q16->get_decoder_siho(), input, impl_->short_tail,
+                   impl_->short_hard_bits, impl_->short_failures, output);
 }
 
 size_t LDPCCodec::decode_batch_size(bool fixed_point) const {
@@ -227,10 +303,14 @@ size_t LDPCCodec::decode_batch_size(bool fixed_point) const {
         }
         return impl_->codec_q16->get_decoder_siho().get_n_frames();
     }
+    if (!impl_->codec)
+        throw std::logic_error("LDPC decoder is not configured");
     return impl_->codec->get_decoder_siho().get_n_frames();
 }
 
 size_t LDPCCodec::get_K() const {
+    if (impl_->long_encoder)
+        return impl_->cfg.long_info_bits;
     if (impl_->custom_encoder) {
         return static_cast<size_t>(LDPC5041008SIMD::K);
     }
@@ -238,6 +318,8 @@ size_t LDPCCodec::get_K() const {
 }
 
 size_t LDPCCodec::get_N() const {
+    if (impl_->long_encoder)
+        return 16200;
     if (impl_->custom_encoder) {
         return static_cast<size_t>(LDPC5041008SIMD::N);
     }
@@ -297,4 +379,16 @@ LDPCCodec::LDPCConfig make_ldpc_5041008_cfg(const LdpcDecodeConfig& decode_cfg) 
     c.nms_normalization_factor = decode_cfg.nms_normalization_factor;
     c.fixed_point = decode_cfg.fixed_point;
     return c;
+}
+
+LDPCCodec::LDPCConfig make_payload_ldpc_cfg(const LdpcDecodeConfig& settings) {
+    auto cfg = make_ldpc_5041008_cfg(settings);
+    if (settings.profile.long_code) {
+        cfg.long_info_bits = settings.profile.long_info_bits;
+        cfg.enc_type = "LDPC_DVBS2";
+        cfg.use_custom_encoder = false;
+        cfg.g_matrix_path.clear();
+        cfg.h_matrix_path.clear();
+    }
+    return cfg;
 }

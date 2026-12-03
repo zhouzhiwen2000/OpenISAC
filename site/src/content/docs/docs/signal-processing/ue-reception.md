@@ -165,7 +165,11 @@ $$
 
 `modulation.scheme` selects BPSK, QPSK, 8PSK, 16QAM, 32QAM, or 64QAM; QPSK is the default. Packet markers and headers always use QPSK. The receiver parses the header first, then soft-demaps its payload with the selected constellation. Average symbol energy is normalized to one; 32QAM uses an 8×4 rectangular Gray constellation.
 
-`ldpc.code_rate` selects the payload rate: `1/2` (default), `2/3`, or `3/4`. Set the same value in BS and UE, then restart both backends. The setting applies to both link directions and can be combined with any supported payload modulation. Packet markers, BCH mini-headers, and frame identifiers retain their existing QPSK format.
+CPU uplink and downlink support `ldpc.code_mode: long`. Each long mother word has 16,200 bits. Set `ldpc.long_info_bits` to 13,320 or 14,400. The final word omits known-zero information bits and transmits all parity bits, so the effective rate depends on packet size. Small packets pay the full parity overhead.
+
+Optional outer coding appends CRC-24/OPENPGP and then shortened BCH to segments of up to 2,000 payload bytes. `bch2_crc24` adds 7 bytes per segment and `bch4_crc24` adds 10. After LDPC decoding the receiver corrects BCH errors, verifies CRC and drops the entire datagram if any segment fails. A 1,316-byte short-code packet has 7 padding bytes available for `bch2_crc24`.
+
+In short mode, `ldpc.code_rate` selects the payload rate: `1/2` (default), `2/3`, or `3/4`. Set the same value in BS and UE, then restart both backends. The setting applies to both link directions and can be combined with any supported payload modulation. Packet markers, BCH mini-headers, and frame identifiers retain their existing QPSK format.
 
 | Payload rate | Information bits per block | Transmitted coded bits per block |
 | --- | ---: | ---: |

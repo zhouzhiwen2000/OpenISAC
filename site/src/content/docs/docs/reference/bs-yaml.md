@@ -124,18 +124,25 @@ quantization (5 ns at a 200 MHz master clock).
 
 ### `ldpc`
 
-Select the payload rate in **LDPC → code_rate** in the web editor, or set it in both YAML files:
+Select matching LDPC and outer-code settings on the BS and UE, then restart both endpoints. This example enables long CPU LDPC with payload correction and integrity checking.
 
 ```yaml
 ldpc:
-  code_rate: "2/3"
+  code_mode: long
+  long_info_bits: 14400
+  outer_code: bch4_crc24
 ```
+
+Omitted keys select the original short format with no outer code. Long LDPC and both outer codes require the CPU BS and UE and work in both link directions.
 
 See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-information-and-ldpc) for the rate definitions and tradeoffs.
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `ldpc.code_rate` | `string` | `1/2` | Payload rate: `1/2`, `2/3`, or `3/4`; match BS and UE and restart both. |
+| `ldpc.code_mode` | `string` | `short` | `short` selects the 1,008-bit mother code. `long` selects the 16,200-bit mother code. |
+| `ldpc.long_info_bits` | `int` | `14400` | Long information block size. Select `13320` for more parity or `14400` for a higher rate. |
+| `ldpc.outer_code` | `string` | `none` | `bch2_crc24` and `bch4_crc24` correct up to 2 or 4 bit errors per outer block and verify CRC-24. A failed check drops the whole packet. |
+| `ldpc.code_rate` | `string` | `1/2` | Short-code rate: `1/2`, `2/3`, or `3/4`; match BS and UE and restart both. |
 | `ldpc.decoder_iterations` | `int` | `12` | Maximum CPU LDPC iterations, at least 1; syndrome early stopping stays enabled. |
 | `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS normalization factor, finite and in `(0, 1]`; Q16 requires multiples of `0.125`. |
 | `ldpc.fixed_point` | `bool` | `false` | Use the int16/Q16 layered-NMS CPU decoder instead of float32. |

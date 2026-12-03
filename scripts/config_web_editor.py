@@ -1281,6 +1281,9 @@ def enabled_if_rule_satisfied_for_data(data: dict[str, Any], rule: Any) -> bool:
         return True
     expected = rule.get("value", True)
     found, actual = enabled_if_data_value(data, str(key))
+    if "default" in rule and (not found or actual in (None, "")):
+        actual = rule["default"]
+        found = True
     if not found and not isinstance(expected, bool):
         return True
     if isinstance(expected, bool):
@@ -1616,6 +1619,12 @@ def normalized_sensing_channel_items(data: dict[str, Any], items: list[Any]) -> 
 
 def validate_ldpc_config_values(data: dict[str, Any]) -> None:
     """Validate payload rate and CPU LDPC decoder settings."""
+    if data.get("code_mode", "short") not in ("short", "long"):
+        raise RuntimeError("ldpc.code_mode must be short or long.")
+    if str(data.get("long_info_bits", 14400)) not in ("13320", "14400"):
+        raise RuntimeError("ldpc.long_info_bits must be 13320 or 14400.")
+    if data.get("outer_code", "none") not in ("none", "bch2_crc24", "bch4_crc24"):
+        raise RuntimeError("ldpc.outer_code must be none, bch2_crc24 or bch4_crc24.")
     if data.get("code_rate", "1/2") not in ("1/2", "2/3", "3/4"):
         raise RuntimeError("ldpc.code_rate must be 1/2, 2/3, or 3/4.")
     iterations = data.get("decoder_iterations", 12)

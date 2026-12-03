@@ -121,18 +121,25 @@ X310 PPS 捕获本身的量化（200 MHz master clock 下为 5 ns）。
 
 ### `ldpc`
 
-在 Web 编辑器的 **LDPC → code_rate** 中选择载荷码率，或在两端 YAML 中设置：
+在 BS 和 UE 的 **LDPC** 配置中选择相同的码型和外码，保存并重启两端。以下示例选择 CPU 长码并开启载荷纠错与检错。
 
 ```yaml
 ldpc:
-  code_rate: "2/3"
+  code_mode: long
+  long_info_bits: 14400
+  outer_code: bch4_crc24
 ```
+
+省略这些键时使用原有短码并关闭外码。长码和两种外码均需要两端使用 CPU 版 BS 和 UE，上下行都支持。
 
 码率定义和使用取舍见[码率匹配与译码](/zh-cn/docs/signal-processing/ue-reception/#软信息与-ldpc)。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `ldpc.code_rate` | `string` | `1/2` | 载荷码率：`1/2`、`2/3` 或 `3/4`；两端须一致，修改后重启两端。 |
+| `ldpc.code_mode` | `string` | `short` | `short` 为 1,008 位母码，`long` 为 16,200 位母码。 |
+| `ldpc.long_info_bits` | `int` | `14400` | 长码信息位数。可选 `13320` 或 `14400`，前者有更多校验位。 |
+| `ldpc.outer_code` | `string` | `none` | `bch2_crc24`、`bch4_crc24` 分别纠正每个外码块内至多 2、4 位错误，再以 CRC-24 复核。检测失败则丢弃整个包。 |
+| `ldpc.code_rate` | `string` | `1/2` | 短码码率为 `1/2`、`2/3` 或 `3/4`；两端须一致，修改后重启两端。 |
 | `ldpc.decoder_iterations` | `int` | `12` | CPU LDPC 最大迭代次数，必须大于等于 1；保留 syndrome 提前结束。 |
 | `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS 归一化系数，有限值且在 `(0, 1]` 内；Q16 模式使用 `0.125` 的整数倍。 |
 | `ldpc.fixed_point` | `bool` | `false` | 使用 int16/Q16 layered-NMS CPU 解码器而不是 float32。 |

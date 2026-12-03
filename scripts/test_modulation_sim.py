@@ -36,6 +36,9 @@ def main() -> None:
     parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
     parser.add_argument("--cpu-precision", choices=("q16", "float32"), default="q16")
     parser.add_argument("--code-rate", choices=("1/2", "2/3", "3/4"), default="1/2")
+    parser.add_argument("--code-mode", choices=("short", "long"), default="short")
+    parser.add_argument("--long-info-bits", type=int, choices=(13320, 14400), default=14400)
+    parser.add_argument("--outer-code", choices=("none", "bch2_crc24", "bch4_crc24"), default="none")
     parser.add_argument("--direction", choices=("downlink", "uplink"), default="downlink")
     parser.add_argument("--payload-bytes", type=int, default=1316)
     parser.add_argument("--packets", type=int, default=40)
@@ -126,6 +129,9 @@ def main() -> None:
                     )
             config["ldpc"] = {
                 "code_rate": args.code_rate,
+                "code_mode": args.code_mode,
+                "long_info_bits": args.long_info_bits,
+                "outer_code": args.outer_code,
                 "fixed_point": args.cpu_precision == "q16",
                 "fixed_point_scale": 16,
                 "decoder_iterations": 12,

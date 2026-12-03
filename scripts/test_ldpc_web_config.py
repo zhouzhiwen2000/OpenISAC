@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from config_web_editor import ConfigEditorApp
+from config_web_editor import ConfigEditorApp, enabled_if_rule_satisfied_for_data
 
 
 class LdpcWebConfigTest(unittest.TestCase):
@@ -45,6 +45,9 @@ class LdpcWebConfigTest(unittest.TestCase):
         for role in ("bs", "ue"):
             path = self.build_dir / f"{role.upper()}.yaml"
             for values in (
+                {"code_mode": "unknown"},
+                {"long_info_bits": 16200},
+                {"outer_code": "crc_only"},
                 {"code_rate": "0.75"},
                 {"code_rate": "4/3"},
                 {"code_rate": "1/3"},
@@ -61,6 +64,28 @@ class LdpcWebConfigTest(unittest.TestCase):
                     with self.assertRaises(RuntimeError):
                         self.app.save_config(role, {"scalars": values})
                     self.assertEqual(path.read_bytes(), before)
+
+    def test_payload_profiles(self) -> None:
+        for role in ("bs", "ue"):
+            model = self.app.load_config(role)
+            fields = {f["key"]: f for section in model["sections"] for f in section["fields"]}
+            for data in ({}, {"code_mode": ""}, {"code_mode": "short"}, {"code_mode": "long"}):
+                long_mode = data.get("code_mode") == "long"
+                self.assertEqual(
+                    enabled_if_rule_satisfied_for_data(data, fields["long_info_bits"]["enabled_if"]),
+                    long_mode,
+                )
+                self.assertEqual(
+                    enabled_if_rule_satisfied_for_data(data, fields["code_rate"]["enabled_if"]), not long_mode
+                )
+            self.app.save_config(
+                role,
+                {"scalars": {"code_mode": "long", "long_info_bits": "13320", "outer_code": "bch4_crc24"}},
+            )
+            saved = yaml.safe_load((self.build_dir / f"{role.upper()}.yaml").read_text())
+            self.assertEqual(saved["ldpc"]["long_info_bits"], 13320)
+            self.assertEqual(saved["ldpc"]["outer_code"], "bch4_crc24")
+            self.assertEqual(saved["ldpc"]["code_mode"], "long")
 
     def test_code_rates(self) -> None:
         for role in ("bs", "ue"):

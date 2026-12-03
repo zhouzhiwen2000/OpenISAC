@@ -21,7 +21,7 @@
 #include <Common.hpp>
 #include "AirFrameTxGate.hpp"
 #include "TxBurstRecovery.hpp"
-#include "LDPCCodec.hpp"
+#include "CpuPayloadMapping.hpp"
 #include "MeasurementCsv.hpp"
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
@@ -109,7 +109,6 @@ public:
               "BS uplink self-spectrum debug sender") {
         _measurement_tx_gain_x10.store(static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
                                        std::memory_order_relaxed);
-        _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         if (_measurement_enabled && !_cfg.measurement.measurement_output_dir.empty()) {
             _measurement_summary_path =
                 (_cfg.measurement.measurement_output_dir.empty()
@@ -376,7 +375,6 @@ public:
 private:
     Config _cfg;
     const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
-    const LdpcRateMatching _payload_rate{_cfg.ldpc.code_rate};
     radio::IDevicePtr _tx_dev;        // TX (downlink) radio device, any backend
     radio::IDevicePtr _uplink_rx_dev; // dedicated uplink RX device; null when sharing _tx_dev
     radio::ITxStreamPtr _tx_stream;
@@ -434,13 +432,7 @@ private:
     std::string _measurement_summary_path;
 
     // LDPC encoding and scrambling
-    LDPCCodec _ldpc{make_ldpc_5041008_cfg()};
-    std::unique_ptr<BitBlockInterleaver> _bit_interleaver;
-    LDPCCodec::AlignedIntVector _interleaver_bits_scratch;
-    LDPCCodec::AlignedByteVector _ldpc_input_bytes;
-    LDPCCodec::AlignedIntVector _ldpc_encoded_bits_scratch;
-    LDPCCodec::AlignedIntVector _ldpc_qpsk_scratch;
-    Scrambler scrambler{LdpcPacketFraming::scrambler_bits(_payload_modulation), 0x5A};
+    CpuPayloadEncoder _payload_encoder{_cfg.ldpc, _payload_modulation};
 
     // MTI Filter
 
@@ -923,9 +915,7 @@ private:
             return false;
         }
 
-        const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(payload.size());
-        const size_t packet_qpsk_symbols =
-            LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation, _payload_rate.code_bits());
+        const size_t packet_qpsk_symbols = _payload_encoder.mapping.packet_symbols(payload.size());
         const size_t effective_re = _effective_payload_re_count();
         if (packet_qpsk_symbols > effective_re) {
             LOG_G_WARN_M(Ertm) << "[eRTM] TO payload does not fit in one downlink frame; dropping measurement"
@@ -1756,12 +1746,6 @@ private:
         auto prof_step_start = ProfileClock::now();
         auto prof_step_end = prof_step_start;
 
-        const size_t K_bits_local = _ldpc.get_K();
-        const size_t bytes_per_ldpc_block = (K_bits_local + 7) / 8;
-        if (bytes_per_ldpc_block != LdpcPacketFraming::kLdpcInfoBytesPerBlock ||
-            _ldpc.get_N() != LdpcPacketFraming::kLdpcCodeBitsPerBlock) {
-            throw std::runtime_error("CPU LDPC codec dimensions do not match unified framing.");
-        }
         if (!LdpcPacketFraming::payload_len_fits(payload_len)) {
             static std::atomic<uint64_t> dropped_oversize_count{0};
             const uint64_t dropped = dropped_oversize_count.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -1774,10 +1758,7 @@ private:
             return true;
         }
 
-        const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(payload_len);
-        const size_t padded_len = payload_blocks * bytes_per_ldpc_block;
-        const size_t packet_qpsk_symbols =
-            LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation, _payload_rate.code_bits());
+        const size_t packet_qpsk_symbols = _payload_encoder.mapping.packet_symbols(payload_len);
         // Capacity is after per-frame Identity SIB reservation.
         const size_t effective_re = _effective_payload_re_count();
         if (packet_qpsk_symbols > effective_re) {
@@ -1805,10 +1786,10 @@ private:
         const uint8_t header_flags =
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback : packet_flags);
         const LdpcMiniHeader mini_header{
-            LdpcPacketFraming::kVersion,
+            _cfg.ldpc.profile.version(),
             header_flags,
             static_cast<uint16_t>(payload_len),
-            LdpcPacketFraming::payload_blocks_field_for_len(payload_len),
+            _cfg.ldpc.profile.block_field(payload_len),
             frame_seq,
         };
         LdpcPacketFraming::write_control_qpsk(mini_header, packet.data());
@@ -1816,31 +1797,13 @@ private:
         profile.header_encode_us =
             std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
-        _ldpc_input_bytes.resize(padded_len);
-        if (padded_len > 0) {
-            std::fill(_ldpc_input_bytes.begin(), _ldpc_input_bytes.end(), 0x00);
-        }
-        if (payload_len > 0 && payload_data != nullptr) {
-            std::memcpy(_ldpc_input_bytes.data(), payload_data, payload_len);
-        }
-
         prof_step_start = ProfileClock::now();
-        _ldpc_encoded_bits_scratch.clear();
-        _ldpc_qpsk_scratch.clear();
-        if (payload_blocks > 0) {
-            _ldpc.encode_frame(_ldpc_input_bytes, _ldpc_encoded_bits_scratch);
-            scrambler.scramble(_ldpc_encoded_bits_scratch);
-            _bit_interleaver->interleave_inplace(_ldpc_encoded_bits_scratch, _interleaver_bits_scratch);
-            _payload_rate.match_inplace(_ldpc_encoded_bits_scratch, _interleaver_bits_scratch);
-            _payload_modulation.pack_bits(_ldpc_encoded_bits_scratch, _ldpc_qpsk_scratch,
-                                          _payload_rate.code_bits());
-        }
+        packet.reserve(packet_qpsk_symbols);
+        _payload_encoder.append(payload_data, payload_len, packet);
         prof_step_end = ProfileClock::now();
         profile.payload_encode_us =
             std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
-        packet.reserve(packet_qpsk_symbols);
-        packet.insert(packet.end(), _ldpc_qpsk_scratch.begin(), _ldpc_qpsk_scratch.end());
         if (packet.size() != packet_qpsk_symbols) {
             _data_packet_pool.release(std::move(packet));
             throw std::runtime_error("Unified LDPC packet symbol count mismatch.");
@@ -2304,10 +2267,8 @@ private:
                         if (!enqueued) {
                             break;
                         }
-                        const size_t payload_blocks =
-                            LdpcPacketFraming::payload_blocks_for_len(entry.raw_payload.size());
-                        const size_t packet_qpsk_symbols = LdpcPacketFraming::packet_symbols(
-                            payload_blocks, _payload_modulation, _payload_rate.code_bits());
+                        const size_t packet_qpsk_symbols =
+                            _payload_encoder.mapping.packet_symbols(entry.raw_payload.size());
                         const int64_t estimated_tx_ms =
                             now + _estimate_arq_queue_delay_ms(encoded_size, packet_qpsk_symbols);
                         _arq_dl_retransmit_enqueued.fetch_add(1, std::memory_order_relaxed);

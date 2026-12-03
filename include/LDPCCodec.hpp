@@ -36,9 +36,11 @@ public:
         // AlignedShortVector decode_frame overload can be used. The float decoder
         // is always built; the float decode path is unaffected.
         bool fixed_point = false;
+        int long_info_bits = 0; ///< Zero selects the original alist codec.
     };
 
-    explicit LDPCCodec(const LDPCConfig& config);
+    enum class Usage { EncodeAndDecode, EncodeOnly };
+    explicit LDPCCodec(const LDPCConfig& config, Usage usage = Usage::EncodeAndDecode);
     ~LDPCCodec();
     LDPCCodec(const LDPCCodec&) = delete;
     LDPCCodec& operator=(const LDPCCodec&) = delete;
@@ -81,5 +83,8 @@ LDPCCodec::LDPCConfig make_ldpc_5041008_cfg();
  * @throws std::invalid_argument If the decode settings are unsupported.
  */
 LDPCCodec::LDPCConfig make_ldpc_5041008_cfg(const LdpcDecodeConfig& decode_cfg);
+
+/** @brief Construct the CPU codec corresponding to the configured payload wire format. */
+LDPCCodec::LDPCConfig make_payload_ldpc_cfg(const LdpcDecodeConfig& settings);
 
 #endif // LDPCCODEC_HPP

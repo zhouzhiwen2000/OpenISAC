@@ -50,6 +50,7 @@
 #include "ErtmDebugFrame.hpp"
 #include "DigitalModulation.hpp"
 #include "LdpcRateMatching.hpp"
+#include "LdpcProfile.hpp"
 #include "RadioTypes.hpp"
 #include "Xr1710gConfig.hpp"
 #include "AirFrameClock.hpp"
@@ -1249,6 +1250,7 @@ struct LdpcDecodeConfig {
     float nms_normalization_factor = 0.75f; ///< NMS check-node scale in (0, 1].
     bool fixed_point = false;               // use int16 (Q16) layered-NMS decoder instead of float32
     int fixed_point_scale = 16;             // pow2 multiplier applied at the demapper before int16 saturation
+    LdpcProfile profile;
 };
 
 /**
@@ -1257,6 +1259,8 @@ struct LdpcDecodeConfig {
  * is outside (0, 1], or Q16 uses a factor other than a multiple of 1/8.
  */
 inline void validate_ldpc_decode_config(const LdpcDecodeConfig& cfg) {
+    if (cfg.profile.long_info_bits != 13320 && cfg.profile.long_info_bits != 14400)
+        throw std::invalid_argument("ldpc.long_info_bits must be 13320 or 14400");
     if (cfg.decoder_iterations < 1) {
         throw std::invalid_argument("ldpc.decoder_iterations must be >= 1");
     }
@@ -3023,6 +3027,24 @@ template <typename T> inline void load_value(const YAML::Node& section, const ch
 }
 
 inline void load_ldpc_decode_config(const YAML::Node& section, LdpcDecodeConfig& cfg) {
+    if (section && section["code_mode"]) {
+        const auto mode = section["code_mode"].as<std::string>();
+        if (mode != "short" && mode != "long")
+            throw std::invalid_argument("ldpc.code_mode must be short or long");
+        cfg.profile.long_code = mode == "long";
+    }
+    load_value(section, "long_info_bits", cfg.profile.long_info_bits);
+    if (section && section["outer_code"]) {
+        const auto outer = section["outer_code"].as<std::string>();
+        if (outer == "none")
+            cfg.profile.outer = PayloadOuterCode::None;
+        else if (outer == "bch2_crc24")
+            cfg.profile.outer = PayloadOuterCode::Bch2Crc24;
+        else if (outer == "bch4_crc24")
+            cfg.profile.outer = PayloadOuterCode::Bch4Crc24;
+        else
+            throw std::invalid_argument("ldpc.outer_code must be none, bch2_crc24 or bch4_crc24");
+    }
     if (section && section["code_rate"])
         cfg.code_rate = parse_ldpc_code_rate(section["code_rate"].as<std::string>());
     load_value(section, "decoder_iterations", cfg.decoder_iterations);

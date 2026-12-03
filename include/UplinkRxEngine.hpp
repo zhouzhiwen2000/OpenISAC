@@ -36,7 +36,7 @@
 
 #include "Common.hpp"
 #include "OFDMCore.hpp"
-#include "LDPCCodec.hpp"
+#include "CpuPayloadMapping.hpp"
 #include "LdpcPacketBatch.hpp"
 #include "TimedStreamRestart.hpp"
 
@@ -81,7 +81,7 @@ private:
         float iq_scale = 1.0f;
     };
 
-    static LDPCCodec::LDPCConfig _ldpc_cfg(const Config& c) { return make_ldpc_5041008_cfg(c.ldpc); }
+    static LDPCCodec::LDPCConfig _ldpc_cfg(const Config& c) { return make_payload_ldpc_cfg(c.ldpc); }
 
     static inline int16_t sat16_llr(float v) {
         long q = std::lroundf(v);
@@ -107,7 +107,6 @@ public:
         if (_cfg.ofdm.num_symbols < 2) {
             throw std::runtime_error("UplinkRxEngine: uplink needs >= 2 OFDM symbols.");
         }
-        _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         _build_payload_indices();
         _build_tracking_tables();
         _fft_plan = fftwf_plan_dft_1d(
@@ -1162,16 +1161,10 @@ public:
 
     template <typename LlrVec, typename ScratchVec>
     void _decode_llr_stream(const LlrVec& frame_llr, ScratchVec& deint_scratch, LlrVec& payload_scratch,
-                            LdpcPacketBatch<LlrVec>& batch, uint64_t air_frame_index, uint64_t ul_rx_generation, int32_t applied_duti_samples,
+                            LdpcPacketBatch<LlrVec>& batch, uint64_t air_frame_index,
+                            uint64_t ul_rx_generation, int32_t applied_duti_samples,
                             const AlignedVector& channel_freq, const AirFrameIdentity& air_identity,
                             float iq_scale) {
-        const size_t bits_per_block = _ldpc.get_N();
-        const size_t bytes_per_block = (_ldpc.get_K() + 7) / 8;
-        if (bits_per_block != LdpcPacketFraming::kLdpcCodeBitsPerBlock ||
-            bytes_per_block != LdpcPacketFraming::kLdpcInfoBytesPerBlock) {
-            LOG_G_ERROR_M(UlRx) << "[UL-RX] LDPC dimensions do not match packet framing; dropping LLR frame";
-            return;
-        }
         auto deliver = [&](const LdpcMiniHeader& hdr, const uint8_t* payload_ptr) {
             // ARQ intercept: if callback set and returns true, skip UDP output
             if (!_arq_payload_intercept ||
@@ -1228,8 +1221,9 @@ public:
             }
 
             LdpcMiniHeader hdr;
-            if (!LdpcPacketFraming::decode_mini_header_llrs(
-                    frame_llr.data() + control_off + LdpcPacketFraming::kMarkerBits, hdr)) {
+            if (!LdpcPacketFraming::decode_mini_header_llrs(frame_llr.data() + control_off +
+                                                                LdpcPacketFraming::kMarkerBits,
+                                                            hdr, _cfg.ldpc.profile.version())) {
                 LOG_RT_WARN_HZ_M(UlRx, 5)
                     << "[UL-RX] mini-header decode failed; dropping remainder of LLR frame"
                     << ": symbol_offset=" << symbol_offset;
@@ -1240,34 +1234,23 @@ public:
                 LOG_RT_WARN_HZ_M(UlRx, 5) << "[UL-RX] orphan IdentityHi mini-header; dropping remainder";
                 break;
             }
-            const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(hdr.payload_len);
-            const size_t required = payload_blocks * _payload_rate.code_bits();
             const size_t payload_off = control_off + LdpcPacketFraming::kControlBits;
-            const size_t next_off =
-                symbol_offset + LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation,
-                                                                  _payload_rate.code_bits());
+            const size_t next_off = symbol_offset + _payload_mapping.packet_symbols(hdr.payload_len);
             if (next_off > frame_llr.size() / 2) {
                 LOG_RT_WARN_HZ_M(UlRx, 5)
                     << "[UL-RX] payload extends beyond LLR frame; dropping incomplete packet"
-                    << ": seq=" << hdr.seq << ", required_bits=" << required
+                    << ": seq=" << hdr.seq << ", payload_bytes=" << hdr.payload_len
                     << ", available_bits=" << (frame_llr.size() - payload_off);
                 break;
             }
-            if (payload_blocks == 0) {
+            if (hdr.payload_len == 0) {
                 symbol_offset = next_off;
                 continue;
             }
 
-            // Reuse scratch buffers across packets (decode thread, but still on
-            // the hot per-frame path) — std::copy fully overwrites payload_llr.
-            LlrVec& payload_llr = payload_scratch;
-            payload_llr.resize(required);
-            _payload_modulation.demap_scaled_pairs(frame_llr.data() + payload_off, required, iq_scale,
-                                                   payload_llr.data(), _payload_rate.code_bits());
-            _payload_rate.recover_inplace(payload_llr, deint_scratch);
-            _bit_interleaver->deinterleave_inplace(payload_llr, deint_scratch);
-            _descrambler.soft_descramble(payload_llr);
-            batch.append(hdr, payload_llr);
+            _payload_mapping.demap(hdr.payload_len, frame_llr.data() + payload_off, iq_scale, payload_scratch,
+                                   deint_scratch);
+            batch.append(hdr, payload_scratch);
             if (batch.ready(_ldpc)) {
                 flush();
             }
@@ -1478,7 +1461,7 @@ public:
     const Config _link_cfg;
     const Config _cfg;
     const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
-    const LdpcRateMatching _payload_rate{_cfg.ldpc.code_rate};
+    const CpuPayloadMapping _payload_mapping{_cfg.ldpc, _payload_modulation};
     const DuplexFrameLayout _duplex;
     const DataResourceGridLayout _layout;
     AlignedVector _zc_freq;
@@ -1520,15 +1503,13 @@ public:
 
     const bool _ldpc_fixed_point{_link_cfg.ldpc.fixed_point};
     LDPCCodec _ldpc{_ldpc_cfg(_link_cfg)};
-    std::unique_ptr<BitBlockInterleaver> _bit_interleaver;
     LDPCCodec::AlignedFloatVector _deint_scratch;
     LDPCCodec::AlignedFloatVector _payload_llr_scratch;     // reused per-packet LDPC input
     LDPCCodec::AlignedShortVector _deint_scratch_i16;       // int16 path scratch
     LDPCCodec::AlignedShortVector _payload_llr_scratch_i16; // int16 path per-packet input
-    LdpcPacketBatch<LDPCCodec::AlignedFloatVector> _float_batch;
-    LdpcPacketBatch<LDPCCodec::AlignedShortVector> _short_batch;
-    LDPCCodec::AlignedByteVector _decoded_scratch;          // reused per-packet LDPC output
-    Scrambler _descrambler{LdpcPacketFraming::scrambler_bits(_payload_modulation), 0x5A};
+    LdpcPacketBatch<LDPCCodec::AlignedFloatVector> _float_batch{_cfg.ldpc.profile};
+    LdpcPacketBatch<LDPCCodec::AlignedShortVector> _short_batch{_cfg.ldpc.profile};
+    LDPCCodec::AlignedByteVector _decoded_scratch; // reused per-packet LDPC output
     std::unique_ptr<UdpSender> _udp_out;
 
     HardwareRxAgc _rx_agc;

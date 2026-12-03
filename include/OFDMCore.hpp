@@ -885,6 +885,14 @@ public:
         return kControlSymbols + payload_blocks * modulation.symbol_count(transmitted_bits);
     }
 
+    /** @brief Control and payload RE for an application packet under the configured wire format. */
+    static size_t profile_symbols(size_t len, const DigitalModulation& modulation, size_t short_bits,
+                                  const LdpcProfile& profile) {
+        if (profile.long_code)
+            return kControlSymbols + modulation.symbol_count(profile.wire_bits(len, short_bits));
+        return packet_symbols(profile.blocks(len), modulation, short_bits);
+    }
+
     static int marker_symbol(size_t idx) {
         uint32_t x = 0x4f504953u ^ static_cast<uint32_t>(idx * 0x9e3779b9u);
         x ^= x >> 16;
@@ -985,19 +993,24 @@ public:
         return metric >= kMarkerMetricThreshold;
     }
 
-    template <typename Llr> static bool decode_mini_header_llrs(const Llr* llrs, LdpcMiniHeader& header_out) {
+    template <typename Llr>
+    static bool decode_mini_header_llrs(const Llr* llrs, LdpcMiniHeader& header_out,
+                                        uint8_t version = kVersion) {
         std::array<uint8_t, kMiniHeaderBchBits> code_bits{};
         for (size_t bit = 0; bit < kMiniHeaderBchBits; ++bit) {
             code_bits[bit] = (static_cast<float>(llrs[bit]) < 0.0f) ? 1 : 0;
         }
         uint64_t word = 0;
-        return bch_decode_header(code_bits, word) && unpack_header(word, header_out);
+        return bch_decode_header(code_bits, word) && unpack_header(word, header_out, version);
     }
 
     static uint64_t pack_header(const LdpcMiniHeader& header) {
-        if (header.version != kVersion || !flags_are_known(header.flags)) {
+        if (header.version < 1 || header.version > 9 || !flags_are_known(header.flags)) {
             throw std::runtime_error("LDPC mini-header version/flags mismatch.");
         }
+        if ((is_air_frame_identity(header) || is_air_frame_identity_hi_flags(header.flags)) &&
+            header.version != kVersion)
+            throw std::runtime_error("Invalid identity header version.");
         if (is_air_frame_identity(header)) {
             return pack_identity_header_lo(static_cast<uint16_t>(header.timeline_epoch & 0xFFFFu),
                                            header.air_frame_seq & 0x00FFFFFFu);
@@ -1009,7 +1022,8 @@ public:
         if (!payload_len_fits(header.payload_len)) {
             throw std::runtime_error("LDPC mini-header payload length is too large.");
         }
-        if (!payload_blocks_field_matches(header.payload_len, header.payload_blocks)) {
+        if (header.payload_blocks !=
+            LdpcProfile::from_version(header.version).block_field(header.payload_len)) {
             throw std::runtime_error("LDPC mini-header payload block count mismatch.");
         }
 
@@ -1049,7 +1063,7 @@ public:
         return prefix_with_crc(prefix);
     }
 
-    static bool unpack_header(uint64_t word, LdpcMiniHeader& header_out) {
+    static bool unpack_header(uint64_t word, LdpcMiniHeader& header_out, uint8_t version = kVersion) {
         uint8_t bytes[6] = {};
         const uint64_t prefix = word >> 16;
         for (int i = 0; i < 6; ++i) {
@@ -1065,11 +1079,13 @@ public:
         parsed.version = static_cast<uint8_t>((prefix >> 44) & 0x0Fu);
         parsed.flags = static_cast<uint8_t>((prefix >> 40) & 0x0Fu);
 
-        if (parsed.version != kVersion || !flags_are_known(parsed.flags)) {
+        if (parsed.version != version || version < 1 || version > 9 || !flags_are_known(parsed.flags)) {
             return false;
         }
 
         if (is_air_frame_identity_flags(parsed.flags) || is_air_frame_identity_hi_flags(parsed.flags)) {
+            if (version != kVersion)
+                return false;
             parsed.payload_len = 0;
             parsed.payload_blocks = 0;
             parsed.seq = 0;
@@ -1094,7 +1110,7 @@ public:
         if (!payload_len_fits(parsed.payload_len)) {
             return false;
         }
-        if (!payload_blocks_field_matches(parsed.payload_len, parsed.payload_blocks)) {
+        if (parsed.payload_blocks != LdpcProfile::from_version(version).block_field(parsed.payload_len)) {
             return false;
         }
 
@@ -1396,7 +1412,8 @@ private:
  */
 template <typename SampleAt>
 inline void classify_payload_modulation(size_t count, SampleAt sample, const DigitalModulation& modulation,
-                                        uint8_t* mask, size_t transmitted_bits = 1008) {
+                                        uint8_t* mask, size_t transmitted_bits = 1008,
+                                        const LdpcProfile& profile = {}) {
     if (count == 0)
         return;
     std::fill_n(mask, count, uint8_t{2});
@@ -1422,11 +1439,11 @@ inline void classify_payload_modulation(size_t count, SampleAt sample, const Dig
             continue;
         }
         if (!LdpcPacketFraming::decode_mini_header_llrs(control.data() + LdpcPacketFraming::kMarkerBits,
-                                                        header) ||
+                                                        header, profile.version()) ||
             LdpcPacketFraming::is_air_frame_identity_hi_flags(header.flags))
             return;
-        const size_t size = LdpcPacketFraming::packet_symbols(
-            LdpcPacketFraming::payload_blocks_for_len(header.payload_len), modulation, transmitted_bits);
+        const size_t size =
+            LdpcPacketFraming::profile_symbols(header.payload_len, modulation, transmitted_bits, profile);
         if (size > count - offset)
             return;
         std::fill_n(mask + offset, LdpcPacketFraming::kControlSymbols, uint8_t{0});

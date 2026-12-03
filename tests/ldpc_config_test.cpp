@@ -72,6 +72,11 @@ void test_yaml() {
         require(legacy.ldpc.decoder_iterations == 12 && legacy.ldpc.nms_normalization_factor == 0.75f,
                 "omitted YAML defaults mismatch");
 
+        require(legacy.ldpc.profile.version() == 1, "missing LDPC profile must use legacy wire format");
+        file.write("ldpc:\n  code_mode: long\n  long_info_bits: 13320\n  outer_code: bch4_crc24\n");
+        Config long_code;
+        require(loader(long_code, file.path.string()) && long_code.ldpc.profile.version() == 6,
+                "long LDPC and outer code YAML");
         file.write("ldpc:\n  decoder_iterations: 6\n  nms_normalization_factor: 1.0\n");
         Config explicit_values;
         require(loader(explicit_values, file.path.string()), "explicit YAML failed to load");
@@ -88,9 +93,10 @@ void test_yaml() {
                 "CPU LDPC YAML settings were not loaded");
 
         for (const std::string invalid :
-             {"decoder_iterations: 0", "decoder_iterations: -1", "nms_normalization_factor: 0",
-              "nms_normalization_factor: 1.1", "nms_normalization_factor: .nan",
-              "nms_normalization_factor: .inf", "fixed_point: true\n  nms_normalization_factor: 0.8"}) {
+             {"code_mode: other", "long_info_bits: 12345", "outer_code: crc", "decoder_iterations: 0",
+              "decoder_iterations: -1", "nms_normalization_factor: 0", "nms_normalization_factor: 1.1",
+              "nms_normalization_factor: .nan", "nms_normalization_factor: .inf",
+              "fixed_point: true\n  nms_normalization_factor: 0.8"}) {
             file.write("ldpc:\n  " + invalid + "\n");
             Config rejected;
             require(!loader(rejected, file.path.string()), "unsupported LDPC YAML was accepted");

@@ -7,15 +7,17 @@
 
 #include "LDPCCodec.hpp"
 #include "OFDMCore.hpp"
+#include "PayloadOuterCode.hpp"
 
 /** @brief Group already-demapped packets within one RX frame, preserving packet order and padding. */
 template <typename LlrVector> class LdpcPacketBatch {
 public:
+    explicit LdpcPacketBatch(LdpcProfile profile = {}) : _profile(profile), _outer(profile) {}
+
     /** @brief Take a packet after its individual rate recovery, deinterleaving and descrambling. */
     void append(const LdpcMiniHeader& header, LlrVector& packet) {
         if (_count == _headers.size() ||
-            packet.size() != LdpcPacketFraming::payload_blocks_for_len(header.payload_len) *
-                                 LdpcPacketFraming::kLdpcCodeBitsPerBlock) {
+            packet.size() != _profile.blocks(header.payload_len) * _profile.mother_bits()) {
             throw std::logic_error("Invalid LDPC packet batch or codeword count");
         }
         if (_count == 0) {
@@ -28,7 +30,7 @@ public:
 
     /** @brief Flush complete SIMD waves, allowing tiny packets to share one wave. */
     bool ready(const LDPCCodec& codec) const {
-        const size_t blocks = _llrs.size() / LdpcPacketFraming::kLdpcCodeBitsPerBlock;
+        const size_t blocks = _llrs.size() / _profile.mother_bits();
         const size_t wave = codec.decode_batch_size(std::is_same_v<typename LlrVector::value_type, int16_t>);
         return blocks % wave == 0 || (_count >= 4 && blocks >= wave) || _count == _headers.size();
     }
@@ -44,13 +46,16 @@ public:
         size_t offset = 0;
         for (size_t i = 0; i < count; ++i) {
             const auto& header = _headers[i];
-            deliver(header, reinterpret_cast<const uint8_t*>(decoded.data() + offset));
-            offset += LdpcPacketFraming::payload_blocks_for_len(header.payload_len) *
-                      LdpcPacketFraming::kLdpcInfoBytesPerBlock;
+            auto* payload = reinterpret_cast<uint8_t*>(decoded.data() + offset);
+            if (_outer.recover(payload, header.payload_len))
+                deliver(header, payload);
+            offset += _profile.blocks(header.payload_len) * _profile.info_bytes();
         }
     }
 
 private:
+    LdpcProfile _profile;
+    PayloadOuterCodec _outer;
     std::array<LdpcMiniHeader, 32> _headers;
     size_t _count = 0;
     LlrVector _llrs;

@@ -25,7 +25,7 @@
 #include <utility>
 #include <filesystem>
 #include <Common.hpp>
-#include "LDPCCodec.hpp"
+#include "CpuPayloadMapping.hpp"
 #include "LdpcPacketBatch.hpp"
 #include "MeasurementCsv.hpp"
 #include "UplinkTxEngine.hpp"
@@ -202,8 +202,6 @@ public:
           _rx_agc(cfg), _sync_search_gain_sweep(cfg), _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
           _cfo_ewma(make_cfo_ewma_params(cfg)) {
         _init_cpu_ldpc_workers();
-        _bit_interleaver =
-            std::make_unique<BitBlockInterleaver>(_cpu_ldpc_contexts.front()->decoder.get_N(), 21);
         _measurement_active_epoch_id.store(0, std::memory_order_relaxed);
         if (_measurement_enabled && !cfg_.measurement.measurement_output_dir.empty()) {
             _measurement_summary_path =
@@ -507,11 +505,6 @@ public:
     }
 
 private:
-private:
-    static LDPCCodec::LDPCConfig ldpc_cfg_from_config(const Config& cfg) {
-        return make_ldpc_5041008_cfg(cfg.ldpc);
-    }
-
     static inline int16_t sat16_llr(float v) {
         long q = std::lroundf(v);
         if (q > 32767)
@@ -1356,7 +1349,8 @@ private:
         LdpcPacketBatch<AlignedFloatVector> float_batch;
         LdpcPacketBatch<LDPCCodec::AlignedShortVector> short_batch;
 
-        explicit CpuLdpcWorkerContext(const LDPCCodec::LDPCConfig& ldpc_cfg) : decoder(ldpc_cfg) {}
+        explicit CpuLdpcWorkerContext(const LdpcDecodeConfig& cfg)
+            : decoder(make_payload_ldpc_cfg(cfg)), float_batch(cfg.profile), short_batch(cfg.profile) {}
 
         CpuLdpcWorkerContext(const CpuLdpcWorkerContext&) = delete;
         CpuLdpcWorkerContext& operator=(const CpuLdpcWorkerContext&) = delete;
@@ -1391,12 +1385,7 @@ private:
 
     const bool _ldpc_fixed_point{cfg_.ldpc.fixed_point};
     const DigitalModulation _payload_modulation{cfg_.modulation.scheme};
-    const LdpcRateMatching _payload_rate{cfg_.ldpc.code_rate};
-    // Per-worker LDPCCodec instances live in _cpu_ldpc_contexts (aff3ct
-    // decoders are stateful and not shareable); the interleaver/scrambler are
-    // const after construction and shared by all workers.
-    std::unique_ptr<BitBlockInterleaver> _bit_interleaver;
-    Scrambler _descrambler{LdpcPacketFraming::scrambler_bits(_payload_modulation), 0x5A};
+    const CpuPayloadMapping _payload_mapping{cfg_.ldpc, _payload_modulation};
     std::unique_ptr<UdpSender> _udp_output_sender;
 
     // ARQ: downlink receive window for duplicate suppression + ordered delivery
@@ -4766,7 +4755,8 @@ private:
                     return ctx
                         .symbols[_payload_symbol_rows_flat[index]][_payload_subcarrier_indices_flat[index]];
                 },
-                _payload_modulation, ctx.modulation_mask.data(), _payload_rate.code_bits());
+                _payload_modulation, ctx.modulation_mask.data(), _payload_mapping.rate.code_bits(),
+                cfg_.ldpc.profile);
         }
         result.profile.eq_base_inv_total += prof_eq_base_inv_us;
         result.profile.eq_channel_select_total += prof_eq_channel_select_us;
@@ -5897,15 +5887,8 @@ private:
     // sample type so the float and int16 (Q16) paths share one body.
     template <typename LlrVec, typename ScratchVec>
     void _decode_llr_frame(const LlrVec& llr, ScratchVec& deint_scratch, LlrVec& payload_scratch,
-                           LdpcPacketBatch<LlrVec>& batch, CpuLdpcWorkerContext& ctx, CpuLdpcResult& result, float iq_scale) {
-        const size_t bits_per_block = ctx.decoder.get_N();
-        const size_t bytes_per_ldpc_block = (ctx.decoder.get_K() + 7) / 8;
-        if (bits_per_block != LdpcPacketFraming::kLdpcCodeBitsPerBlock ||
-            bytes_per_ldpc_block != LdpcPacketFraming::kLdpcInfoBytesPerBlock) {
-            LOG_G_WARN_M(Demod) << "[Demod] LDPC codec dimensions do not match unified framing.";
-            return;
-        }
-
+                           LdpcPacketBatch<LlrVec>& batch, CpuLdpcWorkerContext& ctx, CpuLdpcResult& result,
+                           float iq_scale) {
         auto flush = [&]() {
             try {
                 batch.flush(ctx.decoder, ctx.decoded_payload, [&](const LdpcMiniHeader& header, const uint8_t* data) {
@@ -5946,8 +5929,9 @@ private:
             }
 
             LdpcMiniHeader mini_header;
-            if (!LdpcPacketFraming::decode_mini_header_llrs(
-                    llr.data() + control_llr_offset + LdpcPacketFraming::kMarkerBits, mini_header)) {
+            if (!LdpcPacketFraming::decode_mini_header_llrs(llr.data() + control_llr_offset +
+                                                                LdpcPacketFraming::kMarkerBits,
+                                                            mini_header, cfg_.ldpc.profile.version())) {
                 LOG_G_WARN_M(Demod)
                     << "[Demod] Mini-header CRC/version check failed; dropping remainder of frame.";
                 break;
@@ -5958,33 +5942,24 @@ private:
                 break;
             }
 
-            const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(mini_header.payload_len);
-            const size_t required_llr = payload_blocks * _payload_rate.code_bits();
             const size_t payload_llr_offset = control_llr_offset + LdpcPacketFraming::kControlBits;
             const size_t next_symbol_offset =
-                symbol_offset + LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation,
-                                                                  _payload_rate.code_bits());
+                symbol_offset + _payload_mapping.packet_symbols(mini_header.payload_len);
 
             if (next_symbol_offset > llr.size() / 2) {
-                LOG_G_WARN_M(Demod) << "[Demod] Mini-header requested payload beyond frame: blocks="
-                                    << payload_blocks << ", seq=" << mini_header.seq;
+                LOG_G_WARN_M(Demod) << "[Demod] Mini-header requested payload beyond frame: payload_bytes="
+                                    << mini_header.payload_len << ", seq=" << mini_header.seq;
                 break;
             }
 
-            if (payload_blocks == 0) {
+            if (mini_header.payload_len == 0) {
                 // Non-identity control-only packets (if any).
                 symbol_offset = next_symbol_offset;
                 continue;
             }
 
-            payload_scratch.resize(required_llr);
-            _payload_modulation.demap_scaled_pairs(llr.data() + payload_llr_offset, required_llr, iq_scale,
-                                                   payload_scratch.data(), _payload_rate.code_bits());
-            _payload_rate.recover_inplace(payload_scratch, deint_scratch);
-
-            _bit_interleaver->deinterleave_inplace(payload_scratch, deint_scratch);
-            _descrambler.soft_descramble(payload_scratch);
-
+            _payload_mapping.demap(mini_header.payload_len, llr.data() + payload_llr_offset, iq_scale,
+                                   payload_scratch, deint_scratch);
             batch.append(mini_header, payload_scratch);
             if (batch.ready(ctx.decoder)) {
                 flush();
@@ -6373,7 +6348,7 @@ private:
         _cpu_ldpc_contexts.reserve(worker_count);
         for (size_t i = 0; i < worker_count; ++i) {
             _cpu_ldpc_slots.push_back(std::make_unique<CpuLdpcSlot>());
-            _cpu_ldpc_contexts.push_back(std::make_unique<CpuLdpcWorkerContext>(ldpc_cfg_from_config(cfg_)));
+            _cpu_ldpc_contexts.push_back(std::make_unique<CpuLdpcWorkerContext>(cfg_.ldpc));
         }
     }
 

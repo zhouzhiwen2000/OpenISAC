@@ -41,7 +41,7 @@
 #include "AirFrameTxGate.hpp"
 #include "Common.hpp"
 #include "OFDMCore.hpp"
-#include "LDPCCodec.hpp"
+#include "CpuPayloadMapping.hpp"
 
 class UplinkTxEngine {
 private:
@@ -73,7 +73,6 @@ public:
                 "); increase uplink data resources so the Identity SIB fits");
         }
         _zc_seq = generate_zc_freq(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root);
-        _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         // Downlink ARQ uses the uplink only as an ACK feedback carrier. Uplink
         // user-data ARQ will get its own config namespace when added.
         _arq_feedback_enabled = link_cfg.network_output.arq_enabled;
@@ -434,7 +433,7 @@ private:
         }
         const uint32_t idle_seq = _idle_seq.fetch_add(1, std::memory_order_relaxed);
         const LdpcMiniHeader hdr{
-            LdpcPacketFraming::kVersion,
+            _cfg.ldpc.profile.version(),
             LdpcPacketFraming::kFlags,
             0,
             0,
@@ -654,11 +653,6 @@ private:
 
     bool _encode_and_enqueue_payload(const uint8_t* data, size_t len, bool track_arq = true,
                                      bool is_feedback = false) {
-        const size_t bytes_per_block = (_ldpc.get_K() + 7) / 8;
-        if (bytes_per_block != LdpcPacketFraming::kLdpcInfoBytesPerBlock ||
-            _ldpc.get_N() != LdpcPacketFraming::kLdpcCodeBitsPerBlock) {
-            throw std::runtime_error("UplinkTxEngine: LDPC dimensions do not match framing.");
-        }
         if (!LdpcPacketFraming::payload_len_fits(len)) {
             static std::atomic<uint64_t> oversize_drop_count{0};
             const uint64_t dropped = oversize_drop_count.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -668,9 +662,7 @@ private:
             }
             return false;
         }
-        const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(len);
-        const size_t packet_qpsk =
-            LdpcPacketFraming::packet_symbols(payload_blocks, _payload_modulation, _payload_rate.code_bits());
+        const size_t packet_qpsk = _payload_encoder.mapping.packet_symbols(len);
         // Capacity after per-period Identity SIB reservation (mirrors BS DL).
         const size_t effective_re = _effective_user_payload_re();
         if (packet_qpsk > effective_re) {
@@ -688,27 +680,17 @@ private:
                 ? static_cast<uint16_t>(_arq_feedback_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu)
                 : static_cast<uint16_t>(_packet_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu);
         const LdpcMiniHeader hdr{
-            LdpcPacketFraming::kVersion,
+            _cfg.ldpc.profile.version(),
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback
                                              : LdpcPacketFraming::kFlags),
             static_cast<uint16_t>(len),
-            LdpcPacketFraming::payload_blocks_field_for_len(len),
+            _cfg.ldpc.profile.block_field(len),
             frame_seq,
         };
         LdpcPacketFraming::write_control_qpsk(hdr, packet.data());
 
-        if (payload_blocks > 0) {
-            LDPCCodec::AlignedByteVector input_bytes(payload_blocks * bytes_per_block, 0);
-            std::memcpy(input_bytes.data(), data, len);
-            LDPCCodec::AlignedIntVector encoded_bits;
-            LDPCCodec::AlignedIntVector qpsk_ints;
-            _ldpc.encode_frame(input_bytes, encoded_bits);
-            _scrambler.scramble(encoded_bits);
-            _bit_interleaver->interleave_inplace(encoded_bits, _interleaver_scratch);
-            _payload_rate.match_inplace(encoded_bits, _interleaver_scratch);
-            _payload_modulation.pack_bits(encoded_bits, qpsk_ints, _payload_rate.code_bits());
-            packet.insert(packet.end(), qpsk_ints.begin(), qpsk_ints.end());
-        }
+        packet.reserve(packet_qpsk);
+        _payload_encoder.append(data, len, packet);
         if (packet.size() != packet_qpsk) {
             throw std::runtime_error("UplinkTxEngine: packet symbol count mismatch.");
         }
@@ -1370,7 +1352,6 @@ private:
     const Config _link_cfg;
     const Config _cfg; // derived uplink (sub)frame config
     const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
-    const LdpcRateMatching _payload_rate{_cfg.ldpc.code_rate};
     const DuplexFrameLayout _duplex;
     const DataResourceGridLayout _layout;
 
@@ -1396,10 +1377,7 @@ private:
     AlignedVector _tx_frame_buffer;    // frame plus up to one frame of timing padding
     AlignedVector _blank_period_frame; // zeros; injected when period queue is empty
 
-    LDPCCodec _ldpc{make_ldpc_5041008_cfg()};
-    std::unique_ptr<BitBlockInterleaver> _bit_interleaver;
-    LDPCCodec::AlignedIntVector _interleaver_scratch;
-    Scrambler _scrambler{LdpcPacketFraming::scrambler_bits(_payload_modulation), 0x5A};
+    CpuPayloadEncoder _payload_encoder{_cfg.ldpc, _payload_modulation};
     std::atomic<uint32_t> _packet_seq{0};
     std::atomic<uint32_t> _idle_seq{0};
     SPSCRingBuffer<AlignedIntVector> _packet_buffer{256};
