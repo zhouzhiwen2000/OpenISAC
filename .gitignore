@@ -3,6 +3,8 @@
 capture/*.mat
 capture/plot_results
 *.log
+*.logw
+/log/bw_*
 _*
 !docs/_astro/
 !docs/_astro/**
