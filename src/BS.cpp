@@ -1359,7 +1359,7 @@ private:
     void _init_radio() {
         const bool is_sim = radio_is_sim(_cfg);
         const std::string tx_device_args = _cfg.downlink.tx_device_args.empty()
-                                               ? _cfg.usrp_device.device_args
+                                               ? _cfg.radio_device.device_args
                                                : _cfg.downlink.tx_device_args;
         const std::string tx_clock_source = _cfg.downlink.tx_clock_source.empty()
                                                 ? _cfg.clock_time.clock_source

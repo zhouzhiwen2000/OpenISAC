@@ -1,7 +1,7 @@
 # Match BS_OmniSDR.yaml. RX1 is channel 0.
 radio:
   radio_backend: omnisdr
-usrp_device:
+radio_device:
   device_args: "rx_mask=1,tx_mask=1"
   clock_source: internal
   time_source: internal

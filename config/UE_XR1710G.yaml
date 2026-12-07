@@ -13,7 +13,7 @@ rf_sampling:
   rx_agc_enable: false  # Hardware gain belongs to the XR1710G controller
   rx_gain: 0
 
-usrp_device:
+radio_device:
   device_args: ""  # Unused by this backend
   clock_source: internal
   time_source: internal

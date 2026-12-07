@@ -71,11 +71,13 @@ The six modes carry 1, 2, 3, 4, 5, and 6 coded bits per payload symbol respectiv
 | `rf_sampling.sample_rate` | `float` / Hz | `50000000` | Baseband sample rate. |
 | `rf_sampling.bandwidth` | `float` / Hz | `50000000` | Analog bandwidth, usually matching `sample_rate`. |
 
-### `usrp_device`
+### `radio_device`
+
+Existing configurations can still use `usrp_device`. If both sections set the same field, `radio_device` takes precedence. The web editor saves device settings under `radio_device`.
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `usrp_device.device_args` | `string` | `addr=...` | Shared USRP device args fallback. |
+| `radio_device.device_args` | `string` | `addr=...` | Shared device arguments for the selected radio backend. |
 
 ### `clock_time`
 
@@ -159,7 +161,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `downlink.center_freq` | `float` / Hz | `2400000000` | BS downlink RF center frequency. |
 | `downlink.tx_gain` | `float` / dB | `60` | BS downlink TX gain. |
 | `downlink.tx_channel` | `int` | `0` | BS downlink TX channel index. |
-| `downlink.tx_device_args` | `string` | `""` | TX-specific device args; empty uses `usrp_device.device_args`. |
+| `downlink.tx_device_args` | `string` | `""` | TX-specific device args; empty uses `radio_device.device_args`. |
 | `downlink.tx_clock_source` | `string` | `""` | TX clock source override. |
 | `downlink.tx_time_source` | `string` | `""` | TX time source override. |
 | `downlink.wire_format_tx` | `string` | `sc16` | TX wire format, typically `sc16` or `sc8`. |

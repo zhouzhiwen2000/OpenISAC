@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-07 - 无线设备 YAML 配置段更名
+
+BS 和 UE 使用 `radio_device.device_args` 配置无线设备，UE 的 `clock_source` 与 `time_source` 也归入该段。旧 YAML 中的 `usrp_device` 仍可读取，两个配置段中的同名字段以 `radio_device` 为准。配置预设和网页配置编辑器使用新名称。
+
 ## 2026-12-07 - OmniSDR USB 收发后端
 
 - BS 和 UE 可通过 `radio.radio_backend: omnisdr` 使用 OmniCore USB 设备的定时收发、样点时间戳和增益控制。新增配套 YAML 和中英文使用指南。

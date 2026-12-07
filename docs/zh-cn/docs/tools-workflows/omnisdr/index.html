@@ -87,7 +87,7 @@
 <div class="sl-heading-wrapper level-h2"><h2 id="端口增益和时间">端口、增益和时间</h2><a class="sl-anchor-link" href="#端口增益和时间"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “端口、增益和时间”</span></a></div>
 <ul>
 <li>通道 0 对应 TX1 或 RX1，通道 1 对应 TX2 或 RX2。每台设备每个方向可建立一条单通道流。BS 的上行接收和单站感知各需要一条接收流，同时启用时须分配到不同设备。</li>
-<li>预设使用 <code dir="auto">usrp_device.device_args: "rx_mask=1,tx_mask=1"</code>。使用第二个物理通道时，将对应方向的掩码改为 2，通道索引改为 1。连接多块板时添加 <code dir="auto">serial=...</code>。同一块板承担多个角色时，各角色填写相同的设备参数。</li>
+<li>预设使用 <code dir="auto">radio_device.device_args: "rx_mask=1,tx_mask=1"</code>。使用第二个物理通道时，将对应方向的掩码改为 2，通道索引改为 1。连接多块板时添加 <code dir="auto">serial=...</code>。同一块板承担多个角色时，各角色填写相同的设备参数。</li>
 <li>传输格式填 <code dir="auto">sc16</code>，USB 使用 12 位打包 I/Q。TX 增益范围为 0 到 89.75 dB，步进 0.25 dB。BS 预设使用 50 dB TX 增益，对应 39.75 dB 衰减。</li>
 <li>TX 与 RX 共用采样时钟，对端应使用相同的实际采样率。频偏跟踪在基带调整，射频本振保持固定。</li>
 <li>两台无线设备独立运行时可使用内部时钟和时间源。需要多机外参考对时时，将 10 MHz 接入 J3、PPS 接入 J6，并将时钟源及时间源均设为 <code dir="auto">external</code>。</li>

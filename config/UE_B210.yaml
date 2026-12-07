@@ -9,9 +9,9 @@ rf_sampling:
   rx_agc_update_frames: 4  # Apply AGC at most once every N processed frames
   rx_gain: 10  # RX gain (dB)
 
-# ===== USRP Device / Link =====
-usrp_device:
-  device_args: "type=b200, num_recv_frames=512, num_send_frames=512, send_frame_size=11520, recv_frame_size=11520"  # USRP args
+# ===== Radio Device / Link =====
+radio_device:
+  device_args: "type=b200, num_recv_frames=512, num_send_frames=512, send_frame_size=11520, recv_frame_size=11520"  # Radio device arguments
   clock_source: external  # Clock source; internal/external/gpsdo
   time_source: internal  # Time/PPS source; set external together with clock_source for ocxo_mode=pps_phase
 

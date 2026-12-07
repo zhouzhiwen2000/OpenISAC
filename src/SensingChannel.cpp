@@ -1583,7 +1583,7 @@ void SensingChannel::initialize_rx_and_sync(
             return ch_cfg.device_args;
         if (!cfg.sensing.rx_device_args.empty())
             return cfg.sensing.rx_device_args;
-        return cfg.usrp_device.device_args;
+        return cfg.radio_device.device_args;
     };
 
     auto resolve_rx_clock_source = [&cfg](const SensingRxChannelConfig& ch_cfg) -> std::string {

@@ -3,8 +3,8 @@ rf_sampling:
   sample_rate: 50000000  # Baseband sample rate (Hz)
   bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
 
-# ===== USRP Device Args =====
-usrp_device:
+# ===== Radio Device Args =====
+radio_device:
   device_args: ""  # Shared fallback args
 
 # ===== Clock / Time Sources =====

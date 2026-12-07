@@ -2707,7 +2707,7 @@ private:
     radio::IDevicePtr _make_device() {
         radio::DeviceConfig dcfg;
         dcfg.backend = cfg_.radio.radio_backend;
-        dcfg.device_args = cfg_.usrp_device.device_args;
+        dcfg.device_args = cfg_.radio_device.device_args;
         dcfg.clock_source = cfg_.clock_time.clock_source;
         dcfg.time_source = resolve_ue_time_source(cfg_);
         dcfg.sim_session = cfg_.simulation.session;

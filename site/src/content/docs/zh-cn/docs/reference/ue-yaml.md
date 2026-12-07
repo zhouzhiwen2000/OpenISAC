@@ -84,15 +84,17 @@ modulation:
 | `rf_sampling.rx_agc_max_step_db` | `float` / dB | `1` | 单次 RX AGC 最大步进。 |
 | `rf_sampling.rx_agc_update_frames` | `int` | `4` | 两次 AGC 更新之间最少处理帧数。 |
 
-### `usrp_device`
+### `radio_device`
+
+已有配置仍可使用 `usrp_device`。两个配置段中同名的字段以 `radio_device` 的值为准。网页配置编辑器保存时使用 `radio_device`。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `usrp_device.device_args` | `string` | `addr=...` | USRP 设备参数，例如网络地址。 |
-| `usrp_device.clock_source` | `string` | `external` | UE 时钟源：`internal`、`external` 或 `gpsdo`。 |
-| `usrp_device.time_source` | `string` | `internal` | UE 时间/PPS 源。空值按 `internal` 处理；`pps_phase` 要求它与 `clock_source` 都显式为 `external`。 |
+| `radio_device.device_args` | `string` | `addr=...` | 所选无线后端的设备参数，例如网络地址或 USB 序列号。 |
+| `radio_device.clock_source` | `string` | `external` | UE 时钟源：`internal`、`external` 或 `gpsdo`。 |
+| `radio_device.time_source` | `string` | `internal` | UE 时间/PPS 源。空值按 `internal` 处理；`pps_phase` 要求它与 `clock_source` 都显式为 `external`。 |
 
-只要 `usrp_device.clock_source` 非空，CPU、CUDA 和 HIP UE 都会在任何 stream
+只要 `radio_device.clock_source` 非空，CPU、CUDA 和 HIP UE 都会在任何 stream
 开始前执行严格的 device-time 对齐，该步骤与所选 `sync_tracking.ocxo_mode` 无关。
 这也包括 `time_source: internal`；`time_source` 只选择 PPS 输入，不再决定是否
 执行启动对齐。启动过程先观察一次 PPS 跳变，再武装 `set_time_next_pps(0)`，并等待
@@ -273,7 +275,7 @@ word 恢复，而不是从零开始。正常退出时先结束串口 worker，�
 `r_U=U_N-P_U`。Phase 误差为
 `wrap_1s(tau_DL_RF - TO_UE + r_B - r_U) = wrap_1s(P_U-P_B)`，目标为零。
 该模式要求 `sync_tracking.hardware_sync=true`、`uplink.ertm_to_enable=true`，
-并要求 `usrp_device.clock_source` 与 `usrp_device.time_source` 都显式配置为
+并要求 `radio_device.clock_source` 与 `radio_device.time_source` 都显式配置为
 `external`；空 `time_source` 按 `internal` 处理。任一条件不满足都会报配置错误。
 BS 侧生成 PPS anchor 时也必须使用连接 PPSDO 的 external clock/time source。
 BS anchor 的刷新频率由 `uplink.ertm_report_interval_frames` 的 eRTM 报告周期决定，

@@ -953,7 +953,7 @@ struct RfSamplingConfig {
     size_t rx_agc_update_frames = 4;        // Frame interval between AGC updates
 };
 
-struct UsrpDeviceConfig {
+struct RadioDeviceConfig {
     std::string device_args = "";
 };
 
@@ -1297,7 +1297,7 @@ struct Config {
     CudaConfig cuda;
     SensingConfig sensing;
     RfSamplingConfig rf_sampling;
-    UsrpDeviceConfig usrp_device;
+    RadioDeviceConfig radio_device;
     ClockTimeConfig clock_time;
     DownlinkConfig downlink;
     DownlinkPipelineConfig downlink_pipeline;
@@ -3008,6 +3008,19 @@ inline YAML::Node section_node(const YAML::Node& config, const char* key) {
     return (section && section.IsMap()) ? section : YAML::Node();
 }
 
+inline YAML::Node radio_device_section(const YAML::Node& config) {
+    const YAML::Node device = section_node(config, "radio_device");
+    const YAML::Node legacy = section_node(config, "usrp_device");
+    if (!legacy.IsMap())
+        return device;
+    if (!device.IsMap())
+        return legacy;
+    YAML::Node merged = YAML::Clone(legacy);
+    for (const auto& entry : device)
+        merged[entry.first.as<std::string>()] = entry.second;
+    return merged;
+}
+
 inline bool reject_top_level_config_values(const YAML::Node& config, const char* context_name) {
     if (!config || !config.IsMap()) {
         LOG_G_ERROR_M(Config) << context_name << " root must be a YAML mapping of section maps.";
@@ -3317,7 +3330,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node cuda = config_detail::section_node(config, "cuda");
         const YAML::Node sensing = config_detail::section_node(config, "sensing");
         const YAML::Node rf = config_detail::section_node(config, "rf_sampling");
-        const YAML::Node usrp = config_detail::section_node(config, "usrp_device");
+        const YAML::Node device = config_detail::radio_device_section(config);
         const YAML::Node clock = config_detail::section_node(config, "clock_time");
         const YAML::Node downlink = config_detail::section_node(config, "downlink");
         const YAML::Node uplink = config_detail::section_node(config, "uplink");
@@ -3419,7 +3432,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(rf, "sample_rate", cfg.rf_sampling.sample_rate);
         config_detail::load_value(rf, "bandwidth", cfg.rf_sampling.bandwidth);
 
-        config_detail::load_value(usrp, "device_args", cfg.usrp_device.device_args);
+        config_detail::load_value(device, "device_args", cfg.radio_device.device_args);
         config_detail::load_value(clock, "clock_source", cfg.clock_time.clock_source);
         config_detail::load_value(clock, "time_source", cfg.clock_time.time_source);
 
@@ -3693,7 +3706,7 @@ inline Config make_default_ue_config() {
     cfg.rf_sampling.rx_agc_max_step_db = 3.0;
     cfg.rf_sampling.rx_agc_update_frames = 4;
     cfg.ofdm.zc_root = 29;
-    cfg.usrp_device.device_args = "";
+    cfg.radio_device.device_args = "";
     cfg.sensing.bi_enabled = true;
     cfg.network_output.bi_sensing_output_enabled = true;
     cfg.network_output.bi_sensing_ip = "";
@@ -3772,8 +3785,8 @@ inline void validate_ue_pps_phase_config(const Config& cfg) {
     const std::string time_source = resolve_ue_time_source(cfg);
     if (cfg.clock_time.clock_source != "external" || time_source != "external") {
         throw std::runtime_error("sync_tracking.ocxo_mode=pps_phase requires "
-                                 "usrp_device.clock_source=external and "
-                                 "usrp_device.time_source=external; got clock_source='" +
+                                 "radio_device.clock_source=external and "
+                                 "radio_device.time_source=external; got clock_source='" +
                                  cfg.clock_time.clock_source + "', time_source='" + time_source + "'.");
     }
     if (cfg.sync_tracking.ocxo_pps_initial_ap_max_retries > 3) {
@@ -3799,7 +3812,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node cuda = config_detail::section_node(config, "cuda");
         const YAML::Node sensing = config_detail::section_node(config, "sensing");
         const YAML::Node rf = config_detail::section_node(config, "rf_sampling");
-        const YAML::Node usrp = config_detail::section_node(config, "usrp_device");
+        const YAML::Node device = config_detail::radio_device_section(config);
         const YAML::Node downlink = config_detail::section_node(config, "downlink");
         const YAML::Node uplink = config_detail::section_node(config, "uplink");
         const YAML::Node sync = config_detail::section_node(config, "sync_tracking");
@@ -3887,9 +3900,9 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(rf, "rx_agc_max_step_db", cfg.rf_sampling.rx_agc_max_step_db);
         config_detail::load_value(rf, "rx_agc_update_frames", cfg.rf_sampling.rx_agc_update_frames);
 
-        config_detail::load_value(usrp, "device_args", cfg.usrp_device.device_args);
-        config_detail::load_value(usrp, "clock_source", cfg.clock_time.clock_source);
-        config_detail::load_value(usrp, "time_source", cfg.clock_time.time_source);
+        config_detail::load_value(device, "device_args", cfg.radio_device.device_args);
+        config_detail::load_value(device, "clock_source", cfg.clock_time.clock_source);
+        config_detail::load_value(device, "time_source", cfg.clock_time.time_source);
 
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);

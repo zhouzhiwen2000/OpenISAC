@@ -43,7 +43,7 @@ def main() -> None:
     bs["sensing"]["rx_channel_count"] = 0
     bs["sensing"]["rx_channels"] = []
     bs["uplink"]["enabled"] = False
-    bs["usrp_device"].update(clock_source="internal", time_source="internal")
+    bs["clock_time"].update(clock_source="internal", time_source="internal")
     bs["cpu_cores"] = {"downlink_cpu_cores": [], "main_cpu_core": -1}
     bs["network_output"]["udp_input_ip"] = "127.0.0.1"
     bs["network_output"]["udp_input_port"] = port(socket.SOCK_DGRAM)

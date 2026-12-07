@@ -83,15 +83,17 @@ The six modes carry 1, 2, 3, 4, 5, and 6 coded bits per payload symbol respectiv
 | `rf_sampling.rx_agc_max_step_db` | `float` / dB | `1` | Maximum RX gain step per AGC update. |
 | `rf_sampling.rx_agc_update_frames` | `int` | `4` | Minimum processed-frame interval between AGC updates. |
 
-### `usrp_device`
+### `radio_device`
+
+Existing configurations can still use `usrp_device`. If both sections set the same field, `radio_device` takes precedence. The web editor saves device settings under `radio_device`.
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `usrp_device.device_args` | `string` | `addr=...` | USRP device args. |
-| `usrp_device.clock_source` | `string` | `external` | UE clock source: `internal`, `external`, or `gpsdo`. |
-| `usrp_device.time_source` | `string` | `internal` | UE time/PPS source. Empty resolves to `internal`; `pps_phase` requires this and `clock_source` to both be `external`. |
+| `radio_device.device_args` | `string` | `addr=...` | Device arguments for the selected radio backend. |
+| `radio_device.clock_source` | `string` | `external` | UE clock source: `internal`, `external`, or `gpsdo`. |
+| `radio_device.time_source` | `string` | `internal` | UE time/PPS source. Empty resolves to `internal`; `pps_phase` requires this and `clock_source` to both be `external`. |
 
-Whenever `usrp_device.clock_source` is non-empty, CPU, CUDA, and HIP UE perform
+Whenever `radio_device.clock_source` is non-empty, CPU, CUDA, and HIP UE perform
 strict device-time alignment before any stream starts, independently of the
 selected `sync_tracking.ocxo_mode`. This includes `time_source: internal`;
 `time_source` selects the PPS input but does not disable startup alignment.
@@ -283,8 +285,8 @@ ERTM5 report is packed, and obtains
 `r_U=U_N-P_U` from the UE frame-boundary and PPS timestamps. Its Phase error is
 `wrap_1s(tau_DL_RF - TO_UE + r_B - r_U) = wrap_1s(P_U-P_B)`, with target zero.
 This mode is rejected unless `sync_tracking.hardware_sync=true`,
-`uplink.ertm_to_enable=true`, and both `usrp_device.clock_source` and
-`usrp_device.time_source` are explicitly `external`; an empty `time_source`
+`uplink.ertm_to_enable=true`, and both `radio_device.clock_source` and
+`radio_device.time_source` are explicitly `external`; an empty `time_source`
 means `internal`. The BS must likewise use the PPSDO-connected external clock
 and time sources when producing the PPS anchor. The BS anchor refresh runs at
 the eRTM report cadence configured by

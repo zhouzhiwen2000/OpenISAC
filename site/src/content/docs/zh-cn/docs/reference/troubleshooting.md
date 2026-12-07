@@ -41,7 +41,7 @@ cd build
 ## 找不到 USRP 或无法初始化
 
 1. 运行 `uhd_find_devices` 确认 UHD 能发现设备。
-2. 检查 `usrp_device.device_args` 以及 TX/RX 专用 `device_args` 是否指向正确设备。
+2. 检查 `radio_device.device_args` 以及 TX/RX 专用 `device_args` 是否指向正确设备。
 3. X310 检查网卡 IP、路由和 MTU；B210 检查 USB 3 连接、线缆和供电。
 4. 使用外部时钟或 PPS 时，确认实际已接入对应源；否则先用 `internal` 验证设备基本连接。
 

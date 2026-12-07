@@ -169,7 +169,8 @@ def configured_targets(config: dict, role: str) -> list[str]:
     """Resolve the same active device arguments as BS/UE and sensing RX."""
     if config.get("radio", {}).get("radio_backend", "uhd").lower() != "uhd":
         return []
-    shared = config.get("usrp_device", {}).get("device_args", "") or ""
+    device = config.get("usrp_device", {}) | config.get("radio_device", {})
+    shared = device.get("device_args", "") or ""
     if role == "UE":
         return [shared]
     tx = config.get("downlink", {}).get("tx_device_args") or shared

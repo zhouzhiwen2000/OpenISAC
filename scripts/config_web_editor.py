@@ -1658,6 +1658,8 @@ def load_yaml_with_layout(
     if not isinstance(data, dict):
         data = {}
     reject_top_level_config_values(data, source)
+    if "usrp_device" in data:
+        data["radio_device"] = data.pop("usrp_device") | data.get("radio_device", {})
     layout = build_layout_for_tab(tab_name)
     layout = enrich_mapping_list_layouts(layout)
     data = flatten_sectioned_yaml_data(data, layout)

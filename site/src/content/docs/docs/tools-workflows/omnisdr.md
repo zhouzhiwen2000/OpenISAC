@@ -25,7 +25,7 @@ To receive the downlink on a second radio, copy `config/UE_OmniSDR.yaml` to its 
 ## Ports, gain and timing
 
 - Channel 0 selects TX1 or RX1. Channel 1 selects TX2 or RX2. One board supplies one stream per direction and one channel per stream. BS uplink reception and monostatic sensing each need a receive stream. Use separate boards when enabling both.
-- The presets use `usrp_device.device_args: "rx_mask=1,tx_mask=1"`. Use mask 2 for the second physical channel in that direction and change the corresponding channel index to 1. Add `serial=...` when several boards are connected. Reuse identical device arguments for roles sharing a board.
+- The presets use `radio_device.device_args: "rx_mask=1,tx_mask=1"`. Use mask 2 for the second physical channel in that direction and change the corresponding channel index to 1. Add `serial=...` when several boards are connected. Reuse identical device arguments for roles sharing a board.
 - Use `sc16` in the wire-format fields. OmniCore packs 12-bit I/Q on USB. TX gain ranges from 0 to 89.75 dB in 0.25 dB steps. The BS preset uses 50 dB TX gain, equivalent to 39.75 dB attenuation.
 - TX and RX share one sample clock. Match the applied sample rate to the peer. Software frequency tracking adjusts the baseband while the RF LO stays fixed.
 - Use internal clock and time sources for free-running radios. To align multiple radios with external references, connect 10 MHz to J3 and PPS to J6, then select `external` for both sources.

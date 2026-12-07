@@ -987,8 +987,8 @@ bs:
     comment: Analog bandwidth (Hz), usually same as sample_rate
     default: 50000000
     optional: true
-- title: USRP Device Args
-  yaml_key: usrp_device
+- title: Radio Device Args
+  yaml_key: radio_device
   order: 13
   fields:
   - type: scalar
@@ -1935,14 +1935,14 @@ ue:
     comment: RX gain (dB)
     default: 10
     optional: true
-- title: USRP Device / Link
-  yaml_key: usrp_device
+- title: Radio Device / Link
+  yaml_key: radio_device
   order: 13
   fields:
   - type: scalar
     key: device_args
     kind: string
-    comment: USRP args
+    comment: Radio device arguments
     default: addr=192.168.40.2, master_clock_rate=200e6, num_recv_frames=2048, num_send_frames=2048
     optional: true
   - type: scalar

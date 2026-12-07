@@ -15,8 +15,8 @@ rf_sampling:
   rx_agc_enable: false  # Enable hardware RX AGC driven by delay-spectrum peak
   rx_gain: 10  # RX gain (dB)
 
-# ===== USRP Device / Link =====
-usrp_device:
+# ===== Radio Device / Link =====
+radio_device:
   clock_source: internal  # Clock source; internal/external/gpsdo
   time_source: internal  # Time/PPS source; empty also resolves to internal on UE
 

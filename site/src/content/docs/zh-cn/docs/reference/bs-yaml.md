@@ -71,11 +71,13 @@ modulation:
 | `rf_sampling.sample_rate` | `float` / Hz | `50000000` | 基带采样率。 |
 | `rf_sampling.bandwidth` | `float` / Hz | `50000000` | 模拟带宽，通常与采样率一致。 |
 
-### `usrp_device`
+### `radio_device`
+
+已有配置仍可使用 `usrp_device`。两个配置段中同名的字段以 `radio_device` 的值为准。网页配置编辑器保存时使用 `radio_device`。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `usrp_device.device_args` | `string` | `addr=...` | 通用 USRP 设备参数，例如网络地址。 |
+| `radio_device.device_args` | `string` | `addr=...` | 所选无线后端共用的设备参数，例如网络地址或 USB 序列号。 |
 
 ### `clock_time`
 
@@ -156,7 +158,7 @@ ldpc:
 | `downlink.center_freq` | `float` / Hz | `2400000000` | BS 下行 RF 中心频率。 |
 | `downlink.tx_gain` | `float` / dB | `60` | BS 下行 TX 增益。 |
 | `downlink.tx_channel` | `int` | `0` | BS 下行 TX 通道索引。 |
-| `downlink.tx_device_args` | `string` | `""` | 下行发送专用的 USRP 设备参数；留空时使用 `usrp_device.device_args`。 |
+| `downlink.tx_device_args` | `string` | `""` | 下行发送专用的设备参数；留空时使用 `radio_device.device_args`。 |
 | `downlink.tx_clock_source` | `string` | `""` | TX 时钟源覆盖。 |
 | `downlink.tx_time_source` | `string` | `""` | TX 时间源覆盖。 |
 | `downlink.wire_format_tx` | `string` | `sc16` | UHD 发送样本格式，常用 `sc16` 或 `sc8`。 |

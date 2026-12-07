@@ -36,8 +36,8 @@ rf_sampling:
   bandwidth: 100000000  # Analog bandwidth (Hz), usually same as sample_rate
   center_freq: 2800000000  # RF center frequency (Hz)
 
-# ===== USRP Device Args =====
-usrp_device:
+# ===== Radio Device Args =====
+radio_device:
   device_args: "addr=192.168.30.2, master_clock_rate=200e6, num_recv_frames=2048, num_send_frames=2048"  # Shared fallback args
 
 # ===== Clock / Time Sources =====

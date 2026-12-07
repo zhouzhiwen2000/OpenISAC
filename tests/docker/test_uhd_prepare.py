@@ -28,9 +28,20 @@ class FirmwareTest(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             u.run(["python3", "-c", "import time; time.sleep(10)"], timeout=0.05)
 
+    def test_legacy_device_args_and_explicit_empty_override(self):
+        cfg = {
+            "usrp_device": {"device_args": "serial=original"},
+            "radio_device": {"clock_source": "external"},
+        }
+        for role in ("BS", "UE"):
+            self.assertEqual(u.configured_targets(cfg, role), ["serial=original"])
+        cfg["radio_device"]["device_args"] = ""
+        for role in ("BS", "UE"):
+            self.assertEqual(u.configured_targets(cfg, role), [""])
+
     def test_active_devices_and_simulation(self):
         cfg = {
-            "usrp_device": {"device_args": "shared"},
+            "radio_device": {"device_args": "shared"},
             "downlink": {"tx_device_args": "tx"},
             "uplink": {"enabled": False, "rx_device_args": "unused"},
             "sensing": {
@@ -48,7 +59,7 @@ class FirmwareTest(unittest.TestCase):
 
     def test_inactive_uplink_and_implicit_sensing_count(self):
         cfg = {
-            "usrp_device": {"device_args": "main"},
+            "radio_device": {"device_args": "main"},
             "uplink": {"enabled": True, "symbol_count": 0, "rx_device_args": "unused"},
             "sensing": {"rx_channels": [{"device_args": "a"}, {"device_args": "b"}]},
         }

@@ -161,10 +161,10 @@ function radioBackendValue(model = currentModel()) {
 }
 
 const SIM_HARDWARE_SECTION_TITLES = new Set([
-  "USRP Device Args",
+  "Radio Device Args",
   "Clock / Time Sources",
   "Wire Format",
-  "USRP Device / Link",
+  "Radio Device / Link",
 ]);
 
 const SIM_HARDWARE_FIELD_KEYS = new Set([

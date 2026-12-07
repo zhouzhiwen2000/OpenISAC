@@ -41,7 +41,7 @@ The same working-directory rule applies through `sudo` and launch helpers. Resta
 ## USRP is not found or cannot initialize
 
 1. Run `uhd_find_devices` and confirm that UHD discovers the device.
-2. Check `usrp_device.device_args` and any TX/RX-specific device arguments.
+2. Check `radio_device.device_args` and any TX/RX-specific device arguments.
 3. For X310, check host NIC addressing, routing, and MTU. For B210, check USB 3, cable quality, and power.
 4. If an external clock or PPS is configured, verify that the source is physically present; otherwise validate basic connectivity with `internal` first.
 

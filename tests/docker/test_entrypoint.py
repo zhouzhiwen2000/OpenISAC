@@ -68,7 +68,7 @@ class EntrypointTest(unittest.TestCase):
     def test_real_mpm_warning_is_visible_and_obeys_uhd_compatibility(self):
         (self.app / "docker_uhd_prepare.py").write_text((ROOT / "scripts/docker_uhd_prepare.py").read_text())
         self.config.write_text(
-            "usrp_device:\n  device_args: type=x4xx,addr=192.0.2.1\nsensing:\n  rx_channel_count: 0\n"
+            "radio_device:\n  device_args: type=x4xx,addr=192.0.2.1\nsensing:\n  rx_channel_count: 0\n"
         )
         self.env["PATH"] = str(self.app / "bin") + ":" + self.env["PATH"]
         probe = self.app / "bin/uhd_usrp_probe"
