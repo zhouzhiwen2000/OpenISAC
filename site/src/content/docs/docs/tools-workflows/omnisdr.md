@@ -84,7 +84,9 @@ By default, downlink payloads enter **UDP port `50000` on the BS** and leave **U
 | `0` (default) | `TX1` | `RX1` | `1` |
 | `1` | `TX2` | `RX2` | `2` |
 
-- **One stream per direction**: Each board supports **one single-channel stream** per direction. Because BS uplink reception and monostatic sensing each require a receive stream, assign them to separate boards when enabling both.
+- The OmniCore SoapySDR driver can open one RX stream and one TX stream per board at the same time. Each stream can carry one or two RF channels. For example, RX1 and RX2 can share one dual-channel RX stream. [OmniCore SoapySDR plugin guide](https://liren66.github.io/OmniCore-SDR-Host/soapy.html)
+- The OpenISAC OmniSDR backend is temporarily limited to one channel per stream. The monostatic sensing preset needs only one board. TX1 transmits and RX1 receives the echoes.
+- When BS runs monostatic sensing and uplink reception together, it opens a separate RX stream for each task. This currently requires two OmniSDR boards on the BS host. For example, board A transmits on TX1 and receives sensing echoes on RX1, while board B receives the UE uplink on its own RX1. Set board A’s serial number in `radio_device.device_args` and board B’s in `uplink.rx_device_args`.
 - **Selecting the second channel**: The presets use `radio_device.device_args: "rx_mask=1,tx_mask=1"`. To use the second physical channel (`TX2` or `RX2`), change the corresponding direction mask to `2` and set the channel index to `1`.
 - **Multiple boards and roles**: When several boards are attached to the same host, add `serial=...` to `device_args` to select the target radio. When one board serves multiple roles, reuse identical device arguments for each role.
 

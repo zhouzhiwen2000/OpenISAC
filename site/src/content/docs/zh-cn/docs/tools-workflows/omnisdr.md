@@ -84,7 +84,9 @@ cd build
 | `0`（默认） | `TX1` | `RX1` | `1` |
 | `1` | `TX2` | `RX2` | `2` |
 
-- **单流限制**：每块板卡在发射和接收方向上各只能建立**一条单通道流**。BS 的上行接收与单站感知各占一条接收流，因此同时启用两者时必须分配到不同设备。
+- OmniCore 的 SoapySDR 驱动允许每块板卡同时打开一条 RX 流和一条 TX 流，每条流可包含一个或两个射频通道。例如，RX1 和 RX2 可以共用一条双通道 RX 流。[OmniCore SoapySDR 插件说明](https://liren66.github.io/OmniCore-SDR-Host/zh-CN/soapy.html)
+- OpenISAC 的 OmniSDR 后端暂时只支持每条流一个通道。使用单站感知预设时，一块板就够了，TX1 发射，RX1 接收回波。
+- BS 同时启用单站感知和上行接收时，会为两项任务分别打开一条 RX 流。目前需要在 BS 主机上连接两块 OmniSDR。例如，A 板用 TX1 发射、RX1 接收感知回波，B 板用 RX1 接收 UE 发来的上行信号。在 `radio_device.device_args` 中指定 A 板的序列号，在 `uplink.rx_device_args` 中指定 B 板的序列号。
 - **切换物理通道**：预设使用 `radio_device.device_args: "rx_mask=1,tx_mask=1"`。如需改用第二路物理通道（`TX2` 或 `RX2`），请将对应方向的掩码改为 `2`，并把相应通道索引改为 `1`。
 - **多板与多角色**：同一主机连接多块板卡时，在 `device_args` 中添加 `serial=...` 指定目标设备。若同一块板卡承担多个角色，各角色应填写完全相同的设备参数。
 
