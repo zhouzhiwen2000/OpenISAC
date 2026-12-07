@@ -5,7 +5,7 @@
 //
 // IDevice / ITxStream / IRxStream are the backend-independent interfaces the
 // engines drive. Backends:
-//   - OmniSdrBackend — OmniCore SDR USB3 via the omnicore SoapySDR driver.
+//   - OmniSdrBackend — OmniCore SDR USB3 via the native OmniCore Host library.
 //   - UhdBackend  (include/UhdBackend.hpp, src/UhdBackend.cpp) — real USRP via UHD.
 //   - SimBackend  (include/SimBackend.hpp, src/SimBackend.cpp) — shared-memory
 //                  channel simulator, ZERO dependency on UHD.

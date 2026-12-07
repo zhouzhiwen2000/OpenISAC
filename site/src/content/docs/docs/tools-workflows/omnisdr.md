@@ -17,13 +17,12 @@ Each board is opened by a single OpenISAC process. A BS process can open multipl
 
 ## 1. Install the driver and verify the radio
 
-1. Install the SoapySDR 0.8 development package (`libsoapysdr-dev` on Ubuntu).
-2. Follow the [OmniCore Host setup guide](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr) to build OmniCore Host with `-DOCH_BUILD_SOAPY=ON`, install the SoapySDR plugin, and enable its Linux USB access rules.
-3. Run the following commands as the **same user** who will launch BS or UE, and confirm that both the device serial number and hardware time information are readable:
+1. Install OmniCore Host (OCH) 1.0.2 or later in the 1.x series, including its C SDK, and enable the Linux USB access rules. [OmniCore Host installation guide](https://liren66.github.io/OmniCore-SDR-Host/install.html)
+2. On the radio host, run the following commands as the same user who will launch BS or UE. Check the board serial number, USB link speed and hardware timestamp support.
 
 ```bash
+och find
 och info
-SoapySDRUtil --find="driver=omnicore"
 ```
 
 ## 2. Build OpenISAC
@@ -35,7 +34,7 @@ cmake -S . -B build
 cmake --build build --target BS UE -j4
 ```
 
-When CMake finds the SoapySDR development package, it prints `OmniCore SDR backend enabled (SoapySDR)`.
+CMake prints `OmniCore SDR backend enabled (native OCH)` when it finds the SDK. For an installation outside the system search path, add `-DCMAKE_PREFIX_PATH=/path/to/omnicore` to the configure command.
 
 ## 3. Run BS and UE
 
@@ -84,7 +83,7 @@ By default, downlink payloads enter **UDP port `50000` on the BS** and leave **U
 | `0` (default) | `TX1` | `RX1` | `1` |
 | `1` | `TX2` | `RX2` | `2` |
 
-- The OmniCore SoapySDR driver can open one RX stream and one TX stream per board at the same time. Each stream can carry one or two RF channels. For example, RX1 and RX2 can share one dual-channel RX stream. [OmniCore SoapySDR plugin guide](https://liren66.github.io/OmniCore-SDR-Host/soapy.html)
+- An OmniCore SDR board can open one native RX stream and one native TX stream simultaneously. Each OCH stream can carry one or two channels.
 - The OpenISAC OmniCore SDR backend is temporarily limited to one channel per stream. The monostatic sensing preset needs only one board. TX1 transmits and RX1 receives the echoes.
 - When BS runs monostatic sensing and uplink reception together, it opens a separate RX stream for each task. This currently requires two OmniCore SDR boards on the BS host. For example, board A transmits on TX1 and receives sensing echoes on RX1, while board B receives the UE uplink on its own RX1. Set board A’s serial number in `radio_device.device_args` and board B’s in `uplink.rx_device_args`.
 - **Selecting the second channel**: The presets use `radio_device.device_args: "rx_mask=1,tx_mask=1"`. To use the second physical channel (`TX2` or `RX2`), change the corresponding direction mask to `2` and set the channel index to `1`.
@@ -100,7 +99,8 @@ By default, downlink payloads enter **UDP port `50000` on the BS** and leave **U
 - **Shared sample clock**: TX and RX share one sample clock. Configure the peer with the same actual sample rate.
 - **Frequency tracking**: Software frequency-offset tracking adjusts the baseband while the RF LO stays fixed.
 - **Clock and time sources**: The presets use `internal`. To align hardware timestamps across boards in one BS process, distribute the same **10 MHz reference to J3** and the same **1 PPS signal to J6** on each board. Set `clock_time.clock_source` and `clock_time.time_source` to `external`. The BS sets each board’s counter to zero on the same PPS edge.
-- OpenISAC does not run the OmniCore daisy-chain or AD9361 multichip synchronization (MCS) sequence. For repeatable RF phase across boards, use a shared LO or calibrate with a common RF signal after tuning. [OmniCore SDR multi-board synchronization guide](https://liren66.github.io/OmniCore-SDR-Host/multi-board-sync.html)
+- **Native multi-board synchronization.** In a BS using two or more boards, append `sync_mode=common` or `sync_mode=chain` to the TX board’s device arguments. Select each board by serial number and use firmware that advertises `sync=1`. OCH synchronizes the boards after RF configuration and before streaming. In common-reference mode, distribute 10 MHz to J3 and PPS to J6 on every board. In chain mode, connect J13 on each board to J3 on the next board. Select the master’s reference with `clock_time.clock_source`.
+- **AD9361 multichip synchronization (MCS).** Both native modes enable MCS by default. Fan out the TX board’s J9 trigger to J1 on every board, including the TX board. For common-reference wiring with only 10 MHz and PPS, use `sync_mode=common,mcs=0`. Chain mode needs the J9-to-J1 fanout even with MCS disabled. For cross-board phase measurements, calibrate the relative phase with a common RF signal after tuning. [OmniCore SDR multi-board synchronization guide](https://liren66.github.io/OmniCore-SDR-Host/multi-board-sync.html)
 
 ### Interoperating with another radio backend
 

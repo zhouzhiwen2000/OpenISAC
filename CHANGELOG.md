@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-07 - OmniCore SDR 原生 OCH 后端
+
+BS 和 UE 通过 OmniCore Host C API 直接进行定时收发，沿用 `radio.radio_backend: omnisdr` 和现有预设。BS 支持按需启用 OCH 公共参考或菊花链多板同步及 AD9361 MCS。
+
 ## 2026-12-07 - 无线设备 YAML 配置段更名
 
 BS 和 UE 使用 `radio_device.device_args` 配置无线设备，UE 的 `clock_source` 与 `time_source` 也归入该段。旧 YAML 中的 `usrp_device` 仍可读取，两个配置段中的同名字段以 `radio_device` 为准。配置预设和网页配置编辑器使用新名称。

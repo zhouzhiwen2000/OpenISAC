@@ -1,3 +1,4 @@
+#include "OmniSdrBackend.hpp"
 #include "SensingChannel.hpp"
 
 #include <algorithm>
@@ -1670,16 +1671,11 @@ void SensingChannel::initialize_rx_and_sync(
         cfg.downlink.tx_time_source.empty()
             ? (cfg.clock_time.time_source.empty() ? tx_clock_source : cfg.clock_time.time_source)
             : cfg.downlink.tx_time_source;
-    struct SyncEntry {
-        std::string args;
-        radio::IDevicePtr device;
-        std::string time_source;
-    };
     struct SyncSnapshot {
         double now_s = 0.0;
         double last_pps_s = 0.0;
     };
-    std::vector<SyncEntry> sync_devices;
+    std::vector<radio::PpsTimeAlignmentTarget> sync_devices;
     auto add_sync_device = [&](const std::string& args, const radio::IDevicePtr& dev,
                                const std::string& time_source) {
         if (!dev)
@@ -1688,7 +1684,7 @@ void SensingChannel::initialize_rx_and_sync(
             if (e.device.get() == dev.get())
                 return;
         }
-        sync_devices.push_back(SyncEntry{args, dev, time_source});
+        sync_devices.push_back({args, dev, time_source});
     };
     add_sync_device(tx_device_args, tx_device, tx_time_source);
     for (auto& ch : channels) {
@@ -1722,11 +1718,13 @@ void SensingChannel::initialize_rx_and_sync(
             const double now_s = snapshots[i].now_s;
             const double pps_s = snapshots[i].last_pps_s;
             LOG_G_INFO_M(Radio) << std::fixed << std::setprecision(9) << "  [USRP " << i << "] args='"
-                                << entry.args << "', time_now=" << now_s << " s"
+                                << entry.label << "', time_now=" << now_s << " s"
                                 << ", time_last_pps=" << pps_s << " s" << std::defaultfloat;
         }
     };
 
+    if (cfg.radio.radio_backend == "omnisdr" && radio::synchronize_omnisdr_group(sync_devices))
+        return;
     const bool align_time_to_pps = radio::clock_source_enables_pps_alignment(tx_clock_source);
     const bool pps_capable = tx_device && tx_device->supports(radio::Capability::PpsTimeSync);
     auto latest_sync_snapshot = collect_sync_snapshot();
@@ -1739,12 +1737,7 @@ void SensingChannel::initialize_rx_and_sync(
         LOG_G_INFO_M(Radio) << "Waiting for PPS with clock_source='" << tx_clock_source << "', time_source='"
                             << tx_time_source << "', then aligning " << sync_devices.size()
                             << " BS-side USRP timekeeper(s)...";
-        std::vector<radio::PpsTimeAlignmentTarget> targets;
-        targets.reserve(sync_devices.size());
-        for (const auto& entry : sync_devices) {
-            targets.push_back({entry.args, entry.device, entry.time_source});
-        }
-        const auto alignment = radio::align_device_times_to_next_pps(targets);
+        const auto alignment = radio::align_device_times_to_next_pps(sync_devices);
         LOG_G_INFO_M(Radio) << "Aligned " << alignment.devices.size()
                             << " BS-side USRP timekeeper(s) to the same PPS edge.";
         for (const auto& snapshot : alignment.devices) {

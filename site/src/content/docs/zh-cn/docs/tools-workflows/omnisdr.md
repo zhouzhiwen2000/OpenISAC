@@ -17,13 +17,12 @@ OpenISAC 提供了配套的 `config/BS_OmniSDR.yaml` 与 `config/UE_OmniSDR.yaml
 
 ## 1. 安装驱动并检查设备
 
-1. 安装 SoapySDR 0.8 开发包（Ubuntu 上安装 `libsoapysdr-dev`）。
-2. 参考 [OmniCore Host 安装说明](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr)，编译 OmniCore Host 时启用 `-DOCH_BUILD_SOAPY=ON`，安装 SoapySDR 插件并启用项目提供的 Linux USB 访问规则。
-3. 以运行 BS 或 UE 的**同一用户身份**执行以下命令，确认能读取到设备序列号和硬件时间信息：
+1. 安装 OmniCore Host（OCH）1.0.2 或更新的 1.x 版本，包含 C SDK，并启用 Linux USB 访问规则。[OmniCore Host 安装指南](https://liren66.github.io/OmniCore-SDR-Host/zh-CN/install.html)
+2. 在板卡主机上，以运行 BS 或 UE 的用户身份执行以下命令，检查设备序列号、USB 链路速率和硬件时间戳能力。
 
 ```bash
+och find
 och info
-SoapySDRUtil --find="driver=omnicore"
 ```
 
 ## 2. 编译 OpenISAC
@@ -35,7 +34,7 @@ cmake -S . -B build
 cmake --build build --target BS UE -j4
 ```
 
-若 CMake 正确找到 SoapySDR 开发包，配置输出中会显示 `OmniCore SDR backend enabled (SoapySDR)`。
+CMake 找到 SDK 后会显示 `OmniCore SDR backend enabled (native OCH)`。如果 SDK 安装在自定义目录，在配置命令中加入 `-DCMAKE_PREFIX_PATH=/path/to/omnicore`。
 
 ## 3. 启动运行
 
@@ -84,7 +83,7 @@ cd build
 | `0`（默认） | `TX1` | `RX1` | `1` |
 | `1` | `TX2` | `RX2` | `2` |
 
-- OmniCore 的 SoapySDR 驱动允许每块板卡同时打开一条 RX 流和一条 TX 流，每条流可包含一个或两个射频通道。例如，RX1 和 RX2 可以共用一条双通道 RX 流。[OmniCore SoapySDR 插件说明](https://liren66.github.io/OmniCore-SDR-Host/zh-CN/soapy.html)
+- 每块 OmniCore SDR 可以同时打开一条原生 RX 流和一条原生 TX 流。每条 OCH 流可承载一个或两个通道。
 - OpenISAC 的 OmniCore SDR 后端暂时只支持每条流一个通道。使用单站感知预设时，一块板就够了，TX1 发射，RX1 接收回波。
 - BS 同时启用单站感知和上行接收时，会为两项任务分别打开一条 RX 流。目前需要在 BS 主机上连接两块 OmniCore SDR。例如，A 板用 TX1 发射、RX1 接收感知回波，B 板用 RX1 接收 UE 发来的上行信号。在 `radio_device.device_args` 中指定 A 板的序列号，在 `uplink.rx_device_args` 中指定 B 板的序列号。
 - **切换物理通道**：预设使用 `radio_device.device_args: "rx_mask=1,tx_mask=1"`。如需改用第二路物理通道（`TX2` 或 `RX2`），请将对应方向的掩码改为 `2`，并把相应通道索引改为 `1`。
@@ -100,7 +99,8 @@ cd build
 - **共用采样时钟**：TX 与 RX 共用同一采样时钟，对端应配置相同的实际采样率。
 - **频偏跟踪**：频偏跟踪在基带完成调整，运行期间射频本振保持固定。
 - **时钟与时间源**：预设使用内部参考（`internal`）。如需让同一个 BS 进程中的多块板卡对齐硬件时间戳，将同源的 **10 MHz 参考信号分配至各板 J3**，将同一个 **1 PPS 信号分配至各板 J6**，并将 `clock_time.clock_source` 和 `clock_time.time_source` 均设为 `external`。BS 会让各板的计数器在同一个 PPS 边沿归零。
-- OpenISAC 尚未接入 OmniCore 的菊花链同步和 AD9361 多芯片同步（MCS）流程。跨板测量需要可重复的射频相位时，可共享本振，或在调谐后用同一个射频信号校准。[OmniCore SDR 多板同步指南](https://liren66.github.io/OmniCore-SDR-Host/zh-CN/multi-board-sync.html)
+- **原生多板同步**。同一个 BS 使用两块及以上板卡时，在 TX 主板的设备参数中追加 `sync_mode=common` 或 `sync_mode=chain`，用序列号区分各板。各板固件均须支持 `sync=1`。BS 完成射频配置后、启动收发前，会调用 OCH 同步整组板卡。公共参考模式下，将 10 MHz 分配至各板 J3，PPS 分配至各板 J6。菊花链模式下，每块板的 J13 接下一块板的 J3，主板的参考源由 `clock_time.clock_source` 选择。
+- **AD9361 多芯片同步（MCS）**。两种原生模式默认启用 MCS，将 TX 主板 J9 的触发信号通过缓冲器分配至各板 J1，包括主板自身。公共参考模式若只接了 10 MHz 和 PPS，使用 `sync_mode=common,mcs=0`。菊花链模式即使关闭 MCS，也需要将 J9 分配至各板 J1。跨板测量需要比较射频相位时，请在调谐后用同一射频信号校准各板的相对相位。[OmniCore SDR 多板同步指南](https://liren66.github.io/OmniCore-SDR-Host/zh-CN/multi-board-sync.html)
 
 ### 与其他射频设备互通
 
