@@ -8,7 +8,7 @@ Preserve the first concrete error instead of copying only the final log line. Re
 ## Four checks to start with
 
 1. Confirm that the process working directory contains the intended `BS.yaml` or `UE.yaml`.
-2. Match `radio.radio_backend` to the scenario: `uhd` for a real USRP or `sim` for simulation.
+2. Select the matching `radio.radio_backend`. Use `uhd` for a USRP, `omnisdr` for OmniCore USB, or `sim` for simulation.
 3. Compare the BS and UE sample rate, FFT/CP, frame length, pilots, frequencies, duplex mode, and resource mapping.
 4. Temporarily set the relevant `logging.modules` entry to `info` or `debug`, reproduce once, and inspect the first Warn/Error.
 

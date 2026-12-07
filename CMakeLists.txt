@@ -262,6 +262,22 @@ endif()
 set(OPENISAC_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(OPENISAC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
+find_package(SoapySDR 0.8 CONFIG QUIET)
+add_library(openisac_omnisdr STATIC src/OmniSdrBackend.cpp)
+target_include_directories(openisac_omnisdr PRIVATE ${OPENISAC_INCLUDE_DIR})
+if(SoapySDR_FOUND)
+    target_compile_definitions(openisac_omnisdr PRIVATE OPENISAC_HAS_SOAPYSDR=1)
+    target_link_libraries(openisac_omnisdr PRIVATE SoapySDR)
+    message(STATUS "OmniSDR backend enabled (SoapySDR)")
+    if(BUILD_TESTING)
+        add_executable(OmniSdrHardwareTest tests/omnisdr_hardware_test.cpp)
+        target_include_directories(OmniSdrHardwareTest PRIVATE ${OPENISAC_INCLUDE_DIR})
+        target_link_libraries(OmniSdrHardwareTest PRIVATE openisac_omnisdr)
+        add_test(NAME OmniSdrHardware COMMAND OmniSdrHardwareTest)
+        set_tests_properties(OmniSdrHardware PROPERTIES LABELS "radio;hardware" SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
 # This I/O boundary validates finite configuration values. Preserve those checks
 # even in UE targets that enable fast-math for their DSP implementation.
 set_source_files_properties(${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp PROPERTIES COMPILE_OPTIONS
@@ -293,7 +309,8 @@ target_include_directories(
 
 target_link_libraries(
     BS
-    PRIVATE ${UHD_LIBRARIES}
+    PRIVATE openisac_omnisdr
+            ${UHD_LIBRARIES}
             Threads::Threads
             OpenMP::OpenMP_CXX
             ${OPENISAC_DPDK_TARGET}
@@ -333,7 +350,8 @@ target_include_directories(
 
 target_link_libraries(
     UE
-    PRIVATE ${UHD_LIBRARIES}
+    PRIVATE openisac_omnisdr
+            ${UHD_LIBRARIES}
             ${FFTW3f_LIBRARIES}
             ${FFTW3f_THREADS_LIBRARY}
             Threads::Threads
@@ -448,7 +466,8 @@ if(BUILD_TESTING)
                 ${Boost_INCLUDE_DIRS})
     target_link_libraries(
         BistaticTimelineTest
-        PRIVATE ${UHD_LIBRARIES}
+        PRIVATE openisac_omnisdr
+                ${UHD_LIBRARIES}
                 ${FFTW3f_LIBRARIES}
                 ${FFTW3f_THREADS_LIBRARY}
                 Threads::Threads

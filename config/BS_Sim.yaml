@@ -168,12 +168,12 @@ sensing:
 
 # ===== LDPC decode =====
 ldpc:
-  code_mode: short                  # CPU LDPC mother code: short (1008 bits) or long (16200 bits)
+  code_mode: short                  # Payload LDPC mother code: short (1008 bits) or long (16200 bits)
   long_info_bits: 14400             # Long information block: 13320 or 14400 bits
-  outer_code: none                  # CPU payload protection: none, bch2_crc24, bch4_crc24
+  outer_code: none                  # Payload protection: none, bch2_crc24, bch4_crc24
   code_rate: "1/2"                  # Short-code rate: 1/2, 2/3, 3/4; match BS and UE
-  decoder_iterations: 12  # CPU LDPC maximum iterations; syndrome early stopping remains enabled
-  nms_normalization_factor: 0.75  # CPU NMS factor in (0,1]; Q16 requires multiples of 0.125
+  decoder_iterations: 12  # LDPC maximum iterations; syndrome early stopping remains enabled
+  nms_normalization_factor: 0.75  # NMS factor in (0,1]; Q16 requires multiples of 0.125
   fixed_point: false  # int16 (Q16) layered-NMS CPU decoder (~1.6x faster, quant fused into demap); false = float32
   fixed_point_scale: 16  # pow2 multiplier applied to LLRs before int16 saturation (Q16 path only)
 

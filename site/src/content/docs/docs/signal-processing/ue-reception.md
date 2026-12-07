@@ -165,7 +165,7 @@ $$
 
 `modulation.scheme` selects BPSK, QPSK, 8PSK, 16QAM, 32QAM, or 64QAM; QPSK is the default. Packet markers and headers always use QPSK. The receiver parses the header first, then soft-demaps its payload with the selected constellation. Average symbol energy is normalized to one; 32QAM uses an 8×4 rectangular Gray constellation.
 
-CPU uplink and downlink support `ldpc.code_mode: long`. Each long mother word has 16,200 bits. Set `ldpc.long_info_bits` to 13,320 or 14,400. The final word omits known-zero information bits and transmits all parity bits, so the effective rate depends on packet size. Small packets pay the full parity overhead.
+Uplink and downlink support `ldpc.code_mode: long`. Each long mother word has 16,200 bits. Set `ldpc.long_info_bits` to 13,320 or 14,400. The final word omits known-zero information bits and transmits all parity bits, so the effective rate depends on packet size. Small packets pay the full parity overhead.
 
 Optional outer coding appends CRC-24/OPENPGP and then shortened BCH to segments of up to 2,000 payload bytes. `bch2_crc24` adds 7 bytes per segment and `bch4_crc24` adds 10. After LDPC decoding the receiver corrects BCH errors, verifies CRC and drops the entire datagram if any segment fails. A 1,316-byte short-code packet has 7 padding bytes available for `bch2_crc24`.
 

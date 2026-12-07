@@ -1,0 +1,39 @@
+# Match BS_OmniSDR.yaml. RX1 is channel 0.
+radio:
+  radio_backend: omnisdr
+usrp_device:
+  device_args: "rx_mask=1,tx_mask=1"
+  clock_source: internal
+  time_source: internal
+rf_sampling:
+  sample_rate: 61440000
+  bandwidth: 56000000
+  rx_gain: 48
+downlink:
+  center_freq: 3100000000
+  rx_channel: 0
+  rx_wire_format: sc16
+ofdm_frame:
+  fft_size: 1024
+  cp_length: 128
+  num_symbols: 100
+  pilot_symbol_pos: 1
+  zc_root: 29
+modulation:
+  scheme: QPSK
+uplink:
+  enabled: false
+  symbol_count: 0
+sync_tracking:
+  software_sync: true
+  hardware_sync: false
+  predictive_delay: false
+  sync_cfo_alias_search_range_hz: 75000  # Acquisition range for independent references at 3.1 GHz
+sensing:
+  bi_enabled: false
+network_output:
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50001
+  control_port: 10000
+logging:
+  default_level: warn

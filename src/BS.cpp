@@ -120,7 +120,7 @@ public:
         _shared_sensing_cfg.sensing_symbol_stride = compact_mask_analysis.local_delay_doppler_supported
                                                         ? compact_mask_analysis.implicit_symbol_stride
                                                         : cfg.sensing.symbol_stride;
-        _shared_sensing_cfg.enable_mti = true;
+        _shared_sensing_cfg.enable_mti = cfg.sensing.enable_mti;
         _shared_sensing_cfg.skip_sensing_fft = true;
         _shared_sensing_cfg.generation = 1;
         _shared_sensing_cfg.apply_symbol_index = 0;

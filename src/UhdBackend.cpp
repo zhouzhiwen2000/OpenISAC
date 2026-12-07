@@ -1,4 +1,5 @@
 #include "UhdBackend.hpp"
+#include "OmniSdrBackend.hpp"
 #include "SimBackend.hpp"
 #include "Xr1710gBackend.hpp"
 
@@ -281,7 +282,10 @@ private:
 // previous sensing-channel behavior.
 
 struct RegistryEntry {
-    IDevicePtr device;
+    std::weak_ptr<IDevice> device;
+    // UHD and SIM keep their process-wide cache. USB devices must close before
+    // Soapy unloads its plugin during static destruction.
+    IDevicePtr keep_alive;
     std::string clock_source;
     std::string time_source;
 };
@@ -298,7 +302,7 @@ std::map<std::string, RegistryEntry>& registry() {
 } // namespace
 
 IDevicePtr make_device(const DeviceConfig& cfg) {
-    if (cfg.backend != "uhd" && cfg.backend != "sim" && cfg.backend != "xr1710g")
+    if (cfg.backend != "uhd" && cfg.backend != "sim" && cfg.backend != "xr1710g" && cfg.backend != "omnisdr")
         throw std::invalid_argument("Unknown radio backend: " + cfg.backend);
     // Read-only consumers have independent cursors and never share a hardware
     // controller. UHD/SIM retain their existing per-process device registry.
@@ -310,7 +314,7 @@ IDevicePtr make_device(const DeviceConfig& cfg) {
     std::lock_guard<std::mutex> lock(registry_mutex());
     auto& reg = registry();
     auto it = reg.find(key);
-    if (it != reg.end()) {
+    if (auto shared = it == reg.end() ? IDevicePtr{} : it->second.device.lock()) {
         if (!is_sim) {
             const auto& e = it->second;
             if ((!cfg.clock_source.empty() && cfg.clock_source != e.clock_source) ||
@@ -322,12 +326,18 @@ IDevicePtr make_device(const DeviceConfig& cfg) {
                     "'. Use distinct device_args if different REF/PPS sources are required.");
             }
         }
-        return it->second.device;
+        return shared;
     }
 
-    IDevicePtr dev =
-        is_sim ? make_sim_device(cfg) : std::static_pointer_cast<IDevice>(std::make_shared<UhdDevice>(cfg));
-    reg.emplace(key, RegistryEntry{dev, cfg.clock_source, cfg.time_source});
+    IDevicePtr dev;
+    if (is_sim)
+        dev = make_sim_device(cfg);
+    else if (cfg.backend == "omnisdr")
+        dev = make_omnisdr_device(cfg);
+    else
+        dev = std::make_shared<UhdDevice>(cfg);
+    reg.insert_or_assign(
+        key, RegistryEntry{dev, cfg.backend == "omnisdr" ? nullptr : dev, cfg.clock_source, cfg.time_source});
     return dev;
 }
 

@@ -25,7 +25,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 
 - 支持实时 OFDM 通信，以及单站和双站感知
 - 上下行载荷支持 BPSK、QPSK、8PSK、16QAM、32QAM 和 64QAM，可通过 YAML 或网页配置编辑器选择
-- 短 LDPC 支持 1/2（默认）、2/3、3/4 三种码率。CPU 上下行还可选择 16,200 位长 LDPC，并按需启用载荷 BCH 纠错和 CRC-24 检错。
+- 短 LDPC 支持 1/2（默认）、2/3、3/4 三种码率。上下行还可选择 16,200 位长 LDPC，并按需启用载荷 BCH 纠错和 CRC-24 检错。
 - 支持双站实验所需的空口同步机制
 - 可选的 [LoS 相位参考](site/src/content/docs/zh-cn/docs/reference/ue-yaml.md#los-相位参考) 可改善较差时钟下的感知表现；要求收发机之间有 LoS 且两者相对静止（YAML 配置开关，重启生效）。
 - 后端采用 C++ 实时链路，前端提供 Python 可视化与工具脚本
@@ -50,6 +50,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 - 先跑起来：[首次 OTA 运行](https://openisac.zzw123app.top/zh-cn/docs/getting-started/first-ota-run/)
 - 运行参数说明：[BS YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/bs-yaml/) 和 [UE YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/ue-yaml/)
 - 无 USRP 仿真：[信道仿真器](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/channel-simulator/)
+- OmniSDR USB 收发后端可用于 BS 和 UE。[单站感知 BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [接入与射频端口](site/src/content/docs/zh-cn/docs/tools-workflows/omnisdr.md)
 - XR1710G 纯接收 UE：[配置预设](config/UE_XR1710G.yaml)、[接入说明与限制](site/src/content/docs/zh-cn/docs/tools-workflows/xr1710g-receiver.md)。目前处于测试阶段，不建议用于正式实验。
 - 网页控制台：[Web Config Console](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/web-config-console/)
 - 最近更新：[更新日志](CHANGELOG.md)

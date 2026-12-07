@@ -17,11 +17,13 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | Radio I/O backend. Use `uhd` for USRPs, `sim` for the simulator, or `xr1710g` for the CPU receive-only UE. |
+| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore USB, or `sim` for the shared-memory simulator. The CPU receive-only XR1710G uses `xr1710g`. |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | POSIX shared-memory name of the external single-channel host receiver. |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | Required actual source LO, read from the XR1710G controller; not an RF tuning command. |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | Wait for a live host receiver, within 0–3600 seconds. |
 | `radio.xr1710g_pll_command` | `string` | `""` | Optional persistent PLL helper command, executed on the receiver host. Empty uses software NCO; configured uses hardware LO fine correction within ±100 kHz. See setup below. |
+
+For OmniSDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
 See [XR1710G setup](../../tools-workflows/xr1710g-receiver/) for supported rates, source ownership and timing limits.
 
@@ -131,7 +133,7 @@ clock.
 
 ### `ldpc`
 
-Select matching LDPC and outer-code settings on the BS and UE, then restart both endpoints. This example enables long CPU LDPC with payload correction and integrity checking.
+Select matching LDPC and outer-code settings on the BS and UE, then restart both endpoints. This example enables long LDPC with payload correction and integrity checking.
 
 ```yaml
 ldpc:
@@ -140,7 +142,7 @@ ldpc:
   outer_code: bch4_crc24
 ```
 
-Omitted keys select the original short format with no outer code. Long LDPC and both outer codes require the CPU BS and UE and work in both link directions.
+Omitted keys select the original short format with no outer code. CPU, CUDA and ROCm endpoints support these combinations in either direction and can interoperate.
 
 See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-information-and-ldpc) for the rate definitions and tradeoffs.
 
@@ -150,12 +152,12 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.long_info_bits` | `int` | `14400` | Long information block size. Select `13320` for more parity or `14400` for a higher rate. |
 | `ldpc.outer_code` | `string` | `none` | `bch2_crc24` and `bch4_crc24` correct up to 2 or 4 bit errors per outer block and verify CRC-24. A failed check drops the whole packet. |
 | `ldpc.code_rate` | `string` | `1/2` | Short-code rate: `1/2`, `2/3`, or `3/4`; match BS and UE and restart both. |
-| `ldpc.decoder_iterations` | `int` | `12` | Maximum CPU LDPC iterations, at least 1; syndrome early stopping stays enabled. |
-| `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS normalization factor, finite and in `(0, 1]`; Q16 requires multiples of `0.125`. |
+| `ldpc.decoder_iterations` | `int` | `12` | Maximum LDPC iterations, at least 1; syndrome early stopping stays enabled. |
+| `ldpc.nms_normalization_factor` | `float` | `0.75` | NMS normalization factor, finite and in `(0, 1]`; Q16 requires multiples of `0.125`. |
 | `ldpc.fixed_point` | `bool` | `false` | Use int16/Q16 CPU LDPC decode path. |
 | `ldpc.fixed_point_scale` | `int` | `16` | LLR scale before int16 saturation. |
 
-These fields configure CPU decoding on the UE downlink, for both float32 and Q16. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the UE downlink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
 
 ### `downlink`
 
@@ -164,6 +166,7 @@ These fields configure CPU decoding on the UE downlink, for both float32 and Q16
 | `downlink.center_freq` | `float` / Hz | `2400000000` | UE downlink RF center frequency. |
 | `downlink.rx_wire_format` | `string` | `sc16` | UE downlink RX wire format. |
 | `downlink.rx_channel` | `int` | `0` | UE downlink RX channel index. |
+| `downlink.rx_antenna` | `string` | `""` | Receive antenna port. Empty uses the device default. Set `TX/RX` for the shared connector on X310 RFA. |
 | `downlink.equalizer_mode` | `string` | `mmse` | Downlink equalizer inverse mode: `zf` or `mmse`. |
 | `downlink.channel_tracking_mode` | `string` | `pilot_phase` | Per-symbol comb-pilot tracking mode. |
 | `downlink.equalizer_mag_floor` | `float` | `1e-6` | Lower bound for `|H|^2` in channel inversion. |

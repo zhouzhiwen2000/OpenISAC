@@ -17,7 +17,9 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | Radio I/O backend. Use `uhd` for real USRPs or `sim` for the shared-memory channel simulator. |
+| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore USB, or `sim` for the shared-memory simulator. |
+
+For OmniSDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
 ### `simulation`
 
@@ -124,7 +126,7 @@ quantization (5 ns at a 200 MHz master clock).
 
 ### `ldpc`
 
-Select matching LDPC and outer-code settings on the BS and UE, then restart both endpoints. This example enables long CPU LDPC with payload correction and integrity checking.
+Select matching LDPC and outer-code settings on the BS and UE, then restart both endpoints. This example enables long LDPC with payload correction and integrity checking.
 
 ```yaml
 ldpc:
@@ -133,7 +135,7 @@ ldpc:
   outer_code: bch4_crc24
 ```
 
-Omitted keys select the original short format with no outer code. Long LDPC and both outer codes require the CPU BS and UE and work in both link directions.
+Omitted keys select the original short format with no outer code. CPU, CUDA and ROCm endpoints support these combinations in either direction and can interoperate.
 
 See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-information-and-ldpc) for the rate definitions and tradeoffs.
 
@@ -143,12 +145,12 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.long_info_bits` | `int` | `14400` | Long information block size. Select `13320` for more parity or `14400` for a higher rate. |
 | `ldpc.outer_code` | `string` | `none` | `bch2_crc24` and `bch4_crc24` correct up to 2 or 4 bit errors per outer block and verify CRC-24. A failed check drops the whole packet. |
 | `ldpc.code_rate` | `string` | `1/2` | Short-code rate: `1/2`, `2/3`, or `3/4`; match BS and UE and restart both. |
-| `ldpc.decoder_iterations` | `int` | `12` | Maximum CPU LDPC iterations, at least 1; syndrome early stopping stays enabled. |
-| `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS normalization factor, finite and in `(0, 1]`; Q16 requires multiples of `0.125`. |
+| `ldpc.decoder_iterations` | `int` | `12` | Maximum LDPC iterations, at least 1; syndrome early stopping stays enabled. |
+| `ldpc.nms_normalization_factor` | `float` | `0.75` | NMS normalization factor, finite and in `(0, 1]`; Q16 requires multiples of `0.125`. |
 | `ldpc.fixed_point` | `bool` | `false` | Use the int16/Q16 layered-NMS CPU decoder instead of float32. |
 | `ldpc.fixed_point_scale` | `int` | `16` | Power-of-two LLR scale before int16 saturation in fixed-point mode. |
 
-These fields configure CPU decoding on the BS uplink, for both float32 and Q16. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the BS uplink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
 
 ### `downlink`
 
@@ -219,6 +221,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `sensing.output_mode` | `string` | `dense` | `dense` uses STRD-based full output; `compact_mask` exports selected RE only. |
 | `sensing.on_wire_format` | `string` | `complex_float32` | Sensing payload wire format. |
 | `sensing.backend_processing_enabled` | `bool` | `false` | Publish backend RD/CFAR/micro-Doppler sidecars when supported. |
+| `sensing.enable_mti` | `bool` | `true` | Enable monostatic moving target indication at startup. Set to `false` to retain static returns. |
 | `sensing.symbol_stride` | `int` | `20` | Default dense-mode STRD applied at startup. |
 | `sensing.frame_decimation` | `int` | `1` | Process/output one complete sensing frame out of N (`1..1000`), preserving within-frame STRD. Set live with the viewer’s `Frame every N` control. |
 | `sensing.paired_frame_queue_size` | `int` | `64` | Per-channel RX/TX frame-pairing queue capacity. |

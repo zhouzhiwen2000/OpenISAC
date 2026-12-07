@@ -5,6 +5,7 @@
 //
 // IDevice / ITxStream / IRxStream are the backend-independent interfaces the
 // engines drive. Backends:
+//   - OmniSdrBackend — OmniCore USB3 via the omnicore SoapySDR driver.
 //   - UhdBackend  (include/UhdBackend.hpp, src/UhdBackend.cpp) — real USRP via UHD.
 //   - SimBackend  (include/SimBackend.hpp, src/SimBackend.cpp) — shared-memory
 //                  channel simulator, ZERO dependency on UHD.
@@ -151,7 +152,7 @@ using IDevicePtr = std::shared_ptr<IDevice>;
 // Everything a backend needs to materialize one device. Callers (BS/UE/sensing)
 // populate the fields relevant to the selected backend; the rest are ignored.
 struct DeviceConfig {
-    std::string backend = "uhd"; // "uhd" | "sim" | "xr1710g"
+    std::string backend = "uhd"; // "uhd" | "sim" | "omnisdr" | "xr1710g"
 
     // --- UHD ---
     std::string device_args;  // multi_usrp::make() args (also the cache key)

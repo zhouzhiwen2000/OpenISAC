@@ -6,12 +6,13 @@ common:
   - type: scalar
     key: radio_backend
     kind: string
-    comment: Radio I/O backend; uhd = USRP, sim = simulator, xr1710g = CPU UE receive-only
+    comment: Radio I/O backend; uhd = USRP, sim = simulator, omnisdr = OmniCore USB, xr1710g = CPU UE receive-only
     default: uhd
     optional: true
     options:
     - uhd
     - sim
+    - omnisdr
     - xr1710g
   - type: scalar
     key: xr1710g_shm
@@ -598,7 +599,7 @@ common:
   - type: scalar
     key: code_mode
     kind: string
-    comment: Payload LDPC mother code. Long codes require CPU BS and UE. Match both endpoints.
+    comment: Payload LDPC mother code. Match both endpoints.
     default: short
     optional: true
     options: [short, long]
@@ -616,7 +617,7 @@ common:
   - type: scalar
     key: outer_code
     kind: string
-    comment: Optional CPU payload BCH correction followed by CRC-24 verification. Match both endpoints.
+    comment: Optional payload BCH correction followed by CRC-24 verification. Match both endpoints.
     default: none
     optional: true
     options: [none, bch2_crc24, bch4_crc24]
@@ -634,7 +635,7 @@ common:
   - type: scalar
     key: decoder_iterations
     kind: int
-    comment: CPU LDPC maximum iterations (>=1); syndrome early stopping remains enabled; restart backend to apply
+    comment: LDPC maximum iterations (>=1); syndrome early stopping remains enabled; restart backend to apply
     default: 12
     optional: true
   - type: scalar
@@ -949,6 +950,13 @@ bs:
     kind: int
     comment: Process/output one complete sensing frame out of N (1..1000); preserves STRD and MTI
     default: 1
+    optional: true
+  - type: scalar
+    key: enable_mti
+    data_key: sensing.enable_mti
+    kind: bool
+    comment: Enable moving target indication at BS startup
+    default: true
     optional: true
   - type: scalar
     key: symbol_stride
@@ -1966,6 +1974,13 @@ ue:
     kind: int
     comment: RF center frequency (Hz)
     default: 2400000000
+    optional: true
+  - type: scalar
+    key: rx_antenna
+    data_key: downlink.rx_antenna
+    kind: string
+    comment: UE receive antenna port (empty uses device default)
+    default: ""
     optional: true
   - type: scalar
     key: rx_wire_format

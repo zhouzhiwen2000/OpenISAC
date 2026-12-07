@@ -17,11 +17,13 @@ description: UE 运行配置参数、取值和作用说明。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | 无线设备输入/输出后端。`uhd` 使用 USRP，`sim` 使用信道仿真器，`xr1710g` 使用 CPU 纯接收后端。 |
+| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore USB 选 `omnisdr`，共享内存仿真器选 `sim`，XR1710G 纯接收选 `xr1710g`。 |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | 外部单路主机接收程序的 POSIX 共享内存名称。 |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | 必填：从 XR1710G 控制器读取的实际源 LO；此字段不执行射频调谐。 |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | 等待主机接收服务的时间，范围 0–3600 秒。 |
 | `radio.xr1710g_pll_command` | `string` | `""` | 可选的常驻 PLL 控制命令，在接收电脑执行。留空使用软件 NCO；配置后通过硬件 LO 微调校正 ±100 kHz 内的频偏，见下方接入说明。 |
+
+OmniSDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
 CPU 纯接收 UE 可选择 `radio.radio_backend: xr1710g`。
 支持的采样率、控制方式和时间戳限制见 [XR1710G 接入说明](../../tools-workflows/xr1710g-receiver/)。
@@ -130,7 +132,7 @@ device time 计数器确实回跳且 `time_last_pps=0`；PPS 缺失、backend �
 
 ### `ldpc`
 
-在 BS 和 UE 的 **LDPC** 配置中选择相同的码型和外码，保存并重启两端。以下示例选择 CPU 长码并开启载荷纠错与检错。
+在 BS 和 UE 的 **LDPC** 配置中选择相同的码型和外码，保存并重启两端。以下示例选择长码并开启载荷纠错与检错。
 
 ```yaml
 ldpc:
@@ -139,7 +141,7 @@ ldpc:
   outer_code: bch4_crc24
 ```
 
-省略这些键时使用原有短码并关闭外码。长码和两种外码均需要两端使用 CPU 版 BS 和 UE，上下行都支持。
+省略这些键时使用原有短码并关闭外码。CPU、CUDA 和 ROCm 端点的上下行均支持这些组合，也可相互通信。
 
 码率定义和使用取舍见[码率匹配与译码](/zh-cn/docs/signal-processing/ue-reception/#软信息与-ldpc)。
 
@@ -149,12 +151,12 @@ ldpc:
 | `ldpc.long_info_bits` | `int` | `14400` | 长码信息位数。可选 `13320` 或 `14400`，前者有更多校验位。 |
 | `ldpc.outer_code` | `string` | `none` | `bch2_crc24`、`bch4_crc24` 分别纠正每个外码块内至多 2、4 位错误，再以 CRC-24 复核。检测失败则丢弃整个包。 |
 | `ldpc.code_rate` | `string` | `1/2` | 短码码率为 `1/2`、`2/3` 或 `3/4`；两端须一致，修改后重启两端。 |
-| `ldpc.decoder_iterations` | `int` | `12` | CPU LDPC 最大迭代次数，必须大于等于 1；保留 syndrome 提前结束。 |
-| `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS 归一化系数，有限值且在 `(0, 1]` 内；Q16 模式使用 `0.125` 的整数倍。 |
+| `ldpc.decoder_iterations` | `int` | `12` | LDPC 最大迭代次数，必须大于等于 1；保留 syndrome 提前结束。 |
+| `ldpc.nms_normalization_factor` | `float` | `0.75` | NMS 归一化系数，有限值且在 `(0, 1]` 内；Q16 模式使用 `0.125` 的整数倍。 |
 | `ldpc.fixed_point` | `bool` | `false` | 使用 int16/Q16 CPU LDPC 解码路径。 |
 | `ldpc.fixed_point_scale` | `int` | `16` | int16 饱和前的 LLR 缩放。 |
 
-这两项用于 UE 下行的 CPU 译码，float32 和 Q16 共用设置。省略时使用 12 次迭代和系数 0.75。已有 YAML 的显式值继续生效；要在已有配置中使用这组默认值，请更新这两项。可在 [Web 配置控制台](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量。
+这两项用于 UE 下行的 CPU 译码，float32 和 Q16 共用设置。GPU 使用长码或启用外码时也采用这两项设置。省略时使用 12 次迭代和系数 0.75。已有 YAML 的显式值继续生效；要在已有配置中使用这组默认值，请更新这两项。可在 [Web 配置控制台](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量。
 
 ### `downlink`
 
@@ -163,6 +165,7 @@ ldpc:
 | `downlink.center_freq` | `float` / Hz | `2400000000` | UE 下行 RF 中心频率。 |
 | `downlink.rx_wire_format` | `string` | `sc16` | UE 下行接收的 UHD 样本格式。 |
 | `downlink.rx_channel` | `int` | `0` | UE 下行 RX 通道索引。 |
+| `downlink.rx_antenna` | `string` | `""` | 接收天线端口。空值沿用设备默认端口；X310 RFA 的共用端口填 `TX/RX`。 |
 | `downlink.equalizer_mode` | `string` | `mmse` | 下行均衡器反演模式：`zf` 或 `mmse`。 |
 | `downlink.channel_tracking_mode` | `string` | `pilot_phase` | 每符号梳状导频跟踪模式。 |
 | `downlink.equalizer_mag_floor` | `float` | `1e-6` | 信道反演时 `|H|^2` 下限。 |

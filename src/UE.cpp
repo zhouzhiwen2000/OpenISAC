@@ -2726,6 +2726,8 @@ private:
         validate_xr1710g_ue_config(cfg_);
         dev_ = _make_device();
         dev_->set_rx_rate(cfg_.rf_sampling.sample_rate);
+        if (!cfg_.downlink.rx_antenna.empty())
+            dev_->set_rx_antenna(cfg_.downlink.rx_antenna, cfg_.downlink.rx_channel);
         dev_->set_rx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.downlink.rx_channel);
         dev_->set_rx_freq_correction(0.0);
         current_rx_tune_ =

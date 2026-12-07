@@ -887,7 +887,7 @@ private:
                 eob_md.end_of_burst = true;
                 eob_md.has_time_spec = false;
                 try {
-                    _tx_stream->send(&_eob_sample, 0, eob_md, 0.1);
+                    _tx_stream->send(&_eob_sample, 0, eob_md, kUplinkTxSendTimeoutSec);
                 } catch (const std::exception& e) {
                     if (LOG_MOD_ON(UlTx)) {
                         LOG_RT_WARN_M(UlTx)
@@ -1164,7 +1164,7 @@ private:
         eob_md.start_of_burst = false;
         eob_md.end_of_burst = true;
         eob_md.has_time_spec = false;
-        _tx_stream->send(&_eob_sample, 0, eob_md, 0.1);
+        _tx_stream->send(&_eob_sample, 0, eob_md, kUplinkTxSendTimeoutSec);
     }
 
     struct SendResult {
@@ -1263,11 +1263,9 @@ private:
         if (sample_count == 0) {
             return 0;
         }
-        // UHD handles transport-packet fragmentation internally. Do not retry a
-        // short return here: a second application call would no longer be the
-        // same one-frame transaction.
+        // Submit a hardware period in one call so a short return reaches the recovery path.
         if (!radio_is_sim(_cfg)) {
-            return _tx_stream->send(data, sample_count, first_md, 0.1);
+            return _tx_stream->send(data, sample_count, first_md, kUplinkTxSendTimeoutSec);
         }
 
         // A timed simulator burst can fill the ring before its scheduled start.
@@ -1276,7 +1274,8 @@ private:
         radio::TxMetadata md = first_md;
         SPSCBusySpin spin;
         while (sent_total < sample_count && _running.load(std::memory_order_relaxed)) {
-            const size_t sent = _tx_stream->send(data + sent_total, sample_count - sent_total, md, 0.1);
+            const size_t sent =
+                _tx_stream->send(data + sent_total, sample_count - sent_total, md, kUplinkTxSendTimeoutSec);
             if (sent == 0) {
                 spin.pause();
                 if (spin.spins() >= 10'000'000u)

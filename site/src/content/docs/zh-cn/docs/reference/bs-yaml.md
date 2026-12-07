@@ -17,7 +17,9 @@ description: BS 运行配置参数、取值和作用说明。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | 无线设备输入/输出后端。`uhd` 使用真实 USRP，`sim` 使用共享内存信道仿真器。 |
+| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore USB 选 `omnisdr`，共享内存仿真器选 `sim`。 |
+
+OmniSDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
 ### `simulation`
 
@@ -121,7 +123,7 @@ X310 PPS 捕获本身的量化（200 MHz master clock 下为 5 ns）。
 
 ### `ldpc`
 
-在 BS 和 UE 的 **LDPC** 配置中选择相同的码型和外码，保存并重启两端。以下示例选择 CPU 长码并开启载荷纠错与检错。
+在 BS 和 UE 的 **LDPC** 配置中选择相同的码型和外码，保存并重启两端。以下示例选择长码并开启载荷纠错与检错。
 
 ```yaml
 ldpc:
@@ -130,7 +132,7 @@ ldpc:
   outer_code: bch4_crc24
 ```
 
-省略这些键时使用原有短码并关闭外码。长码和两种外码均需要两端使用 CPU 版 BS 和 UE，上下行都支持。
+省略这些键时使用原有短码并关闭外码。CPU、CUDA 和 ROCm 端点的上下行均支持这些组合，也可相互通信。
 
 码率定义和使用取舍见[码率匹配与译码](/zh-cn/docs/signal-processing/ue-reception/#软信息与-ldpc)。
 
@@ -140,12 +142,12 @@ ldpc:
 | `ldpc.long_info_bits` | `int` | `14400` | 长码信息位数。可选 `13320` 或 `14400`，前者有更多校验位。 |
 | `ldpc.outer_code` | `string` | `none` | `bch2_crc24`、`bch4_crc24` 分别纠正每个外码块内至多 2、4 位错误，再以 CRC-24 复核。检测失败则丢弃整个包。 |
 | `ldpc.code_rate` | `string` | `1/2` | 短码码率为 `1/2`、`2/3` 或 `3/4`；两端须一致，修改后重启两端。 |
-| `ldpc.decoder_iterations` | `int` | `12` | CPU LDPC 最大迭代次数，必须大于等于 1；保留 syndrome 提前结束。 |
-| `ldpc.nms_normalization_factor` | `float` | `0.75` | CPU NMS 归一化系数，有限值且在 `(0, 1]` 内；Q16 模式使用 `0.125` 的整数倍。 |
+| `ldpc.decoder_iterations` | `int` | `12` | LDPC 最大迭代次数，必须大于等于 1；保留 syndrome 提前结束。 |
+| `ldpc.nms_normalization_factor` | `float` | `0.75` | NMS 归一化系数，有限值且在 `(0, 1]` 内；Q16 模式使用 `0.125` 的整数倍。 |
 | `ldpc.fixed_point` | `bool` | `false` | 使用 int16/Q16 layered-NMS CPU 解码器而不是 float32。 |
 | `ldpc.fixed_point_scale` | `int` | `16` | 固定点模式下 int16 饱和前的 LLR 缩放。 |
 
-这两项用于 BS 上行的 CPU 译码，float32 和 Q16 共用设置。省略时使用 12 次迭代和系数 0.75。已有 YAML 的显式值继续生效；要在已有配置中使用这组默认值，请更新这两项。可在 [Web 配置控制台](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量。
+这两项用于 BS 上行的 CPU 译码，float32 和 Q16 共用设置。GPU 使用长码或启用外码时也采用这两项设置。省略时使用 12 次迭代和系数 0.75。已有 YAML 的显式值继续生效；要在已有配置中使用这组默认值，请更新这两项。可在 [Web 配置控制台](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量。
 
 ### `downlink`
 
@@ -216,6 +218,7 @@ ldpc:
 | `sensing.output_mode` | `string` | `dense` | `dense` 为基于 STRD 的完整输出；`compact_mask` 只导出选中 RE。 |
 | `sensing.on_wire_format` | `string` | `complex_float32` | 感知负载的网络传输格式。 |
 | `sensing.backend_processing_enabled` | `bool` | `false` | 在支持时额外输出后端距离-多普勒、CFAR 和微多普勒处理结果。 |
+| `sensing.enable_mti` | `bool` | `true` | 启动时启用单站动目标显示（MTI）。设为 `false` 可保留静态回波。 |
 | `sensing.symbol_stride` | `int` | `20` | dense 模式启动时默认 STRD。 |
 | `sensing.frame_decimation` | `int` | `1` | 每 N 个完整感知帧处理并输出 1 帧，范围 `1..1000`；不改变帧内 STRD。上位机 `Frame every N` 可在线设置。 |
 | `sensing.paired_frame_queue_size` | `int` | `64` | 每个感知通道的 RX/TX 帧配对队列容量。 |

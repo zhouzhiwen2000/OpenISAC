@@ -128,6 +128,11 @@ const sidebar = [
         link: "/docs/tools-workflows/channel-simulator/",
       },
       {
+        label: "OmniSDR USB Radio",
+        translations: { "zh-CN": "OmniSDR USB 收发" },
+        link: "/docs/tools-workflows/omnisdr/",
+      },
+      {
         label: "XR1710G Receiver",
         translations: { "zh-CN": "XR1710G 接收 UE" },
         link: "/docs/tools-workflows/xr1710g-receiver/",

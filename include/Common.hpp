@@ -1050,6 +1050,7 @@ struct DownlinkConfig {
     std::string tx_time_source = "";
     std::string wire_format_tx = "sc16";
     size_t rx_channel = 0;               // UE downlink RX channel index
+    std::string rx_antenna;              // Optional UE downlink receive port
     std::string rx_wire_format = "sc16"; // UE downlink RX wire format
     EqualizerConfig equalizer;
 };
@@ -1058,6 +1059,9 @@ struct DownlinkPipelineConfig {
     size_t tx_circular_buffer_size = 8;   // Capacity of BS frame circular buffer
     size_t data_packet_buffer_size = 256; // Capacity of BS encoded packet buffer
 };
+
+// A normal timed UE start can be nearly two seconds ahead of the first write.
+inline constexpr double kUplinkTxSendTimeoutSec = 3.0;
 
 struct UplinkConfig {
     bool enabled = false; // UE->BS uplink master switch
@@ -1098,6 +1102,7 @@ struct SensingConfig {
     std::string output_mode = kSensingOutputModeDense;
     SensingOnWireFormat on_wire_format = SensingOnWireFormat::ComplexFloat32;
     bool backend_processing_enabled = false;
+    bool enable_mti = true; // Initial monostatic MTI setting
     std::vector<DataResourceBlock> mask_blocks;
     std::string rx_device_args = "";
     std::string rx_clock_source = "";
@@ -1116,7 +1121,7 @@ struct SensingConfig {
 };
 
 struct RadioConfig {
-    std::string radio_backend = "uhd"; // "uhd", "sim", or receive-only "xr1710g"
+    std::string radio_backend = "uhd"; // "uhd", "sim", "omnisdr", or receive-only "xr1710g"
     radio::Xr1710gConfig xr1710g;
 };
 
@@ -2503,7 +2508,7 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         cfg.radio.radio_backend = config["radio"]["radio_backend"].as<std::string>();
     }
     if (cfg.radio.radio_backend != "uhd" && cfg.radio.radio_backend != "sim" &&
-        cfg.radio.radio_backend != "xr1710g") {
+        cfg.radio.radio_backend != "omnisdr" && cfg.radio.radio_backend != "xr1710g") {
         throw std::runtime_error("Unknown radio.radio_backend: " + cfg.radio.radio_backend);
     }
     const auto radio_node = config["radio"];
@@ -3368,6 +3373,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);
         config_detail::load_value(sensing, "rx_time_source", cfg.sensing.rx_time_source);
         config_detail::load_value(sensing, "rx_wire_format", cfg.sensing.rx_wire_format);
+        config_detail::load_value(sensing, "enable_mti", cfg.sensing.enable_mti);
         config_detail::load_value(sensing, "symbol_stride", cfg.sensing.symbol_stride);
         config_detail::load_value(sensing, "frame_decimation", cfg.sensing.frame_decimation);
         config_detail::load_value(sensing, "paired_frame_queue_size", cfg.sensing.paired_frame_queue_size);
@@ -3887,6 +3893,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);
+        config_detail::load_value(downlink, "rx_antenna", cfg.downlink.rx_antenna);
         config_detail::load_value(downlink, "rx_channel", cfg.downlink.rx_channel);
         config_detail::load_value(downlink, "equalizer_mode", cfg.downlink.equalizer.equalizer_mode);
         if (downlink["channel_tracking_mode"]) {

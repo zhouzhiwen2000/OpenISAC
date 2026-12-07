@@ -1617,7 +1617,7 @@ void SensingChannel::initialize_rx_and_sync(
     auto get_or_create_rx_device = [&](const std::string& rx_args, const std::string& rx_clock_source,
                                        const std::string& rx_time_source) -> radio::IDevicePtr {
         radio::DeviceConfig dcfg;
-        dcfg.backend = "uhd";
+        dcfg.backend = cfg.radio.radio_backend;
         dcfg.device_args = rx_args;
         dcfg.clock_source = rx_clock_source;
         dcfg.time_source = rx_time_source;

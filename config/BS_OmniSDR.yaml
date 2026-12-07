@@ -1,0 +1,49 @@
+# Single-device monostatic sensing on TX1 and RX1 (channel 0).
+radio:
+  radio_backend: omnisdr
+usrp_device:
+  device_args: "rx_mask=1,tx_mask=1"  # Add serial=... to select a specific USB radio
+clock_time:
+  clock_source: internal
+  time_source: internal
+rf_sampling:
+  sample_rate: 61440000
+  bandwidth: 56000000
+downlink:
+  center_freq: 3100000000
+  tx_channel: 0
+  tx_gain: 50  # AD9361 attenuation = 89.75 - tx_gain, in dB
+  wire_format_tx: sc16
+ofdm_frame:
+  fft_size: 1024
+  cp_length: 128
+  num_symbols: 100
+  pilot_symbol_pos: 1
+  zc_root: 29
+modulation:
+  scheme: QPSK
+uplink:
+  enabled: false
+  symbol_count: 0
+sensing:
+  rx_channel_count: 1
+  rx_wire_format: sc16
+  rx_channels:
+    - usrp_channel: 0
+      rx_antenna: RX
+      rx_gain: 40
+      alignment: 40  # Measured TX1/RX1 delay in samples; adjust for the RF path
+      enable_sensing_output: true
+      enable_system_delay_estimation: false
+  symbol_stride: 50
+  frame_decimation: 1
+  enable_mti: false
+network_output:
+  udp_input_ip: 127.0.0.1
+  udp_input_port: 50000
+  mono_sensing_output_enabled: true
+  mono_sensing_ip: 0.0.0.0  # Bind to the radio host's LAN address to select one interface
+  mono_sensing_port: 8888
+  control_port: 9999
+logging:
+  default_level: warn

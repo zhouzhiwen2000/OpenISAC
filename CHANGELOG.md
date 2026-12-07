@@ -8,6 +8,18 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-07 - OmniSDR USB 收发后端
+
+- BS 和 UE 可通过 `radio.radio_backend: omnisdr` 使用 OmniCore USB 设备的定时收发、样点时间戳和增益控制。新增配套 YAML 和中英文使用指南。
+- OmniSDR 基站默认 YAML 使用 61.44 MS/s 单站感知。BS 可用 `sensing.enable_mti` 设置启动时的 MTI 状态。UE 预设使用相同的采样率和 56 MHz 模拟带宽。
+- UE 可通过 `downlink.rx_antenna` 选择接收端口，例如 X310 RFA 的 `TX/RX`。
+- CPU、CUDA 和 ROCm 的 UE 上行发送超时统一为 3 秒，覆盖常规定时起发的等待。
+
+## 2026-12-04 - GPU 载荷长码与 BCH/CRC-24
+
+- CUDA 和 ROCm 的 BS、UE 支持两档 16,200 位长 LDPC，上下行均可与 CPU 端互通。GPU 支持 FP32 和混合精度译码。
+- 短码和长码均可选择 BCH 纠 2 位或 4 位并用 CRC-24 检错，所有分段通过后交付整包。沿用已有 LDPC 配置键和默认短码格式。
+
 ## 2026-12-04 - CPU 载荷长码与可选 BCH/CRC-24
 
 - CPU BS/UE 上下行支持短 LDPC 与两档 16,200 位长 LDPC。两端通过 YAML 或配置编辑器选择相同的码型，旧配置沿用原空口格式。
