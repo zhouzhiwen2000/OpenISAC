@@ -8,7 +8,7 @@ description: 按现象排查 OpenISAC 编译、配置、USRP、通信、感知�
 ## 先做这四项检查
 
 1. 确认进程的当前工作目录中存在正确的 `BS.yaml` 或 `UE.yaml`。
-2. 确认 `radio.radio_backend` 与设备一致。USRP 选 `uhd`，OmniCore USB 选 `omnisdr`，仿真器选 `sim`。
+2. 确认 `radio.radio_backend` 与设备一致。USRP 选 `uhd`，OmniCore SDR USB 选 `omnisdr`，仿真器选 `sim`。
 3. 对比 BS/UE 的采样率、FFT/CP、帧长、导频、频率、双工方式和资源映射。
 4. 将相关 `logging.modules` 模块临时调到 `info` 或 `debug`，复现一次后从第一个 Warn/Error 开始查看。
 

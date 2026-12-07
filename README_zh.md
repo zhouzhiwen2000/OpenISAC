@@ -55,7 +55,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 
 ## 无线设备预设
 
-- OmniSDR USB 收发后端可用于 BS 和 UE。[单站感知 BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [接入与射频端口](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/omnisdr/)
+- OmniCore SDR USB 收发后端可用于 BS 和 UE。[单站感知 BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [接入与射频端口](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/omnisdr/)
 - XR1710G 纯接收 UE：[配置预设](config/UE_XR1710G.yaml)、[接入说明与限制](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/xr1710g-receiver/)。目前处于测试阶段，不建议用于正式实验。
 
 ## 仓库结构

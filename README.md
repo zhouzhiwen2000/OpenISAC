@@ -55,7 +55,7 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 
 ## Radio hardware presets
 
-- OmniSDR USB radio for BS and UE. [Monostatic BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [Setup and RF ports](https://openisac.zzw123app.top/docs/tools-workflows/omnisdr/)
+- OmniCore SDR USB radio for BS and UE. [Monostatic BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [Setup and RF ports](https://openisac.zzw123app.top/docs/tools-workflows/omnisdr/)
 - XR1710G receive-only UE: [preset](config/UE_XR1710G.yaml), [setup and limitations](https://openisac.zzw123app.top/docs/tools-workflows/xr1710g-receiver/). Experimental; not recommended for formal experiments.
 
 ## Repository Layout

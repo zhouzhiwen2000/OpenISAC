@@ -128,8 +128,8 @@ const sidebar = [
         link: "/docs/tools-workflows/channel-simulator/",
       },
       {
-        label: "Running on OmniSDR",
-        translations: { "zh-CN": "在OmniSDR上运行" },
+        label: "Running on OmniCore SDR",
+        translations: { "zh-CN": "在 OmniCore SDR 上运行" },
         link: "/docs/tools-workflows/omnisdr/",
       },
       {

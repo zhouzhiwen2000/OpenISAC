@@ -17,13 +17,13 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore USB, or `sim` for the shared-memory simulator. The CPU receive-only XR1710G uses `xr1710g`. |
+| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore SDR USB, or `sim` for the shared-memory simulator. The CPU receive-only XR1710G uses `xr1710g`. |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | POSIX shared-memory name of the external single-channel host receiver. |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | Required actual source LO, read from the XR1710G controller; not an RF tuning command. |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | Wait for a live host receiver, within 0–3600 seconds. |
 | `radio.xr1710g_pll_command` | `string` | `""` | Optional persistent PLL helper command, executed on the receiver host. Empty uses software NCO; configured uses hardware LO fine correction within ±100 kHz. See setup below. |
 
-For OmniSDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
+For OmniCore SDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
 See [XR1710G setup](../../tools-workflows/xr1710g-receiver/) for supported rates, source ownership and timing limits.
 

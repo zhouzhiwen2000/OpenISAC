@@ -17,13 +17,13 @@ description: UE 运行配置参数、取值和作用说明。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore USB 选 `omnisdr`，共享内存仿真器选 `sim`，XR1710G 纯接收选 `xr1710g`。 |
+| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore SDR USB 选 `omnisdr`，共享内存仿真器选 `sim`，XR1710G 纯接收选 `xr1710g`。 |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | 外部单路主机接收程序的 POSIX 共享内存名称。 |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | 必填：从 XR1710G 控制器读取的实际源 LO；此字段不执行射频调谐。 |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | 等待主机接收服务的时间，范围 0–3600 秒。 |
 | `radio.xr1710g_pll_command` | `string` | `""` | 可选的常驻 PLL 控制命令，在接收电脑执行。留空使用软件 NCO；配置后通过硬件 LO 微调校正 ±100 kHz 内的频偏，见下方接入说明。 |
 
-OmniSDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
+OmniCore SDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
 CPU 纯接收 UE 可选择 `radio.radio_backend: xr1710g`。
 支持的采样率、控制方式和时间戳限制见 [XR1710G 接入说明](../../tools-workflows/xr1710g-receiver/)。

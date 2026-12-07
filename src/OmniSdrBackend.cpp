@@ -21,7 +21,7 @@ using Clock = std::chrono::steady_clock;
 
 long timeout_us(double seconds) {
     if (!std::isfinite(seconds) || seconds < 0 || seconds * 1e6 >= std::numeric_limits<long>::max())
-        throw std::invalid_argument("OmniSDR: invalid stream timeout");
+        throw std::invalid_argument("OmniCore SDR: invalid stream timeout");
     return static_cast<long>(std::ceil(seconds * 1e6));
 }
 
@@ -32,7 +32,8 @@ long remaining_us(Clock::time_point deadline) {
 
 void check(int result, const char* operation) {
     if (result < 0)
-        throw std::runtime_error(std::string("OmniSDR ") + operation + ": " + SoapySDR::errToStr(result));
+        throw std::runtime_error(std::string("OmniCore SDR ") + operation + ": " +
+                                 SoapySDR::errToStr(result));
 }
 
 // The AD9361 has a shared RF LO per direction. Implement the independent DSP tune
@@ -89,7 +90,8 @@ public:
           rate(dev->getSampleRate(direction, channel)) {
         if (args.channels.size() != 1 || args.wire_format != "sc16" ||
             (args.cpu_format != "fc32" && !(direction == SOAPY_SDR_TX && sc16)))
-            throw std::invalid_argument("OmniSDR requires one channel, sc16 wire and fc32 host (or sc16 TX)");
+            throw std::invalid_argument(
+                "OmniCore SDR requires one channel, sc16 wire and fc32 host (or sc16 TX)");
         SoapySDR::Kwargs stream_args;
         if (direction == SOAPY_SDR_TX) {
             // Keep host/USB prefetch bounded so the BS producer sees radio backpressure.
@@ -130,11 +132,11 @@ public:
             return;
         }
         if (cmd.mode == StreamMode::NumSampsAndMore)
-            throw std::invalid_argument("OmniSDR does not queue chained finite RX commands");
+            throw std::invalid_argument("OmniCore SDR does not queue chained finite RX commands");
         if (cmd.mode == StreamMode::NumSampsAndDone && !cmd.num_samps)
-            throw std::invalid_argument("OmniSDR finite RX requires a positive sample count");
+            throw std::invalid_argument("OmniCore SDR finite RX requires a positive sample count");
         if (_receiving)
-            throw std::logic_error("OmniSDR RX is already active");
+            throw std::logic_error("OmniCore SDR RX is already active");
         _remaining =
             cmd.mode == StreamMode::NumSampsAndDone ? std::optional<size_t>(cmd.num_samps) : std::nullopt;
         const auto start_ns = cmd.time_spec.to_ticks(1e9);
@@ -320,7 +322,8 @@ private:
     template <typename T>
     size_t write(const T* in, size_t n, const TxMetadata& md, double timeout, std::vector<T>& scratch) {
         if (scratch.empty())
-            throw std::invalid_argument("OmniSDR TX sample type differs from the configured host format");
+            throw std::invalid_argument(
+                "OmniCore SDR TX sample type differs from the configured host format");
         if (!_started) {
             if (!n)
                 return 0;
@@ -372,7 +375,7 @@ Device open_device(const DeviceConfig& cfg) {
     for (const auto& [key, value] : args) {
         if (key != "serial" && key != "rx_mask" && key != "tx_mask")
             throw std::invalid_argument(
-                "OmniSDR device_args accepts serial, rx_mask and tx_mask; unknown key: " + key);
+                "OmniCore SDR device_args accepts serial, rx_mask and tx_mask; unknown key: " + key);
     }
     args["driver"] = "omnicore";
     if (!cfg.clock_source.empty())
@@ -381,12 +384,12 @@ Device open_device(const DeviceConfig& cfg) {
         args["time_source"] = cfg.time_source;
     const auto matches = SoapySDR::Device::enumerate(args);
     if (matches.size() != 1)
-        throw std::runtime_error("OmniSDR requires one matching USB device; check SoapySDRUtil "
+        throw std::runtime_error("OmniCore SDR requires one matching USB device; check SoapySDRUtil "
                                  "--find=driver=omnicore and select serial=... if needed");
     args["serial"] = matches.front().at("serial");
     Device device(SoapySDR::Device::make(args), [](auto* d) { SoapySDR::Device::unmake(d); });
     if (!device || !device->hasHardwareTime())
-        throw std::runtime_error("OmniSDR requires firmware with hardware timestamps");
+        throw std::runtime_error("OmniCore SDR requires firmware with hardware timestamps");
     return device;
 }
 
@@ -448,7 +451,7 @@ private:
         if (get_rx_rate(0) != rate)
             _dev->setSampleRate(SOAPY_SDR_RX, 0, rate);
         if (get_rx_rate(0) != rate)
-            throw std::runtime_error("OmniSDR clock rounded sample_rate to " +
+            throw std::runtime_error("OmniCore SDR clock rounded sample_rate to " +
                                      std::to_string(get_rx_rate(0)) +
                                      " Hz; use the applied rate on both peers");
         if (_dev->readSensor("time_valid") == "false")
@@ -466,7 +469,7 @@ private:
                            : req.dsp_freq_policy == TunePolicy::None ? shift.load()
                                                                      : 0;
         if (!std::isfinite(dsp) || std::abs(dsp) >= master_clock_rate() / 2)
-            throw std::invalid_argument("OmniSDR DSP offset exceeds the baseband Nyquist range");
+            throw std::invalid_argument("OmniCore SDR DSP offset exceeds the baseband Nyquist range");
         if (rf != freq)
             _dev->setFrequency(dir, ch, rf);
         shift.store(dsp, std::memory_order_relaxed);
@@ -485,6 +488,6 @@ IDevicePtr make_omnisdr_device(const DeviceConfig& cfg) {
 #else
 radio::IDevicePtr radio::make_omnisdr_device(const DeviceConfig&) {
     throw std::runtime_error(
-        "OmniSDR backend unavailable: install SoapySDR 0.8 development files and rebuild OpenISAC");
+        "OmniCore SDR backend unavailable: install SoapySDR 0.8 development files and rebuild OpenISAC");
 }
 #endif

@@ -17,9 +17,9 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore USB, or `sim` for the shared-memory simulator. |
+| `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore SDR USB, or `sim` for the shared-memory simulator. |
 
-For OmniSDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
+For OmniCore SDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
 ### `simulation`
 

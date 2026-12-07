@@ -12,10 +12,10 @@
 
 BS 和 UE 使用 `radio_device.device_args` 配置无线设备，UE 的 `clock_source` 与 `time_source` 也归入该段。旧 YAML 中的 `usrp_device` 仍可读取，两个配置段中的同名字段以 `radio_device` 为准。配置预设和网页配置编辑器使用新名称。
 
-## 2026-12-07 - OmniSDR USB 收发后端
+## 2026-12-07 - OmniCore SDR USB 收发后端
 
-- BS 和 UE 可通过 `radio.radio_backend: omnisdr` 使用 OmniCore USB 设备的定时收发、样点时间戳和增益控制。新增配套 YAML 和中英文使用指南。
-- OmniSDR 基站默认 YAML 使用 61.44 MS/s 单站感知。BS 可用 `sensing.enable_mti` 设置启动时的 MTI 状态。UE 预设使用相同的采样率和 56 MHz 模拟带宽。
+- BS 和 UE 可通过 `radio.radio_backend: omnisdr` 使用 OmniCore SDR USB 设备的定时收发、样点时间戳和增益控制。新增配套 YAML 和中英文使用指南。
+- OmniCore SDR 基站默认 YAML 使用 61.44 MS/s 单站感知。BS 可用 `sensing.enable_mti` 设置启动时的 MTI 状态。UE 预设使用相同的采样率和 56 MHz 模拟带宽。
 - UE 可通过 `downlink.rx_antenna` 选择接收端口，例如 X310 RFA 的 `TX/RX`。
 - CPU、CUDA 和 ROCm 的 UE 上行发送超时统一为 3 秒，覆盖常规定时起发的等待。
 

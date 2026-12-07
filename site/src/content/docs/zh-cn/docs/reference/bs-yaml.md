@@ -17,9 +17,9 @@ description: BS 运行配置参数、取值和作用说明。
 
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore USB 选 `omnisdr`，共享内存仿真器选 `sim`。 |
+| `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore SDR USB 选 `omnisdr`，共享内存仿真器选 `sim`。 |
 
-OmniSDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
+OmniCore SDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
 ### `simulation`
 

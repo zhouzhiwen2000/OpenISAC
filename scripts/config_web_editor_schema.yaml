@@ -6,7 +6,7 @@ common:
   - type: scalar
     key: radio_backend
     kind: string
-    comment: Radio I/O backend; uhd = USRP, sim = simulator, omnisdr = OmniCore USB, xr1710g = CPU UE receive-only
+    comment: Radio I/O backend; uhd = USRP, sim = simulator, omnisdr = OmniCore SDR USB, xr1710g = CPU UE receive-only
     default: uhd
     optional: true
     options:

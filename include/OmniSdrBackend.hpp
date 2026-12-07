@@ -5,7 +5,7 @@
 
 namespace radio {
 
-/** @brief Open an OmniCore USB radio using its omnicore SoapySDR driver. */
+/** @brief Open an OmniCore SDR USB radio using its omnicore SoapySDR driver. */
 IDevicePtr make_omnisdr_device(const DeviceConfig& cfg);
 
 } // namespace radio
