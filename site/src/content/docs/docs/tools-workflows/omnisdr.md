@@ -3,30 +3,102 @@ title: OmniSDR USB Radio
 description: Use an OmniCore USB 3 radio as an OpenISAC BS or UE.
 ---
 
-Run OpenISAC on the computer connected to the radio's USB 3 data port. The BS and UE presets use 3.1 GHz, 61.44 MS/s, a 56 MHz analog bandwidth, QPSK and internal references. The BS uses TX1 and RX1 for monostatic sensing. Each process opens its own radio. A USRP peer can use the same waveform with the UHD backend.
+This guide explains how to run OpenISAC on a host connected to an OmniCore USB 3 data port as a BS (monostatic sensing and downlink transmit) or a UE (downlink receive).
 
-## Install and select the radio
+OpenISAC provides matching presets in `config/BS_OmniSDR.yaml` and `config/UE_OmniSDR.yaml` with the following defaults:
 
-Install the SoapySDR 0.8 development package (`libsoapysdr-dev` on Ubuntu). Build OmniCore Host with `-DOCH_BUILD_SOAPY=ON`, install its plugin and enable its Linux USB access rule. Check that the user running BS or UE can see the serial and hardware time. [OmniCore Host setup](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr)
+- **Center frequency**: 3.1 GHz
+- **Sample rate / analog bandwidth**: 61.44 MS/s / 56 MHz
+- **Modulation**: QPSK
+- **Clock and time source**: internal reference (`internal`)
+- **BS monostatic sensing ports**: `TX1` transmit, `RX1` receive
+
+Each OpenISAC process opens and owns one radio exclusively. As long as both ends share identical waveform parameters, the peer can be another OmniCore radio or another radio backend supported by OpenISAC.
+
+## 1. Install the driver and verify the radio
+
+1. Install the SoapySDR 0.8 development package (`libsoapysdr-dev` on Ubuntu).
+2. Follow the [OmniCore Host setup guide](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr) to build OmniCore Host with `-DOCH_BUILD_SOAPY=ON`, install the SoapySDR plugin, and enable its Linux USB access rules.
+3. Run the following commands as the **same user** who will launch BS or UE, and confirm that both the device serial number and hardware time information are readable:
 
 ```bash
 och info
 SoapySDRUtil --find="driver=omnicore"
+```
+
+## 2. Build OpenISAC
+
+Configure and build `BS` and `UE` from the repository root:
+
+```bash
 cmake -S . -B build
 cmake --build build --target BS UE -j4
 ```
 
-CMake reports `OmniSDR backend enabled (SoapySDR)` when it finds the development package.
+When CMake finds the SoapySDR development package, it prints `OmniSDR backend enabled (SoapySDR)`.
 
-For monostatic sensing, copy `config/BS_OmniSDR.yaml` to `build/BS.yaml` and run `./BS` from `build/`. Connect the viewer to the radio host on data port 8888 and control port 9999. The preset uses TX gain 50 dB, RX gain 40 dB, alignment 40 samples and symbol stride 50, with MTI disabled for static returns. Adjust alignment for the RF path. The fast viewer sends its gain, stride and MTI settings on connection. Match these controls to the preset to retain the startup values.
+## 3. Run BS and UE
 
-To receive the downlink on a second radio, copy `config/UE_OmniSDR.yaml` to its host’s `build/UE.yaml` and run `./UE` from that directory. Downlink payloads enter UDP port 50000 on the BS and leave port 50001 on the UE.
+### Monostatic sensing (BS)
 
-## Ports, gain and timing
+On the host connected to the BS radio, copy the preset and start `./BS`:
 
-- Channel 0 selects TX1 or RX1. Channel 1 selects TX2 or RX2. One board supplies one stream per direction and one channel per stream. BS uplink reception and monostatic sensing each need a receive stream. Use separate boards when enabling both.
-- The presets use `radio_device.device_args: "rx_mask=1,tx_mask=1"`. Use mask 2 for the second physical channel in that direction and change the corresponding channel index to 1. Add `serial=...` when several boards are connected. Reuse identical device arguments for roles sharing a board.
-- Use `sc16` in the wire-format fields. OmniCore packs 12-bit I/Q on USB. TX gain ranges from 0 to 89.75 dB in 0.25 dB steps. The BS preset uses 50 dB TX gain, equivalent to 39.75 dB attenuation.
-- TX and RX share one sample clock. Match the applied sample rate to the peer. Software frequency tracking adjusts the baseband while the RF LO stays fixed.
-- Use internal clock and time sources for free-running radios. To align multiple radios with external references, connect 10 MHz to J3 and PPS to J6, then select `external` for both sources.
-- When receiving on a USRP peer, set `downlink.rx_antenna` to the connected port, for example `TX/RX` on X310 RFA. On an X310 with a UBX, connect TX/RX for transmission and RX2 for reception when running both streams. The UBX selects RX2 in full duplex. [Ettus daughterboard manual](https://files.ettus.com/manual/page_dboards.html#dboards_ubx)
+```bash
+cp config/BS_OmniSDR.yaml build/BS.yaml
+cd build
+./BS
+```
+
+Connect the sensing viewer to the BS host on data port `8888` and control port `9999` (see the [Sensing Viewers guide](/docs/tools-workflows/sensing-viewers/)).
+
+Key sensing settings in the BS preset:
+
+| Parameter | YAML field | Preset value | Notes |
+| :--- | :--- | :--- | :--- |
+| TX gain | `downlink.tx_gain` | `50` | In dB; equivalent to 39.75 dB attenuation |
+| RX gain | `sensing.rx_channels[0].rx_gain` | `40` | In dB; sensing receive gain |
+| Timing alignment | `sensing.rx_channels[0].alignment` | `40` | In samples; adjust for the actual RF path |
+| Symbol stride | `sensing.symbol_stride` | `50` | Default startup stride (`STRD`) |
+| MTI filter | `sensing.enable_mti` | `false` | Disabled at startup to observe static returns |
+
+**Note**: The fast viewer pushes its current gain, stride, and MTI controls to the BS upon connecting. Match these controls to the preset before connecting if you want to retain the startup values.
+
+### Downlink reception (UE, optional)
+
+To receive the downlink on a second radio, copy the UE preset on the receiving host and start `./UE`:
+
+```bash
+cp config/UE_OmniSDR.yaml build/UE.yaml
+cd build
+./UE
+```
+
+By default, downlink payloads enter **UDP port `50000` on the BS** and leave **UDP port `50001` on the UE**.
+
+## 4. Ports, gain, and timing
+
+### Channel mapping and stream limits
+
+| Logical channel index | Transmit port | Receive port | Direction mask |
+| :--- | :--- | :--- | :--- |
+| `0` (default) | `TX1` | `RX1` | `1` |
+| `1` | `TX2` | `RX2` | `2` |
+
+- **One stream per direction**: Each board supports **one single-channel stream** per direction. Because BS uplink reception and monostatic sensing each require a receive stream, assign them to separate boards when enabling both.
+- **Selecting the second channel**: The presets use `radio_device.device_args: "rx_mask=1,tx_mask=1"`. To use the second physical channel (`TX2` or `RX2`), change the corresponding direction mask to `2` and set the channel index to `1`.
+- **Multiple boards and roles**: When several boards are attached to the same host, add `serial=...` to `device_args` to select the target radio. When one board serves multiple roles, reuse identical device arguments for each role.
+
+### Wire format and transmit gain
+
+- **Wire format**: Use `sc16` in the wire-format fields. OmniCore packs 12-bit I/Q samples over USB.
+- **TX gain**: Ranges from `0` to `89.75 dB` in `0.25 dB` steps. The BS preset TX gain of `50 dB` corresponds to `39.75 dB` attenuation.
+
+### Sample clock, frequency tracking, and external reference
+
+- **Shared sample clock**: TX and RX share one sample clock. Configure the peer with the same actual sample rate.
+- **Frequency tracking**: Software frequency-offset tracking adjusts the baseband while the RF LO stays fixed.
+- **Clock and time sources**: Use internal references (`internal`) for free-running radios. To synchronize multiple radios with external references, connect **10 MHz to `J3`** and **PPS to `J6`**, then set both clock and time sources to `external`.
+
+### Interoperating with another radio backend
+
+When receiving on a peer radio with a different backend, set `downlink.rx_antenna` to match the physically connected port (see the [UE YAML reference](/docs/reference/ue-yaml/) and the peer hardware's antenna port guide).

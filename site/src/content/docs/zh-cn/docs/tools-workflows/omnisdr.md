@@ -3,30 +3,102 @@ title: OmniSDR USB 收发
 description: 在 OpenISAC 中将 OmniCore USB 3 设备配置为 BS 或 UE。
 ---
 
-在连接 OmniCore USB 3 数据口的主机上运行 OpenISAC。BS 和 UE 预设均使用 3.1 GHz、61.44 MS/s、56 MHz 模拟带宽、QPSK 和内部参考。BS 使用 TX1 和 RX1 进行单站感知。每个进程独占一台无线设备，对端也可以使用 UHD 后端的 USRP，并配置相同的波形参数。
+本页介绍如何在连接 OmniCore USB 3 数据口的主机上运行 OpenISAC，将其配置为 BS（单站感知与下行发射）或 UE（下行接收）。
 
-## 安装和启动
+OpenISAC 提供了配套的 `config/BS_OmniSDR.yaml` 与 `config/UE_OmniSDR.yaml` 预设，默认参数如下：
 
-安装 SoapySDR 0.8 开发包（Ubuntu 上为 `libsoapysdr-dev`）。编译 OmniCore Host 时启用 `-DOCH_BUILD_SOAPY=ON`，安装插件并启用项目提供的 Linux USB 访问规则。以运行 BS 或 UE 的用户身份确认能读到设备序列号和硬件时间信息。[OmniCore Host 安装说明](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr)
+- **中心频率**：3.1 GHz
+- **采样率 / 模拟带宽**：61.44 MS/s / 56 MHz
+- **调制方式**：QPSK
+- **时钟与时间源**：内部参考（`internal`）
+- **BS 单站感知端口**：`TX1` 发射、`RX1` 接收
+
+每个 OpenISAC 进程独占一台无线设备。只要两端波形参数一致，对端既可以是另一台 OmniCore 设备，也可以是 OpenISAC 支持的其他射频后端。
+
+## 1. 安装驱动并检查设备
+
+1. 安装 SoapySDR 0.8 开发包（Ubuntu 上安装 `libsoapysdr-dev`）。
+2. 参考 [OmniCore Host 安装说明](https://github.com/Liren66/OmniCore-SDR-Host#gnu-radio-and-soapysdr)，编译 OmniCore Host 时启用 `-DOCH_BUILD_SOAPY=ON`，安装 SoapySDR 插件并启用项目提供的 Linux USB 访问规则。
+3. 以运行 BS 或 UE 的**同一用户身份**执行以下命令，确认能读取到设备序列号和硬件时间信息：
 
 ```bash
 och info
 SoapySDRUtil --find="driver=omnicore"
+```
+
+## 2. 编译 OpenISAC
+
+在仓库根目录配置并编译 `BS` 与 `UE`：
+
+```bash
 cmake -S . -B build
 cmake --build build --target BS UE -j4
 ```
 
-CMake 找到开发包后会显示 `OmniSDR backend enabled (SoapySDR)`。
+若 CMake 正确找到 SoapySDR 开发包，配置输出中会显示 `OmniSDR backend enabled (SoapySDR)`。
 
-单站感知时，将 `config/BS_OmniSDR.yaml` 复制为 `build/BS.yaml`，进入 `build/` 启动 `./BS`。上位机连接板卡主机的数据端口 8888 和控制端口 9999。预设使用 TX 增益 50 dB、RX 增益 40 dB、对齐 40 个采样点、符号步长 50，启动时关闭 MTI 以观察静态回波。应按实际射频路径调整对齐。快速上位机在连接时会下发界面上的增益、步长和 MTI 设置，保持这些控件与预设一致即可沿用启动值。
+## 3. 启动运行
 
-若使用第二台无线设备接收下行，在其主机上将 `config/UE_OmniSDR.yaml` 复制为 `build/UE.yaml`，进入 `build/` 目录启动 `./UE`。下行数据由 BS 的 UDP 50000 端口输入，从 UE 的 UDP 50001 端口输出。
+### 单站感知（BS）
 
-## 端口、增益和时间
+在连接 BS 设备的主机上复制预设配置并启动 `./BS`：
 
-- 通道 0 对应 TX1 或 RX1，通道 1 对应 TX2 或 RX2。每台设备每个方向可建立一条单通道流。BS 的上行接收和单站感知各需要一条接收流，同时启用时须分配到不同设备。
-- 预设使用 `radio_device.device_args: "rx_mask=1,tx_mask=1"`。使用第二个物理通道时，将对应方向的掩码改为 2，通道索引改为 1。连接多块板时添加 `serial=...`。同一块板承担多个角色时，各角色填写相同的设备参数。
-- 传输格式填 `sc16`，USB 使用 12 位打包 I/Q。TX 增益范围为 0 到 89.75 dB，步进 0.25 dB。BS 预设使用 50 dB TX 增益，对应 39.75 dB 衰减。
-- TX 与 RX 共用采样时钟，对端应使用相同的实际采样率。频偏跟踪在基带调整，射频本振保持固定。
-- 两台无线设备独立运行时可使用内部时钟和时间源。需要多机外参考对时时，将 10 MHz 接入 J3、PPS 接入 J6，并将时钟源及时间源均设为 `external`。
-- 对端使用 USRP 接收时，将 `downlink.rx_antenna` 设为实际接线端口，例如 X310 RFA 的 `TX/RX`。 在配 UBX 的 X310 上同时启用收发流时，发射天线接 TX/RX，接收天线接 RX2。UBX 在全双工状态下固定从 RX2 接收。[Ettus 子板手册](https://files.ettus.com/manual/page_dboards.html#dboards_ubx)
+```bash
+cp config/BS_OmniSDR.yaml build/BS.yaml
+cd build
+./BS
+```
+
+启动后，使用上位机连接 BS 主机的数据端口 `8888` 和控制端口 `9999` 即可查看感知结果（详见[感知界面操作指南](/zh-cn/docs/tools-workflows/sensing-viewers/)）。
+
+BS 预设的关键感知参数如下：
+
+| 参数 | YAML 字段 | 预设值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| TX 增益 | `downlink.tx_gain` | `50` | 单位 dB，对应 39.75 dB 发射衰减 |
+| RX 增益 | `sensing.rx_channels[0].rx_gain` | `40` | 单位 dB，感知接收增益 |
+| 定时对齐 | `sensing.rx_channels[0].alignment` | `40` | 单位为采样点，需按实际射频路径调整 |
+| 符号步长 | `sensing.symbol_stride` | `50` | 启动时的默认步长（STRD） |
+| 动目标显示（MTI） | `sensing.enable_mti` | `false` | 启动时关闭，便于观察静态回波 |
+
+**注意**：快速感知界面在连接时会自动下发界面当前的增益、步长和 MTI 设置。若希望沿用上述启动值，请先将这些控件调整为与预设一致。
+
+### 下行接收（UE，可选）
+
+如需使用第二台无线设备接收下行信号，在接收端主机上复制 UE 预设并启动 `./UE`：
+
+```bash
+cp config/UE_OmniSDR.yaml build/UE.yaml
+cd build
+./UE
+```
+
+默认下行数据由 **BS 的 UDP `50000` 端口**输入，解码后从 **UE 的 UDP `50001` 端口**输出。
+
+## 4. 端口、增益与时钟说明
+
+### 通道映射与单流限制
+
+| 逻辑通道索引 | 发射端口 | 接收端口 | 对应方向掩码 |
+| :--- | :--- | :--- | :--- |
+| `0`（默认） | `TX1` | `RX1` | `1` |
+| `1` | `TX2` | `RX2` | `2` |
+
+- **单流限制**：每块板卡在发射和接收方向上各只能建立**一条单通道流**。BS 的上行接收与单站感知各占一条接收流，因此同时启用两者时必须分配到不同设备。
+- **切换物理通道**：预设使用 `radio_device.device_args: "rx_mask=1,tx_mask=1"`。如需改用第二路物理通道（`TX2` 或 `RX2`），请将对应方向的掩码改为 `2`，并把相应通道索引改为 `1`。
+- **多板与多角色**：同一主机连接多块板卡时，在 `device_args` 中添加 `serial=...` 指定目标设备。若同一块板卡承担多个角色，各角色应填写完全相同的设备参数。
+
+### 传输格式与发射增益
+
+- **传输格式**：传输格式字段统一填写 `sc16`；USB 链路底层采用 12 位打包 I/Q 传输。
+- **TX 增益**：可调范围为 `0` 到 `89.75 dB`，步进 `0.25 dB`。BS 预设的 `50 dB` TX 增益对应 `39.75 dB` 衰减。
+
+### 采样时钟、频偏与外参考对时
+
+- **共用采样时钟**：TX 与 RX 共用同一采样时钟，对端应配置相同的实际采样率。
+- **频偏跟踪**：频偏跟踪在基带完成调整，运行期间射频本振保持固定。
+- **时钟与时间源**：两台无线设备独立运行时使用内部参考（`internal`）即可。如需多机外参考对时，将 **10 MHz 参考信号接入 `J3`**、**PPS 信号接入 `J6`**，并将时钟源与时间源均设为 `external`。
+
+### 与其他射频设备互通
+
+对端使用其他射频设备接收时，请按实际天线接线配置 `downlink.rx_antenna`（详见 [UE YAML 参考](/zh-cn/docs/reference/ue-yaml/) 及对应硬件的天线端口说明）。
