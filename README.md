@@ -27,7 +27,7 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 - Configurable BPSK, QPSK, 8PSK, 16QAM, 32QAM and 64QAM payload modulation for both link directions
 - Short LDPC at rates 1/2 (default), 2/3 and 3/4. Uplink and downlink also support 16,200-bit long LDPC and optional BCH correction with CRC-24.
 - Over-the-air synchronization support for bistatic experiments
-- Optional [LoS phase reference](site/src/content/docs/docs/reference/ue-yaml.md#los-phase-reference) improves sensing with less stable clocks; requires LoS between transmitter and receiver and no relative motion between them (YAML option, restart required).
+- Optional [LoS phase reference](https://openisac.zzw123app.top/docs/reference/ue-yaml/#los-phase-reference) improves sensing with less stable clocks; requires LoS between transmitter and receiver and no relative motion between them (YAML option, restart required).
 - C++ backend for the radio path and Python frontend tools for visualization
 - Docker deployment with host networking and UHD 4.11; configured USRPs use UHD's device-specific image updates by default, with terminal warnings for MPM version mismatches
 - YAML-based runtime configuration with sample presets for X310/B210, adaptable to other UHD-supported USRPs
@@ -50,10 +50,13 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 - First end-to-end run: [First OTA Run](https://openisac.zzw123app.top/docs/getting-started/first-ota-run/)
 - Runtime configuration: [BS YAML Reference](https://openisac.zzw123app.top/docs/reference/bs-yaml/) and [UE YAML Reference](https://openisac.zzw123app.top/docs/reference/ue-yaml/)
 - USRP-free simulation: [Channel Simulator](https://openisac.zzw123app.top/docs/tools-workflows/channel-simulator/)
-- OmniSDR USB radio for BS and UE. [Monostatic BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [Setup and RF ports](site/src/content/docs/docs/tools-workflows/omnisdr.md)
-- XR1710G receive-only UE: [preset](config/UE_XR1710G.yaml), [setup and limitations](site/src/content/docs/docs/tools-workflows/xr1710g-receiver.md). Experimental; not recommended for formal experiments.
 - Web control UI: [Web Config Console](https://openisac.zzw123app.top/docs/tools-workflows/web-config-console/)
 - Recent updates: [Changelog](CHANGELOG.md)
+
+## Radio hardware presets
+
+- OmniSDR USB radio for BS and UE. [Monostatic BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [Setup and RF ports](https://openisac.zzw123app.top/docs/tools-workflows/omnisdr/)
+- XR1710G receive-only UE: [preset](config/UE_XR1710G.yaml), [setup and limitations](https://openisac.zzw123app.top/docs/tools-workflows/xr1710g-receiver/). Experimental; not recommended for formal experiments.
 
 ## Repository Layout
 
@@ -96,7 +99,7 @@ If you use **OpenISAC** in your research, demonstrations, or commercial/promotio
 
 > Z. Zhou, C. Zhang, X. Xu, and Y. Zeng, "OpenISAC: An Open-Source Real-Time Experimentation Platform for OFDM-ISAC," *IEEE Internet of Things Journal*, vol. 13, no. 17, pp. 41254–41269, Sept. 1, 2026, doi: 10.1109/JIOT.2026.3710751.
 >
-> [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/pdf/2601.03535)]
+> [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/abs/2601.03535)]
 
 ```bibtex
 @article{zhou2026openisac,

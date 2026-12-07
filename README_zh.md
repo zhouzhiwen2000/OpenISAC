@@ -27,7 +27,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 - 上下行载荷支持 BPSK、QPSK、8PSK、16QAM、32QAM 和 64QAM，可通过 YAML 或网页配置编辑器选择
 - 短 LDPC 支持 1/2（默认）、2/3、3/4 三种码率。上下行还可选择 16,200 位长 LDPC，并按需启用载荷 BCH 纠错和 CRC-24 检错。
 - 支持双站实验所需的空口同步机制
-- 可选的 [LoS 相位参考](site/src/content/docs/zh-cn/docs/reference/ue-yaml.md#los-相位参考) 可改善较差时钟下的感知表现；要求收发机之间有 LoS 且两者相对静止（YAML 配置开关，重启生效）。
+- 可选的 [LoS 相位参考](https://openisac.zzw123app.top/zh-cn/docs/reference/ue-yaml/#los-相位参考) 可改善较差时钟下的感知表现；要求收发机之间有 LoS 且两者相对静止（YAML 配置开关，重启生效）。
 - 后端采用 C++ 实时链路，前端提供 Python 可视化与工具脚本
 - Docker 部署共享宿主机网络并使用 UHD 4.11；配置中的 USRP 默认使用 UHD 对应设备的镜像更新流程，MPM 版本不匹配时显示终端警告
 - 基于 YAML 的运行时配置，仓库内提供 X310/B210 样例，也可扩展到其他 UHD 支持的 USRP
@@ -50,10 +50,13 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 - 先跑起来：[首次 OTA 运行](https://openisac.zzw123app.top/zh-cn/docs/getting-started/first-ota-run/)
 - 运行参数说明：[BS YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/bs-yaml/) 和 [UE YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/ue-yaml/)
 - 无 USRP 仿真：[信道仿真器](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/channel-simulator/)
-- OmniSDR USB 收发后端可用于 BS 和 UE。[单站感知 BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [接入与射频端口](site/src/content/docs/zh-cn/docs/tools-workflows/omnisdr.md)
-- XR1710G 纯接收 UE：[配置预设](config/UE_XR1710G.yaml)、[接入说明与限制](site/src/content/docs/zh-cn/docs/tools-workflows/xr1710g-receiver.md)。目前处于测试阶段，不建议用于正式实验。
 - 网页控制台：[Web Config Console](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/web-config-console/)
 - 最近更新：[更新日志](CHANGELOG.md)
+
+## 无线设备预设
+
+- OmniSDR USB 收发后端可用于 BS 和 UE。[单站感知 BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [接入与射频端口](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/omnisdr/)
+- XR1710G 纯接收 UE：[配置预设](config/UE_XR1710G.yaml)、[接入说明与限制](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/xr1710g-receiver/)。目前处于测试阶段，不建议用于正式实验。
 
 ## 仓库结构
 
@@ -96,7 +99,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 
 > Z. Zhou, C. Zhang, X. Xu, and Y. Zeng, "OpenISAC: An Open-Source Real-Time Experimentation Platform for OFDM-ISAC," *IEEE Internet of Things Journal*, vol. 13, no. 17, pp. 41254–41269, Sept. 1, 2026, doi: 10.1109/JIOT.2026.3710751.
 >
-> [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/pdf/2601.03535)]
+> [[IEEE Xplore](https://doi.org/10.1109/JIOT.2026.3710751)] [[arXiv](https://arxiv.org/abs/2601.03535)]
 
 ```bibtex
 @article{zhou2026openisac,
