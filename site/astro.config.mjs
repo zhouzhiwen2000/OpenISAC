@@ -128,8 +128,8 @@ const sidebar = [
         link: "/docs/tools-workflows/channel-simulator/",
       },
       {
-        label: "OmniSDR USB Radio",
-        translations: { "zh-CN": "OmniSDR USB 收发" },
+        label: "Running on OmniSDR",
+        translations: { "zh-CN": "在OmniSDR上运行" },
         link: "/docs/tools-workflows/omnisdr/",
       },
       {

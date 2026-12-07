@@ -1,5 +1,5 @@
 ---
-title: OmniSDR USB 收发
+title: 在OmniSDR上运行
 description: 在 OpenISAC 中将 OmniCore USB 3 设备配置为 BS 或 UE。
 ---
 

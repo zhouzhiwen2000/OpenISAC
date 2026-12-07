@@ -1,5 +1,5 @@
 ---
-title: OmniSDR USB Radio
+title: Running on OmniSDR
 description: Use an OmniCore USB 3 radio as an OpenISAC BS or UE.
 ---
 
