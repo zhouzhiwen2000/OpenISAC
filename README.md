@@ -53,11 +53,6 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 - Web control UI: [Web Config Console](https://openisac.zzw123app.top/docs/tools-workflows/web-config-console/)
 - Recent updates: [Changelog](CHANGELOG.md)
 
-## Radio hardware presets
-
-- OmniCore SDR USB radio for BS and UE. [Monostatic BS](config/BS_OmniSDR.yaml) · [UE](config/UE_OmniSDR.yaml) · [Setup and RF ports](https://openisac.zzw123app.top/docs/tools-workflows/omnisdr/)
-- XR1710G receive-only UE: [preset](config/UE_XR1710G.yaml), [setup and limitations](https://openisac.zzw123app.top/docs/tools-workflows/xr1710g-receiver/). Experimental; not recommended for formal experiments.
-
 ## Repository Layout
 
 | Path | Description |
