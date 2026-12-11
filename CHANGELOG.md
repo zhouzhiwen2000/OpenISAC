@@ -8,6 +8,14 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-11 - OmniCore SDR 双通道收发
+
+原生 OCH 后端支持双通道定时发射和接收，可按缓冲区顺序选择 TX1/TX2、RX1/RX2。收发位宽可选择 12 位打包或 8 位，8 位使用两发两收的 USB 格式。两个独立接收任务可在启动时自动合并所需通道。
+
+## 2026-12-11 - OmniCore SDR 单板一发两收
+
+新增 `BS_OmniSDR_1T2R.yaml`。TX1 可连续发射，两条感知通道可从同一条 OCH 流分别读取 RX1、RX2 的带时间戳样点。显式设置接收增益时，后端会将 OCH 切换为手动增益模式。
+
 ## 2026-12-07 - OmniCore SDR 原生 OCH 后端
 
 BS 和 UE 通过 OmniCore Host C API 直接进行定时收发，沿用 `radio.radio_backend: omnisdr` 和现有预设。BS 支持按需启用 OCH 公共参考或菊花链多板同步及 AD9361 MCS。

@@ -53,6 +53,14 @@ public:
     }
 
     virtual bool recv_async_msg(AsyncMetadata& metadata, double timeout) = 0;
+
+    /** @brief Send nsamps per channel, in StreamArgs::channels order, from native SC16 buffers. */
+    virtual size_t send(const sc16_t* const* buffs, size_t nsamps, const TxMetadata& metadata,
+                        double timeout) {
+        if (num_channels() != 1)
+            throw std::logic_error("TX backend does not support multi-channel SC16");
+        return send(buffs ? buffs[0] : nullptr, nsamps, metadata, timeout);
+    }
 };
 
 class IRxStream {
