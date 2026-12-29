@@ -130,6 +130,7 @@ class IqPanel(CollapsibleSection, CaptureFields):
             "rd_range": "Range IQ (backend FFT)",
             "rd_map": "Complex map (backend FFT)",
             "dd_rx": "RX after CP removal (every symbol)",
+            "dd_tx": "TX Reference (frequency domain, every symbol)",
             "dd_csi": "Unfiltered CSI",
             "dd_range": "Full range IQ",
             "dd_gate": "Range gate IQ before MTI",
@@ -149,7 +150,7 @@ class IqPanel(CollapsibleSection, CaptureFields):
             "Record complex IQ for all selected range bins after MTI, before Doppler compensation and STFT. Requires micro-Doppler acquisition and MTI."
         )
         hint = QtWidgets.QLabel(
-            "DD RX records every symbol independently of micro-Doppler acquisition. Other DD points follow acquisition. Wait for Complete before copying a triggered file."
+            "DD RX and TX Reference record every symbol independently of micro-Doppler acquisition. Other DD points follow acquisition. Wait for Complete before copying a triggered file."
         )
         hint.setWordWrap(True)
         iq.addRow(hint)

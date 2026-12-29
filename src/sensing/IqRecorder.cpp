@@ -21,10 +21,16 @@ using IQ = IqRecorder::IQ;
 constexpr auto kWaiting = UINT64_MAX;
 constexpr size_t kSlotSamples = 131072;
 constexpr size_t kGateSamples = 8192;
-enum Lane : size_t { RdMatrix, DdMatrix, RdInput, DdGates, DdInput, LaneCount };
+enum Lane : size_t { RdMatrix, DdMatrix, RdInput, DdGates, DdInput, TxInput, LaneCount };
+constexpr uint32_t raw_points = iq_bit(IqPoint::DdRx) | iq_bit(IqPoint::DdTx);
+constexpr bool raw_lane(size_t lane) {
+    return lane == DdInput || lane == TxInput;
+}
 constexpr Lane lane_for(IqPoint point) {
     if (point == IqPoint::DdRx)
         return DdInput;
+    if (point == IqPoint::DdTx)
+        return TxInput;
     if (point == IqPoint::RdRx)
         return RdInput;
     if (point == IqPoint::DdGate || point == IqPoint::DdMti)
@@ -60,6 +66,9 @@ struct Chunk {
     uint64_t first = 0, interval = 0, capture = 0;
     size_t stride = 0, width = 0, rows = 0, gate = 0, span = 0;
     bool mti = false;
+    // One queue reservation covers both raw planes, including a drop at capacity.
+    bool paired() const { return point == IqPoint::DdTx && (plan->config.points & iq_bit(IqPoint::DdRx)); }
+    size_t bytes() const { return rows * width * sizeof(IqRecorder::IQ) * (paired() ? 2 : 1); }
     std::unique_ptr<std::byte[]> data;
 };
 
@@ -77,8 +86,8 @@ struct Stream {
                 throw std::runtime_error("IQ close failed: " + name);
         }
     }
-    void write(const Config& cfg, uint32_t channel, const Chunk& b, const void* data) {
-        const bool matrix = b.point == IqPoint::RdMap;
+    void write(const Config& cfg, uint32_t channel, const Chunk& b, const void* data, IqPoint tap) {
+        const bool matrix = tap == IqPoint::RdMap;
         const auto& plan = *b.plan;
         if (!file.is_open() || first_changed(b, matrix)) {
             close();
@@ -86,12 +95,18 @@ struct Stream {
             const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count();
-            const auto* point = kIqNames[static_cast<unsigned>(b.point)];
+            const auto* point = kIqNames[static_cast<unsigned>(tap)];
             name = "capture/" + std::string(point) + "_ch" + std::to_string(channel) + "_" +
                    std::to_string(ns) + "_" + std::to_string(getpid()) + ".c64";
             YAML::Node meta = plan.dd.settings();
             meta["iq_recording"] = plan.config.settings();
             meta["point"] = point;
+            if (tap == IqPoint::DdTx || tap == IqPoint::DdRx) {
+                meta["domain"] = tap == IqPoint::DdTx ? "frequency" : "time";
+                meta["cp_included"] = false;
+                if (tap == IqPoint::DdTx)
+                    meta["fftshift"] = false;
+            }
             meta["channel"] = channel;
             meta["revision"] = plan.revision;
             meta["trigger_symbol"] = plan.start();
@@ -111,7 +126,7 @@ struct Stream {
                 meta["rows_per_map"] = b.rows;
                 meta["symbols_per_map"] = b.span;
             }
-            if (b.point == IqPoint::DdGate || b.point == IqPoint::DdMti)
+            if (tap == IqPoint::DdGate || tap == IqPoint::DdMti)
                 meta["first_bin"] = b.gate;
             if (stride) {
                 meta["previous_next_symbol"] = next;
@@ -161,7 +176,7 @@ struct IqRecorder::Impl {
     std::array<SPSCRingBuffer<Chunk>, LaneCount> lanes;
     std::atomic<unsigned> initialized{0};
     std::thread writer, rx_writer;
-    std::atomic<bool> rx_open{false};
+    std::atomic<uint32_t> rx_open{0};
     std::atomic<uint64_t> rx_pending{0}, rx_buffered{0};
     size_t rd_capacity = kSlotSamples;
     Impl(const Config& config, uint32_t id)
@@ -178,6 +193,8 @@ struct IqRecorder::Impl {
         std::array<bool, LaneCount> required{};
         for (size_t i = 0; i < kIqNames.size(); ++i) {
             const auto point = static_cast<IqPoint>(i);
+            if (point == IqPoint::DdRx && (mask & iq_bit(IqPoint::DdTx)))
+                continue;
             if (mask & iq_bit(point))
                 required[lane_for(point)] = true;
         }
@@ -201,7 +218,10 @@ struct IqRecorder::Impl {
             }
             lanes[i].reset(count, [&] {
                 Chunk b;
-                if (i == DdInput)
+                if (i == TxInput) {
+                    b.data.reset(new std::byte[2 * capacity * sizeof(IQ)]{});
+
+                } else if (i == DdInput)
                     b.data.reset(new std::byte[capacity * sizeof(IQ)]{});
                 else
                     b.data.reset(new std::byte[capacity * sizeof(IQ)]);
@@ -211,17 +231,23 @@ struct IqRecorder::Impl {
         }
     }
     void launch(uint32_t points) {
-        if ((points & iq_bit(IqPoint::DdRx)) && !rx_writer.joinable())
+        if ((points & raw_points) && !rx_writer.joinable())
             rx_writer = std::thread([this] { run(true); });
-        if ((points & ~iq_bit(IqPoint::DdRx)) && !writer.joinable())
+        if ((points & ~raw_points) && !writer.joinable())
             writer = std::thread([this] { run(false); });
     }
     void write_chunk(const Chunk& chunk, const void* data) {
-        const auto i = static_cast<unsigned>(chunk.point);
+        write_plane(chunk, data, chunk.point);
+        if (chunk.paired())
+            write_plane(chunk, static_cast<const std::byte*>(data) + chunk.rows * chunk.width * sizeof(IQ),
+                        IqPoint::DdRx);
+    }
+    void write_plane(const Chunk& chunk, const void* data, IqPoint tap) {
+        const auto i = static_cast<unsigned>(tap);
         auto& s = streams[i];
-        s.write(cfg, channel, chunk, data);
-        if (chunk.point == IqPoint::DdRx)
-            rx_open = true;
+        s.write(cfg, channel, chunk, data, tap);
+        if (raw_points & iq_bit(tap))
+            rx_open.fetch_or(iq_bit(tap));
         if (s.name != names[i]) {
             std::lock_guard<std::mutex> guard(status_lock);
             names[i] = s.name;
@@ -261,7 +287,7 @@ struct IqRecorder::Impl {
                         error = e.what();
                         failed = true;
                     }
-                    rx_buffered -= front.rows * front.width * sizeof(IQ);
+                    rx_buffered -= front.bytes();
                     buffered.pop_front();
                     --rx_pending;
                     busy = true;
@@ -269,7 +295,7 @@ struct IqRecorder::Impl {
             }
             const unsigned ready = initialized.load(std::memory_order_acquire);
             for (size_t index = 0; index < lanes.size(); ++index) {
-                if ((index == DdInput) != raw || !(ready & (1u << index)))
+                if (raw_lane(index) != raw || !(ready & (1u << index)))
                     continue;
                 auto& lane = lanes[index];
                 auto* b = lane.consumer_slot();
@@ -284,7 +310,7 @@ struct IqRecorder::Impl {
                         const bool finite = mode == "single" || mode == "triggered";
                         if (raw && (!buffered.empty() || (finite && limit && !draining &&
                                                           now < b->plan->start() + b->plan->duration))) {
-                            const size_t bytes = b->rows * b->width * sizeof(IQ);
+                            const size_t bytes = b->bytes();
                             auto copy = std::unique_ptr<std::byte[]>(new std::byte[bytes]);
                             std::memcpy(copy.get(), data, bytes);
                             buffered.emplace_back();
@@ -314,7 +340,7 @@ struct IqRecorder::Impl {
                                       current->config.mode != "periodic" && current->start() != kWaiting &&
                                       now.load() >= current->start() + current->duration;
                 for (size_t i = 0; i < streams.size(); ++i) {
-                    if ((i == static_cast<size_t>(IqPoint::DdRx)) != raw)
+                    if (raw_lane(lane_for(static_cast<IqPoint>(i))) != raw)
                         continue;
                     auto& s = streams[i];
                     if (s.file.is_open() &&
@@ -323,7 +349,7 @@ struct IqRecorder::Impl {
                         try {
                             s.close();
                             if (raw)
-                                rx_open = false;
+                                rx_open.fetch_and(~iq_bit(static_cast<IqPoint>(i)));
                         } catch (const std::exception& e) {
                             std::lock_guard<std::mutex> guard(status_lock);
                             error = e.what();
@@ -483,9 +509,11 @@ void IqRecorder::tick(uint64_t first) {
     if (plan->local_start.load(std::memory_order_relaxed) == kWaiting)
         plan->local_start.compare_exchange_strong(waiting, first);
 }
-void IqRecorder::receive_frame(uint64_t first, const IQ* data, size_t samples, size_t symbols) {
+void IqRecorder::receive_frame(uint64_t first, const IQ* data, size_t samples, size_t symbols,
+                               const TxSource* tx) {
     tick(first);
-    if (!selected(IqPoint::DdRx))
+    const auto point = selected(IqPoint::DdTx) ? IqPoint::DdTx : IqPoint::DdRx;
+    if (!selected(point))
         return;
     const auto& ofdm = _impl->cfg.ofdm;
     const size_t pitch = ofdm.fft_size + ofdm.cp_length;
@@ -495,7 +523,7 @@ void IqRecorder::receive_frame(uint64_t first, const IQ* data, size_t samples, s
         ++_impl->drops;
         return;
     }
-    submit(IqPoint::DdRx, first, 1, data + ofdm.cp_length, symbols, ofdm.fft_size, pitch);
+    submit(point, first, 1, data + ofdm.cp_length, symbols, ofdm.fft_size, pitch, 0, 0, 0, false, tx);
 }
 uint32_t IqRecorder::points_in(uint64_t first, uint64_t end) const {
     if (!_mask.load(std::memory_order_relaxed) || _impl->failed || first >= end)
@@ -513,13 +541,16 @@ uint32_t IqRecorder::points_in(uint64_t first, uint64_t end) const {
     return phase < plan->duration || end - first > plan->period - phase ? plan->config.points : 0;
 }
 void IqRecorder::submit(IqPoint point, uint64_t first, size_t stride, const void* data, size_t rows,
-                        size_t width, size_t pitch, size_t span, size_t gate, uint64_t capture, bool mti) {
+                        size_t width, size_t pitch, size_t span, size_t gate, uint64_t capture, bool mti,
+                        const TxSource* tx) {
     if (!selected(point))
         return;
     auto& s = *_impl;
     const auto plan = std::atomic_load(&s.plan);
     const auto start = plan->start();
     if (s.failed || !(plan->config.points & iq_bit(point)) || start == kWaiting || !stride || !width || !rows)
+        return;
+    if (point == IqPoint::DdRx && (plan->config.points & iq_bit(IqPoint::DdTx)))
         return;
     const bool matrix = point == IqPoint::RdMap;
     const auto queue = lane_for(point);
@@ -559,13 +590,27 @@ void IqRecorder::submit(IqPoint point, uint64_t first, size_t stride, const void
             ++s.drops;
             return;
         }
-        auto* from = src + i * pitch * sizeof(IQ);
-        if (pitch == width)
-            std::memcpy(b->data.get(), from, count * width * sizeof(IQ));
-        else
-            for (size_t r = 0; r < count; r++)
-                std::memcpy(b->data.get() + r * width * sizeof(IQ), from + r * pitch * sizeof(IQ),
-                            width * sizeof(IQ));
+        auto* dst = b->data.get();
+        if (point == IqPoint::DdTx) {
+            if (tx && tx->row) {
+                for (size_t r = 0; r < count; ++r)
+                    std::memcpy(dst + r * width * sizeof(IQ), tx->row(tx->context, i + r),
+                                width * sizeof(IQ));
+            } else {
+                ++s.drops;
+                return;
+            }
+            dst += count * width * sizeof(IQ);
+        }
+        if (point != IqPoint::DdTx || (plan->config.points & iq_bit(IqPoint::DdRx))) {
+            auto* from = src + i * pitch * sizeof(IQ);
+            if (pitch == width)
+                std::memcpy(dst, from, count * width * sizeof(IQ));
+            else
+                for (size_t r = 0; r < count; r++)
+                    std::memcpy(dst + r * width * sizeof(IQ), from + r * pitch * sizeof(IQ),
+                                width * sizeof(IQ));
+        }
         b->point = point;
         b->plan = plan;
         b->first = index;
@@ -577,7 +622,7 @@ void IqRecorder::submit(IqPoint point, uint64_t first, size_t stride, const void
         b->capture = capture;
         b->mti = mti;
         b->span = matrix ? span : count * stride;
-        if (point == IqPoint::DdRx)
+        if (raw_lane(queue))
             ++s.rx_pending;
         lane.producer_commit();
         i += count;

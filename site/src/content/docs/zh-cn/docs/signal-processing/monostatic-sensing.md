@@ -271,14 +271,17 @@ Rolling 连续换门时，重叠的距离单元保留滤波状态，新增距离
 | RD | DD | 数据 |
 | --- | --- | --- |
 | `rd_rx` | `dd_rx` | 去掉 CP 的接收符号 |
+| — | `dd_tx` | IFFT 前的频域发射参考 |
 | `rd_csi` | `dd_csi` | MTI 前的信道估计 |
 | `rd_range` | `dd_range` | 距离变换结果，DD 保存滤波前数据 |
 | `rd_mti` | `dd_mti` | MTI 后的 RD 信道估计或 DD 距离门复数 IQ。**Range gate IQ after MTI** 记录所选全部距离单元，位于多普勒补偿和 STFT 之前，需开启微多普勒采集和 MTI |
 | `rd_map` | `dd_gate` | RD 复数矩阵或 DD 滤波前距离门 |
 
-选择 **Micro-Doppler → RX after CP removal (every symbol)** 可用 `dd_rx` 录制窗口内每个去 CP 后的接收符号，步长固定为 1。关闭微多普勒采集、改变步长、Burst 间隔和 MTI 预热均不影响此录制点。`rd_rx` 使用 RD 步长。其余 DD 录制点跟随微多普勒采集，其中 `dd_csi`、`dd_range`、`dd_gate` 保留预热阶段的数据，`dd_mti` 从预热结束后开始保存。
+选择 **Micro-Doppler → RX after CP removal (every symbol)** 可用 `dd_rx` 录制窗口内每个去 CP 后的接收符号，步长固定为 1。关闭微多普勒采集、改变步长、Burst 间隔和 MTI 预热均不影响此录制点。`rd_rx` 使用 RD 步长。除 `dd_tx` 外，其余 DD 录制点跟随微多普勒采集，其中 `dd_csi`、`dd_range`、`dd_gate` 保留预热阶段的数据，`dd_mti` 从预热结束后开始保存。
 
-在 Linux 上，`dd_rx` 的单次和触发录制优先缓存在内存中，缓存达到上限或录制结束后由独立线程写盘。每通道缓冲上限为 4 GiB 和启动录制线程时空闲内存的四分之一按通道均分后的较小值。状态为 **Writing** 时仍在写盘，等到 **Complete** 后再复制文件。检查 **Drops** 和各段 YAML 中的 `gap_symbols`，按实际符号位置拼接。
+选择 **Micro-Doppler → TX Reference (frequency domain, every symbol)** 或设置 `iq_recording.dd_tx: true`（默认关闭）。每行包含一个符号的 `fft_size` 个 complex64 频点，直流在第 0 列，步长为 1，覆盖 Burst 间隔。可单独录制，也可同时选择 `dd_rx`，两路按相同符号分段。按 `first_symbol` 对齐后，在发射值非零的频点上用接收行的 FFT 除以发射行，得到校准前的信道估计。两路同时录制时，原始 IQ 数据量翻倍。
+
+在 Linux 上，`dd_rx` 和 `dd_tx` 的单次和触发录制优先缓存在内存中，缓存达到上限或录制结束后由独立线程写盘。每通道缓冲上限为 4 GiB 和启动录制线程时空闲内存的四分之一按通道均分后的较小值。状态为 **Writing** 时仍在写盘，等到 **Complete** 后再复制文件。检查 **Drops** 和各段 YAML 中的 `gap_symbols`，按实际符号位置拼接。
 
 `continuous` 连续录制，`single` 启用时录制一次，`triggered` 等待手动触发，`periodic` 每隔 `period_ms`（默认 2000 ms）录制一次。后三种使用 `duration_ms`。仅运行中的处理步骤会产生数据。录制 DD 处理结果时，采集与 IQ 录制窗口应重叠。录制 RD 距离像或矩阵时需在 BS 执行对应变换。
 

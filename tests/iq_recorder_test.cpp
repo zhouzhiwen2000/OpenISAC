@@ -335,6 +335,39 @@ int main() {
         ++files;
     }
     check(files == 1);
+    for (bool paired : {false, true}) {
+        fs::remove_all("capture");
+        raw.update(YAML::Load(paired ? "{dd_tx: true, dd_rx: true}" : "{dd_tx: true, dd_rx: false}"));
+        IqRecorder::TxSource tx;
+        tx.context = input.data();
+        tx.row = [](const void* ctx, size_t i) { return static_cast<const IqRecorder::IQ*>(ctx) + i * 4; };
+        {
+            IqRecorder sink(cfg, 0);
+            sink.configure(raw, profile, true);
+            sink.receive_frame(100, input.data(), 12, 2, &tx);
+            sink.receive_frame(103, input.data() + 18, 18, 3, &tx);
+        }
+        files = 0;
+        for (const auto& f : fs::directory_iterator("capture")) {
+            if (f.path().extension() != ".c64")
+                continue;
+            const auto meta = YAML::LoadFile(f.path().string() + ".yaml");
+            const auto start = meta["first_symbol"].as<int>();
+            check(start == 100 || start == 103);
+            check(f.file_size() == 8 * sizeof(data[0]));
+            const bool freq = meta["point"].as<std::string>() == "dd_tx";
+            check(freq || paired);
+            if (freq)
+                check(!meta["fftshift"].as<bool>() && meta["domain"].as<std::string>() == "frequency");
+            std::vector<IqRecorder::IQ> actual(8);
+            std::ifstream(f.path(), std::ios::binary)
+                .read(reinterpret_cast<char*>(actual.data()), f.file_size());
+            check(std::equal(actual.begin(), actual.end(),
+                             freq ? input.begin() : expected.begin() + (start - 100) * 4));
+            ++files;
+        }
+        check(files == (paired ? 4 : 2));
+    }
     fs::current_path(cwd);
     fs::remove_all(dir);
 }

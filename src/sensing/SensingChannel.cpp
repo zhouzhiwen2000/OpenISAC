@@ -1940,7 +1940,11 @@ void SensingChannel::_sensing_loop() {
         const auto& tx_symbols = *tx_frame.symbols;
         const uint64_t frame_start = tx_frame.frame_start_symbol_index;
         const uint64_t frame_end = frame_start + static_cast<uint64_t>(tx_symbols.size());
-        _iq->receive_frame(frame_start, rx_frame_data.data(), rx_frame_data.size(), frame_end - frame_start);
+        IqRecorder::TxSource tx;
+        tx.context = &tx_symbols;
+        tx.row = [](const void* ctx, size_t i) { return (*static_cast<const SymbolVector*>(ctx))[i].data(); };
+        _iq->receive_frame(frame_start, rx_frame_data.data(), rx_frame_data.size(), frame_end - frame_start,
+                           &tx);
         const bool staged = capture.stage(frame_start, tx_symbols.size(), rx_frame_data);
         const bool profile = should_profile_sensing(_cfg);
         if (_compute.next_symbol_to_sample < frame_start) {

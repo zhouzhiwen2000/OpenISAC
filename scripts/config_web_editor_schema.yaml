@@ -918,6 +918,16 @@ bs:
       key: iq_recording.enabled
       value: true
   - type: scalar
+    key: dd_tx
+    data_key: iq_recording.dd_tx
+    kind: bool
+    comment: DD · TX reference in frequency domain (every symbol)
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
     key: dd_csi
     data_key: iq_recording.dd_csi
     kind: bool

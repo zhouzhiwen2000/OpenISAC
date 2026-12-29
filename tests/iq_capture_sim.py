@@ -15,7 +15,7 @@ import yaml
 import zmq
 from scipy.signal import butter, sosfilt
 
-POINTS = "rd_rx rd_csi rd_mti rd_range rd_map dd_rx dd_csi dd_range dd_gate dd_mti".split()
+POINTS = "rd_rx rd_csi rd_mti rd_range rd_map dd_rx dd_tx dd_csi dd_range dd_gate dd_mti".split()
 
 
 def verify(directory: Path) -> None:
@@ -34,6 +34,13 @@ def verify(directory: Path) -> None:
 
     data = {point: read(point) for point in POINTS}
     assert len(indices["dd_rx"]) == 4341 and np.all(np.diff(indices["dd_rx"]) == 1)
+    np.testing.assert_array_equal(indices["dd_rx"], indices["dd_tx"])
+    _, i, j = np.intersect1d(indices["dd_tx"], indices["dd_csi"], return_indices=True)
+    assert len(i) > 100
+    estimate = np.fft.fftshift(np.fft.fft(data["dd_rx"][i], axis=-1) / data["dd_tx"][i], axes=-1)
+    error = np.linalg.norm(estimate - data["dd_csi"][j]) / np.linalg.norm(data["dd_csi"][j])
+    assert error < 2e-5, error
+    print(f"{len(i)} matched TX rows, relative CSI error {error:.3g}")
     for point in ["rx", "csi"]:
         rd, dd = "rd_" + point, "dd_" + point
         matches, i, j = np.intersect1d(indices[rd], indices[dd], return_indices=True)
@@ -60,12 +67,13 @@ def verify_burst(directory: Path) -> None:
         meta = yaml.safe_load(Path(str(path) + ".yaml").read_text())
         rows = path.stat().st_size // (8 * meta["width"])
         point = meta["point"]
-        if point == "dd_rx":
+        if point in ("dd_rx", "dd_tx"):
             assert meta["stride"] == 1 and meta["first_symbol"] == meta["trigger_symbol"]
             assert rows == 4341
         else:
             assert meta["stride"] == 2
         segments.setdefault(point, {})[meta["capture_id"]] = (meta["first_symbol"], rows)
+    assert segments["dd_tx"] == segments["dd_rx"]
     assert len(segments["dd_rx"]) == 1
     assert segments["dd_csi"] == segments["dd_range"] == segments["dd_gate"]
     assert len(segments["dd_mti"]) >= 2

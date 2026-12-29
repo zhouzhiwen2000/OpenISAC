@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-29 - 逐符号发射参考录制
+
+单站感知的 IQ 录制新增 `iq_recording.dd_tx`，默认关闭。可单独保存每个符号的频域发射参考，也可与 `dd_rx` 配对录制，按相同的绝对符号号分段。
+
 ## 2026-12-29 - 独立微多普勒、在线 MTI 和多点 IQ 录制
 
 - 单站微多普勒支持滚动和突发采集、距离门跟踪、主体多普勒补偿和跨窗口连续滤波。前端处理默认接收距离门 IQ。

@@ -120,6 +120,7 @@ iq_recording:
   rd_mti: false
   rd_range: false
   rd_map: false
+  dd_tx: false
   dd_rx: false
   dd_csi: false
   dd_range: false

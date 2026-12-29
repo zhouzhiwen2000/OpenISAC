@@ -16,6 +16,7 @@ class Node;
     X(RdRange, "rd_range")                                                                                   \
     X(RdMap, "rd_map")                                                                                       \
     X(DdRx, "dd_rx")                                                                                         \
+    X(DdTx, "dd_tx")                                                                                         \
     X(DdCsi, "dd_csi")                                                                                       \
     X(DdRange, "dd_range")                                                                                   \
     X(DdGate, "dd_gate")                                                                                     \

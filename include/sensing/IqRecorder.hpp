@@ -22,8 +22,14 @@ public:
     uint64_t start_group(const std::vector<uint32_t>& channels, uint64_t symbol = 0);
     /** @brief Anchor new trigger intervals to the next paired absolute frame timestamp. */
     void tick(uint64_t first);
+    /** @brief Frequency-domain rows in transmit order, borrowed for receive_frame. */
+    struct TxSource {
+        const void* context = nullptr;
+        const IQ* (*row)(const void*, size_t) = nullptr;
+    };
     /** @brief Advance the paired frame clock and tap every CP-free symbol before any DSP scheduling. */
-    void receive_frame(uint64_t first, const IQ* data, size_t samples, size_t symbols);
+    void receive_frame(uint64_t first, const IQ* data, size_t samples, size_t symbols,
+                       const TxSource* tx = nullptr);
     /** @brief Test selection before preparing any optional data. */
     bool selected(IqPoint point) const noexcept {
         return (_mask.load(std::memory_order_relaxed) & iq_bit(point)) != 0;
@@ -32,7 +38,8 @@ public:
     uint32_t points_in(uint64_t first, uint64_t end) const;
     /** @brief Copy a selected complex matrix into a bounded writer slot. Strides are in OFDM symbols. */
     void submit(IqPoint point, uint64_t first, size_t stride, const void* data, size_t rows, size_t width,
-                size_t pitch = 0, size_t span = 0, size_t gate = 0, uint64_t capture = 0, bool mti = false);
+                size_t pitch = 0, size_t span = 0, size_t gate = 0, uint64_t capture = 0, bool mti = false,
+                const TxSource* tx = nullptr);
     /** @brief Append recording status to a control reply. */
     void status(YAML::Node& result) const;
 

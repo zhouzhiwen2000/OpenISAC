@@ -269,14 +269,17 @@ When a rolling selection moves along a continuous timeline, overlapping bins ret
 | RD | DD | Data |
 | --- | --- | --- |
 | `rd_rx` | `dd_rx` | Receive symbols after CP removal |
+| — | `dd_tx` | Frequency-domain TX reference before the IFFT |
 | `rd_csi` | `dd_csi` | Channel estimates before MTI |
 | `rd_range` | `dd_range` | Range transform output, before filtering for DD |
 | `rd_mti` | `dd_mti` | RD channel estimates or DD range gate IQ after MTI. **Range gate IQ after MTI** records all selected delay bins before Doppler compensation and STFT. Enable micro-Doppler acquisition and MTI |
 | `rd_map` | `dd_gate` | Complex RD matrix or unfiltered DD gates |
 
-Select **Micro-Doppler → RX after CP removal (every symbol)** for `dd_rx`. This tap saves every CP-free receive symbol in the recording window with stride 1, independently of micro-Doppler acquisition, stride, Burst pauses and MTI warm-up. The `rd_rx` tap follows the RD stride. Other DD taps follow micro-Doppler acquisition. The `dd_csi`, `dd_range` and `dd_gate` taps retain warm-up samples. The `dd_mti` tap starts after warm-up.
+Select **Micro-Doppler → RX after CP removal (every symbol)** for `dd_rx`. This tap saves every CP-free receive symbol in the recording window with stride 1, independently of micro-Doppler acquisition, stride, Burst pauses and MTI warm-up. The `rd_rx` tap follows the RD stride. DD processing taps follow micro-Doppler acquisition. The `dd_csi`, `dd_range` and `dd_gate` taps retain warm-up samples. The `dd_mti` tap starts after warm-up.
 
-On Linux, single and triggered `dd_rx` recordings are buffered in RAM. A separate thread writes to disk when the buffer fills or the interval ends. Each channel can use up to 4 GiB or its equal share of one quarter of free memory at writer startup, whichever is smaller. Wait for **Writing** to change to **Complete** before copying the file. Check **Drops** and the `gap_symbols` field in each YAML sidecar when aligning segments.
+Select **Micro-Doppler → TX Reference (frequency domain, every symbol)** or set `iq_recording.dd_tx: true` (off by default). Each row contains `fft_size` complex64 bins with DC at index 0. Stride is 1 even between bursts. Record TX alone or select `dd_rx` as well for matching segment boundaries. Align rows by `first_symbol` and divide the FFT of each RX row by the TX row on nonzero TX bins to estimate the channel before calibration. Recording both doubles the raw IQ data rate.
+
+On Linux, single and triggered `dd_rx` and `dd_tx` recordings are buffered in RAM. A separate thread writes to disk when the buffer fills or the interval ends. Each channel can use up to 4 GiB or its equal share of one quarter of free memory at writer startup, whichever is smaller. Wait for **Writing** to change to **Complete** before copying the file. Check **Drops** and the `gap_symbols` field in each YAML sidecar when aligning segments.
 
 Use `continuous` for uninterrupted recording, `single` for one interval on enable, `triggered` for manual triggering, or `periodic` for intervals every `period_ms` (default 2000 ms). The last three modes use `duration_ms`. Only active processing stages produce data. Use overlapping acquisition and recording windows for processed DD taps. Run the corresponding transforms on the BS to record RD range profiles or maps.
 
