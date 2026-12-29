@@ -214,3 +214,76 @@ e^{-j2\pi k_f\ell/M_\mathrm{md}}.
 $$
 
 $|G[u,k_f]|^2$ shows fine motion over time. Beamforming before the STFT can suppress other directions that occupy the same range cell.
+
+## 7. Independent micro-Doppler acquisition and multipoint IQ recording
+
+Select a display channel in the monostatic viewer. Expand **Micro-Doppler** and choose **rolling** or **burst** under **Mode**. Use **Connection → Capture connection** to change the capture host and base port. A blank host follows the main connection. By default, channel $k$ listens on localhost at port $19640+2k$ and the following port. Forward both TCP ports over SSH for remote access. Independent micro-Doppler (DD) and IQ recording both default to off. Select points under **IQ Recording** in the web editor or merge these settings into `BS.yaml`. Use **IQ Recorder** in the viewer for live changes. Click **Trigger IQ recording** to record 500 ms of RD receive symbols and DD gates before and after filtering together.
+
+```yaml
+sensing:
+  output_mode: dense
+  capture_bind: 127.0.0.1
+  capture_port: 19640
+  dd:
+    enabled: true
+    mode: rolling
+    accelerator: auto
+    frontend_output: range_gate
+    range_gate: {bin: 8, bin_count: 3}
+    mti: {enabled: true, domain: range_gate, cutoff_hz: 30}
+    burst: {symbol_stride: 2, capture_duration_ms: 500, period_ms: 2000, trigger: auto}
+    rolling: {symbol_stride: 4, history_duration_ms: 3000, refresh_interval_ms: 50}
+
+iq_recording:
+  enabled: true
+  mode: triggered
+  duration_ms: 500
+  rd_rx: true
+  dd_gate: true
+  dd_mti: true
+```
+
+DD uses its own symbol stride. The default `burst` mode captures 500 ms every 2 seconds and refreshes once per complete spectrogram. The `single` trigger captures once. The `external` trigger waits for **Trigger burst** or a control command. The `rolling` mode continuously updates the last 3 seconds. The `stft` defaults for `window_length`, `hop_length`, and `fft_size` are 256, 8, and 1024 for bursts and 128, 8, and 512 for rolling. MTI operates on complex range gates by default and also supports `csi`.
+
+`sensing.dd.range_window` selects the subcarrier window before the range transform. `sensing.dd.stft_window` selects the slow-time window for each STFT segment. Both default to `hamming` and accept `hann`, `blackman` or `rectangular` (off). The processor compensates for coherent gain using the sum of each window’s coefficients.
+
+Both `sensing.dd.track_strongest` and `sensing.dd.cancel_center` default to false. For tracking, keep the viewer connected and display the desired channel. The viewer maps the RD peak delay to the micro-Doppler gate. The BS holds the last reference after disconnect. During continuous rolling acquisition, a gate change preserves previous columns. New columns append after the first full window at the new gate. The time axis counts displayed hops with no blank columns. In burst mode, tracking changes the gate at the next burst.
+
+For center Doppler compensation, keep the viewer connected and the target within the visible RD span. The reference is the strongest peak at the selected delay or the tracked peak when tracking is enabled. Optional MTI suppresses near-zero clutter at the original frequencies. Each STFT window then shifts by the negative reference frequency, preserving the main peak amplitude. Gate IQ recordings retain the original frequencies.
+
+Use **BS compute** to select the processing device. With the default `accelerator: auto`, a GPU BS uses the GPU for DD FFTs and channel estimation and falls back to the CPU if initialization fails. Select `cpu` to run on the host or `gpu` to require a GPU BS. When system response calibration is active, DD applies the calibration for the selected channel.
+
+With `sensing.backend_processing_enabled: false`, **Frontend input** selects the data sent to Python or an external processor.
+
+- `frontend_output: range_gate` sends only the selected gates’ complex IQ by default. The frontend applies range-gate MTI. With CSI-domain MTI, the BS filters before gate selection and sets `gate_filtered` in the header so the frontend can proceed directly to the STFT.
+- `frontend_output: csi` sends the full CSI before MTI. The frontend performs the range transform, gate selection, MTI and STFT.
+
+At 50 MS/s with a 1024-point FFT, 128-sample CP and DD stride 2, the slow-time interval is 46.08 μs. At 8 bytes per complex sample, the continuous payload is about 177.8 MB/s for full CSI or 0.52 MB/s for three gates. In backend mode the BS sends spectra directly.
+
+With MTI enabled, the filter runs continuously between bursts and while waiting for a trigger. Each burst starts a new STFT window. The first spectrum follows filter warm-up and one full capture. Subsequent automatic captures start one period apart, or back to back when the period is shorter than the capture duration. Editing the STFT grid or burst timing preserves filter state.
+
+When the frontend applies MTI, it receives IQ throughout the waiting interval. It uses these samples only for filtering. A viewer that joins late or misses IQ warms up locally before displaying the next complete burst. Use range-gated IQ to limit network traffic.
+
+When a rolling selection moves along a continuous timeline, overlapping bins retain their filter state and new bins warm up. Changing the stride or filter settings or encountering a gap resets the filter. The viewer retains the last image until a new spectrum is ready.
+
+| RD | DD | Data |
+| --- | --- | --- |
+| `rd_rx` | `dd_rx` | Receive symbols after CP removal |
+| `rd_csi` | `dd_csi` | Channel estimates before MTI |
+| `rd_range` | `dd_range` | Range transform output, before filtering for DD |
+| `rd_mti` | `dd_mti` | RD channel estimates or DD range gate IQ after MTI. **Range gate IQ after MTI** records all selected delay bins before Doppler compensation and STFT. Enable micro-Doppler acquisition and MTI |
+| `rd_map` | `dd_gate` | Complex RD matrix or unfiltered DD gates |
+
+Select **Micro-Doppler → RX after CP removal (every symbol)** for `dd_rx`. This tap saves every CP-free receive symbol in the recording window with stride 1, independently of micro-Doppler acquisition, stride, Burst pauses and MTI warm-up. The `rd_rx` tap follows the RD stride. Other DD taps follow micro-Doppler acquisition. The `dd_csi`, `dd_range` and `dd_gate` taps retain warm-up samples. The `dd_mti` tap starts after warm-up.
+
+On Linux, single and triggered `dd_rx` recordings are buffered in RAM. A separate thread writes to disk when the buffer fills or the interval ends. Each channel can use up to 4 GiB or its equal share of one quarter of free memory at writer startup, whichever is smaller. Wait for **Writing** to change to **Complete** before copying the file. Check **Drops** and the `gap_symbols` field in each YAML sidecar when aligning segments.
+
+Use `continuous` for uninterrupted recording, `single` for one interval on enable, `triggered` for manual triggering, or `periodic` for intervals every `period_ms` (default 2000 ms). The last three modes use `duration_ms`. Only active processing stages produce data. Use overlapping acquisition and recording windows for processed DD taps. Run the corresponding transforms on the BS to record RD range profiles or maps.
+
+Select recording channels on the same BS under **IQ Recorder → Recording channels**. CH1 corresponds to logical channel 0 and CH2 to logical channel 1. Select points, match the mode, duration and period, and enable recording. For manual capture choose `triggered`. Click **Trigger IQ recording** for one channel or **Trigger selected channels together** for several. Processed micro-Doppler taps use each channel’s own acquisition settings.
+
+In **Synchronized IQ trigger**, leave **Start symbol** blank to round up to a frame boundary at least 50 ms and two frames beyond the latest frame in the group. Alternatively, enter a future absolute symbol index divisible by the number of symbols per frame. Click **Start IQ group** and check the **Start** value for each channel.
+
+Starting a group ends any existing recording windows on the selected channels, leaving a gap until the scheduled start. For automation, send `{"action":"start_iq_group","channels":[0,1,2,3]}` once to any member’s control port. Add `"symbol":102000` to specify the start. Check the reply for `iq_trigger_symbol` or `rejected`. Each file records the shared window start in `trigger_symbol` and the first available sample or complete map in `first_symbol`. Strides, Burst pauses and dropped frames can shift the first available sample. Use `first_symbol` and `stride` to pair samples across taps.
+
+The BS writes a row-major `.c64` file per point and channel under `capture/` in its working directory. Read with NumPy `complex64` and reshape using `width` from the matching `.c64.yaml`. Settings changes and time discontinuities split files. Align segments with `first_symbol`, `stride`, and `gap_symbols`. The first symbol determines which recording window contains a complete RD map.

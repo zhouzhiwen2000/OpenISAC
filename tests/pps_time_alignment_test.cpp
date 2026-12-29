@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "PpsTimeAlignment.hpp"
+#include "radio/BsRadioSetup.hpp"
 
 static int passed = 0;
 static int failed = 0;
@@ -32,6 +32,14 @@ public:
     // repeats its final reading. Values use this device's own tick rate.
     std::vector<Reading> after_arm;
     bool pps_supported = true;
+    size_t group_size = 0;
+    size_t reset_calls = 0;
+    bool handle_group = false;
+    bool synchronize_group(const std::vector<radio::PpsTimeAlignmentTarget>& devices) override {
+        group_size = devices.size();
+        return handle_group;
+    }
+    void set_time_now(const radio::TimeSpec&) override { ++reset_calls; }
     bool advance_edge = true;
     bool apply_alignment = true;
     mutable size_t last_pps_reads = 0;
@@ -265,7 +273,28 @@ static void test_clock_source_alignment_enable() {
     CHECK(rejected, "misspelled clock source is rejected with a clear error");
 }
 
+static void test_bs_device_group() {
+    Config cfg;
+    cfg.clock_time.clock_source = "internal";
+    auto tx = std::make_shared<FakeDevice>();
+    auto uplink = std::make_shared<FakeDevice>();
+    tx->handle_group = true;
+    radio::synchronize_bs_radios(cfg, tx, "tx", {}, {{"dedicated", uplink, "internal"}});
+    CHECK(tx->group_size == 2 && tx->reset_calls == 0, "dedicated uplink without sensing");
+    SensingRxChannelConfig rx;
+    radio::SensingRxEndpoint shared(0, rx);
+    shared.rx_device = tx;
+    tx->handle_group = false;
+    radio::synchronize_bs_radios(cfg, tx, "tx", {shared}, {{"same", tx, "internal"}});
+    CHECK(tx->group_size == 1 && tx->set_next_pps_calls == 1 && tx->reset_calls == 0,
+          "initialize shared clock exactly once");
+    cfg.radio.radio_backend = "sim";
+    radio::synchronize_bs_radios(cfg, tx, "tx", {}, {});
+    CHECK(tx->set_next_pps_calls == 1 && tx->reset_calls == 0, "SIM clock must remain untouched");
+}
+
 int main() {
+    test_bs_device_group();
     test_same_edge_alignment_and_dedup();
     test_pre_load_latches();
     test_post_load_failures();

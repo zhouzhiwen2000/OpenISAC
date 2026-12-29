@@ -21,6 +21,11 @@ TEST_SOURCE = r"""
 #include <unistd.h>
 
 #include "OFDMCore.hpp"
+#include "radio/HardwareSyncController.hpp"
+#include "config/ConfigDefaults.hpp"
+#include "radio/RxGain.hpp"
+#include "transport/Publishers.hpp"
+#include <yaml-cpp/yaml.h>
 
 static int passed = 0;
 static int failed = 0;
@@ -2184,7 +2189,8 @@ def main() -> int:
             "-o",
             str(binary),
             str(source),
-            str(repo_root / "src" / "AsyncLogger.cpp"),
+            str(repo_root / "src" / "runtime" / "AsyncLogger.cpp"),
+            str(repo_root / "src" / "radio" / "HardwareSyncController.cpp"),
             "-lfftw3f",
             "-lyaml-cpp",
             "-lpthread",

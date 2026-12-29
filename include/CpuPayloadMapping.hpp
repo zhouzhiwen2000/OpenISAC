@@ -2,8 +2,10 @@
 #define CPU_PAYLOAD_MAPPING_HPP
 
 #include "LDPCCodec.hpp"
+#include "LdpcRateMatching.hpp"
+#include "fec/LdpcDecodeConfig.hpp"
 #include "NrBg2.hpp"
-#include "OFDMCore.hpp"
+#include "link/PacketFraming.hpp"
 #include "PayloadOuterCode.hpp"
 
 /** @brief CPU payload rate matching, bit mapping and packet sizing for the selected wire format. */

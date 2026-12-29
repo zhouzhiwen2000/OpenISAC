@@ -384,18 +384,7 @@ function fieldControlsEnabledIfDependency(model, key) {
 }
 
 function enabledIfRuleSatisfied(model, field) {
-  const rule = field.enabled_if;
-  if (!rule) return true;
-  if (Array.isArray(rule)) {
-    return rule.every((item) => singleEnabledIfRuleSatisfied(model, item));
-  }
-  if (Array.isArray(rule.all)) {
-    return rule.all.every((item) => singleEnabledIfRuleSatisfied(model, item));
-  }
-  if (Array.isArray(rule.any)) {
-    return rule.any.some((item) => singleEnabledIfRuleSatisfied(model, item));
-  }
-  return singleEnabledIfRuleSatisfied(model, rule);
+  return enabledIfMatches(model, field.enabled_if);
 }
 
 function shouldHideFieldByDependency(model, field) {
@@ -449,8 +438,12 @@ function modelValueForKey(model, key) {
   return { found: false, value: undefined };
 }
 
-function singleEnabledIfRuleSatisfied(model, rule) {
-  if (!rule || !rule.key) return true;
+function enabledIfMatches(model, rule) {
+  if (!rule) return true;
+  if (Array.isArray(rule)) return rule.every((item) => enabledIfMatches(model, item));
+  if (Array.isArray(rule.all)) return rule.all.every((item) => enabledIfMatches(model, item));
+  if (Array.isArray(rule.any)) return rule.any.some((item) => enabledIfMatches(model, item));
+  if (!rule.key) return true;
   const expected = Object.prototype.hasOwnProperty.call(rule, "value") ? rule.value : true;
   const resolved = modelValueForKey(model, rule.key);
   if (

@@ -292,12 +292,22 @@ endif()
 set(OPENISAC_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(OPENISAC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-add_library(openisac_host STATIC src/AsyncLogger.cpp src/ThreadScheduling.cpp)
+add_library(openisac_host STATIC src/runtime/AsyncLogger.cpp src/runtime/ThreadScheduling.cpp)
 target_include_directories(openisac_host PRIVATE ${OPENISAC_INCLUDE_DIR})
 target_link_libraries(openisac_host PRIVATE Threads::Threads)
 target_compile_options(openisac_host PRIVATE ${COMMON_COMPILE_OPTIONS})
 
-add_library(openisac_radio STATIC src/RadioBackend.cpp)
+add_library(openisac_config STATIC src/config/ConfigLoader.cpp src/config/DdConfig.cpp
+                                   src/config/IqRecordingConfig.cpp)
+target_include_directories(openisac_config PRIVATE ${OPENISAC_INCLUDE_DIR} ${YAMLCPP_INCLUDE_DIRS})
+target_link_libraries(openisac_config PRIVATE openisac_host ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES})
+
+add_library(openisac_serial STATIC src/radio/HardwareSyncController.cpp)
+target_include_directories(openisac_serial PRIVATE ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_INCLUDE_DIR})
+target_link_libraries(openisac_serial PRIVATE openisac_host ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES})
+
+add_library(openisac_radio STATIC src/RadioBackend.cpp src/radio/BsRadioSetup.cpp
+                                  src/radio/CommunicationRx.cpp)
 target_include_directories(openisac_radio PRIVATE ${OPENISAC_INCLUDE_DIR})
 target_compile_options(openisac_radio PRIVATE ${COMMON_COMPILE_OPTIONS})
 target_link_libraries(openisac_radio PRIVATE openisac_host Threads::Threads OpenMP::OpenMP_CXX)
@@ -333,11 +343,75 @@ endif()
 set_source_files_properties(${OPENISAC_SRC_DIR}/Xr1710gBackend.cpp PROPERTIES COMPILE_OPTIONS
                                                                               "-fno-fast-math")
 
+# Compile each host implementation once per floating-point and platform policy.
+function(openisac_add_fec target)
+    add_library(${target} STATIC src/fec/LDPCCodec.cpp src/fec/LDPC5041008SIMD.cpp)
+    target_include_directories(${target} PUBLIC ${OPENISAC_INCLUDE_DIR})
+    target_link_libraries(${target} PRIVATE openisac_host aff3ct::aff3ct-shared-lib Threads::Threads
+                                            OpenMP::OpenMP_CXX)
+    target_compile_options(${target} PRIVATE ${COMMON_COMPILE_OPTIONS} ${ARGN})
+endfunction()
+
+add_library(openisac_capture STATIC src/sensing/DdCapture.cpp src/sensing/IqRecorder.cpp)
+target_include_directories(openisac_capture PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                                                    ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
+target_link_libraries(
+    openisac_capture
+    PRIVATE OpenMP::OpenMP_CXX
+            openisac_config
+            openisac_host
+            ${OPENISAC_YAMLCPP_TARGET}
+            ${YAMLCPP_LIBRARIES}
+            ${FFTW3f_LIBRARIES}
+            ${FFTW3f_THREADS_LIBRARY}
+            ${OPENISAC_ZMQ_LINK}
+            Threads::Threads)
+target_compile_options(openisac_capture PRIVATE ${COMMON_COMPILE_OPTIONS})
+if(BUILD_TESTING)
+    add_executable(IqRecorderTest tests/iq_recorder_test.cpp)
+    target_include_directories(IqRecorderTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                                                      ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(IqRecorderTest PRIVATE openisac_capture openisac_config ${OPENISAC_YAMLCPP_TARGET}
+                                                 ${YAMLCPP_LIBRARIES})
+    add_test(NAME IqRecorderTest COMMAND IqRecorderTest)
+endif()
+
+function(openisac_add_sensing target)
+    add_library(${target} STATIC src/sensing/SensingChannel.cpp)
+    target_include_directories(
+        ${target}
+        PUBLIC ${OPENISAC_INCLUDE_DIR}
+        PRIVATE ${FFTW3f_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS}
+                ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(
+        ${target}
+        PRIVATE openisac_capture
+                openisac_radio
+                openisac_config
+                OpenMP::OpenMP_CXX
+                Threads::Threads
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                ${OPENISAC_ZMQ_LINK})
+    target_compile_options(${target} PRIVATE ${COMMON_COMPILE_OPTIONS} ${ARGN})
+endfunction()
+
+function(openisac_add_main target)
+    add_library(${target} OBJECT src/RadioMain.cpp)
+    target_compile_options(${target} PRIVATE ${COMMON_COMPILE_OPTIONS} ${ARGN})
+endfunction()
+
+openisac_add_fec(openisac_fec)
+openisac_add_fec(openisac_fec_fast -ffast-math)
+openisac_add_sensing(openisac_sensing)
+openisac_add_sensing(openisac_sensing_fast -ffast-math)
+openisac_add_main(openisac_main)
+openisac_add_main(openisac_main_fast -ffast-math)
+
 #===========================================================
 # BS Executable
 #===========================================================
-add_executable(BS src/RadioMain.cpp ${OPENISAC_SRC_DIR}/BS.cpp ${OPENISAC_SRC_DIR}/SensingChannel.cpp
-                  ${OPENISAC_SRC_DIR}/LDPCCodec.cpp ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
+add_executable(BS ${OPENISAC_SRC_DIR}/BS.cpp)
 
 target_include_directories(
     BS PRIVATE ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
@@ -345,7 +419,10 @@ target_include_directories(
 
 target_link_libraries(
     BS
-    PRIVATE openisac_radio
+    PRIVATE openisac_main
+            openisac_sensing
+            openisac_fec
+            openisac_radio
             ${OPENISAC_DPDK_TARGET}
             Threads::Threads
             OpenMP::OpenMP_CXX
@@ -362,8 +439,7 @@ target_compile_options(BS PRIVATE ${COMMON_COMPILE_OPTIONS})
 #===========================================================
 # UE Executable
 #===========================================================
-add_executable(UE src/RadioMain.cpp ${OPENISAC_SRC_DIR}/UE.cpp ${OPENISAC_SRC_DIR}/SensingChannel.cpp
-                  ${OPENISAC_SRC_DIR}/LDPCCodec.cpp ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
+add_executable(UE ${OPENISAC_SRC_DIR}/UE.cpp)
 
 target_include_directories(
     UE PRIVATE ${Boost_INCLUDE_DIRS} ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS}
@@ -371,7 +447,10 @@ target_include_directories(
 
 target_link_libraries(
     UE
-    PRIVATE openisac_radio
+    PRIVATE openisac_main_fast
+            openisac_sensing_fast
+            openisac_fec_fast
+            openisac_radio
             ${FFTW3f_LIBRARIES}
             ${FFTW3f_THREADS_LIBRARY}
             Threads::Threads
@@ -455,6 +534,68 @@ if(BUILD_TESTING)
     target_compile_options(UdpLinkProtocolTest PRIVATE ${COMMON_COMPILE_OPTIONS})
     add_test(NAME UdpLinkProtocol COMMAND UdpLinkProtocolTest)
     set_tests_properties(UdpLinkProtocol PROPERTIES LABELS "cpu;network" TIMEOUT 10)
+
+    add_executable(SensingCommandsTest tests/sensing_commands_test.cpp)
+    target_include_directories(SensingCommandsTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS})
+    target_link_libraries(SensingCommandsTest PRIVATE openisac_host ${FFTW3f_LIBRARIES})
+    add_test(NAME SensingCommands COMMAND SensingCommandsTest)
+    set_tests_properties(SensingCommands PROPERTIES LABELS "cpu;sensing")
+
+    add_executable(SensingPayloadTest tests/sensing_payload_test.cpp)
+    target_include_directories(SensingPayloadTest PRIVATE ${OPENISAC_INCLUDE_DIR})
+    add_test(NAME SensingPayload COMMAND SensingPayloadTest)
+    set_tests_properties(SensingPayload PROPERTIES LABELS "cpu;sensing")
+
+    add_executable(JointSensingRxTest tests/joint_sensing_rx_test.cpp)
+    target_include_directories(
+        JointSensingRxTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${OPENISAC_ZMQ_INCLUDE_DIRS}
+                                   ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(
+        JointSensingRxTest
+        PRIVATE openisac_host
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
+    target_compile_options(JointSensingRxTest PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(NAME JointSensingRx COMMAND JointSensingRxTest "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(JointSensingRx PROPERTIES LABELS "cpu;radio;sync;recovery" TIMEOUT 20)
+
+    add_executable(TimedTddTxTest tests/timed_tdd_tx_test.cpp)
+    target_include_directories(
+        TimedTddTxTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                               ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
+    target_link_libraries(
+        TimedTddTxTest
+        PRIVATE openisac_fec
+                openisac_host
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${FFTW3f_LIBRARIES}
+                ${FFTW3f_THREADS_LIBRARY}
+                aff3ct::aff3ct-shared-lib
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                ${OPENISAC_ZMQ_LINK}
+                rt)
+    target_compile_options(TimedTddTxTest PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(NAME TimedTddTx COMMAND TimedTddTxTest "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TimedTddTx PROPERTIES LABELS "cpu;radio;sync;recovery" TIMEOUT 30)
+
+    add_executable(CommunicationRxTest tests/communication_rx_test.cpp)
+    target_include_directories(CommunicationRxTest PRIVATE ${OPENISAC_INCLUDE_DIR})
+    target_link_libraries(CommunicationRxTest PRIVATE openisac_radio OpenMP::OpenMP_CXX)
+    target_compile_options(CommunicationRxTest PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(NAME CommunicationRx COMMAND CommunicationRxTest)
+    set_tests_properties(CommunicationRx PROPERTIES LABELS "cpu;radio" TIMEOUT 10)
+
+    add_executable(UplinkRxTimingTest tests/uplink_rx_timing_test.cpp)
+    target_include_directories(UplinkRxTimingTest PRIVATE ${OPENISAC_INCLUDE_DIR})
+    target_compile_options(UplinkRxTimingTest PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(NAME UplinkRxTiming COMMAND UplinkRxTimingTest)
+    set_tests_properties(UplinkRxTiming PROPERTIES LABELS "cpu;sync;recovery" TIMEOUT 10)
 endif()
 
 #===========================================================
@@ -512,15 +653,15 @@ if("xr1710g" IN_LIST radio_backends)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(BistaticTimelineTest tests/bistatic_timeline_test.cpp
-                                        ${OPENISAC_SRC_DIR}/SensingChannel.cpp)
+    add_executable(BistaticTimelineTest tests/bistatic_timeline_test.cpp)
     target_include_directories(
         BistaticTimelineTest
         PRIVATE ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${FFTW3f_INCLUDE_DIRS}
                 ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
     target_link_libraries(
         BistaticTimelineTest
-        PRIVATE openisac_radio
+        PRIVATE openisac_sensing_fast
+                openisac_radio
                 ${FFTW3f_LIBRARIES}
                 ${FFTW3f_THREADS_LIBRARY}
                 Threads::Threads
@@ -535,7 +676,8 @@ if(BUILD_TESTING)
 
     add_executable(PpsTimeAlignmentTest tests/pps_time_alignment_test.cpp)
     target_include_directories(PpsTimeAlignmentTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${YAMLCPP_INCLUDE_DIRS})
-    target_link_libraries(PpsTimeAlignmentTest PRIVATE Threads::Threads ${OPENISAC_YAMLCPP_TARGET})
+    target_link_libraries(PpsTimeAlignmentTest PRIVATE openisac_radio Threads::Threads
+                                                       ${OPENISAC_YAMLCPP_TARGET})
     add_test(NAME PpsTimeAlignment COMMAND PpsTimeAlignmentTest)
     set_tests_properties(PpsTimeAlignment PROPERTIES LABELS "cpu;sync" TIMEOUT 15)
 
@@ -556,14 +698,14 @@ if(BUILD_TESTING)
     add_test(NAME SyncPreamble COMMAND SyncPreambleTest)
     set_tests_properties(SyncPreamble PROPERTIES LABELS "cpu;sync" TIMEOUT 30)
 
-    add_executable(LDPCConfigTest tests/ldpc_config_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-                                  ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
+    add_executable(LDPCConfigTest tests/ldpc_config_test.cpp)
     target_include_directories(
         LDPCConfigTest PRIVATE ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
                                ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS})
     target_link_libraries(
         LDPCConfigTest
-        PRIVATE openisac_host
+        PRIVATE openisac_fec_fast
+                openisac_host
                 ${FFTW3f_LIBRARIES}
                 ${FFTW3f_THREADS_LIBRARY}
                 Threads::Threads
@@ -577,14 +719,14 @@ if(BUILD_TESTING)
     add_test(NAME LDPCConfig COMMAND LDPCConfigTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(LDPCConfig PROPERTIES LABELS "cpu;ldpc" TIMEOUT 120)
 
-    add_executable(ModulationTest tests/modulation_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-                                  ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
+    add_executable(ModulationTest tests/modulation_test.cpp)
     target_include_directories(
         ModulationTest PRIVATE ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
                                ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS})
     target_link_libraries(
         ModulationTest
-        PRIVATE openisac_host
+        PRIVATE openisac_fec_fast
+                openisac_host
                 ${FFTW3f_LIBRARIES}
                 ${FFTW3f_THREADS_LIBRARY}
                 Threads::Threads
@@ -598,14 +740,14 @@ if(BUILD_TESTING)
     add_test(NAME Modulation COMMAND ModulationTest "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(Modulation PROPERTIES LABELS "cpu;modulation;ldpc" TIMEOUT 120)
 
-    add_executable(LDPCRateTest tests/ldpc_rate_test.cpp ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
-                                ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp)
+    add_executable(LDPCRateTest tests/ldpc_rate_test.cpp)
     target_include_directories(
         LDPCRateTest PRIVATE ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS}
                              ${OPENISAC_INCLUDE_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${Boost_INCLUDE_DIRS})
     target_link_libraries(
         LDPCRateTest
-        PRIVATE openisac_host
+        PRIVATE openisac_fec_fast
+                openisac_host
                 ${FFTW3f_LIBRARIES}
                 ${FFTW3f_THREADS_LIBRARY}
                 Threads::Threads
@@ -634,3 +776,22 @@ if(TARGET ChannelSimulator)
 endif()
 
 install(TARGETS ${INSTALL_TARGETS} RUNTIME DESTINATION bin)
+
+foreach(
+    target
+    BS
+    UE
+    ChannelSimulator
+    JointSensingRxTest
+    TimedTddTxTest
+    BistaticTimelineTest
+    SyncPreambleTest
+    LDPCConfigTest
+    ModulationTest
+    LDPCRateTest
+    Xr1710gConfigTest)
+    if(TARGET ${target})
+        target_link_libraries(${target} PRIVATE openisac_config)
+    endif()
+endforeach()
+target_link_libraries(UE PRIVATE openisac_serial)

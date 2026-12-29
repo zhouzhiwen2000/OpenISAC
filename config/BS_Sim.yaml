@@ -110,7 +110,38 @@ uplink:
   arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
 
 # ===== Sensing =====
+iq_recording:
+  enabled: false
+  mode: continuous  # continuous, single, triggered, periodic
+  duration_ms: 500
+  period_ms: 2000
+  rd_rx: false
+  rd_csi: false
+  rd_mti: false
+  rd_range: false
+  rd_map: false
+  dd_rx: false
+  dd_csi: false
+  dd_range: false
+  dd_gate: false
+  dd_mti: false
+
 sensing:
+  capture_bind: 127.0.0.1
+  capture_port: 19640
+  dd:
+    enabled: false
+    track_strongest: false
+    cancel_center: false
+    range_window: hamming
+    stft_window: hamming
+    mode: burst
+    accelerator: auto  # auto, cpu, gpu
+    frontend_output: range_gate  # range_gate or csi
+    burst: {symbol_stride: 2, capture_duration_ms: 500, period_ms: 2000, trigger: auto}
+    rolling: {symbol_stride: 4, history_duration_ms: 3000, refresh_interval_ms: 50}
+    range_gate: {bin: 0, bin_count: 3}
+    mti: {enabled: true, domain: range_gate, cutoff_hz: 30}
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
   rx_channel_count: 4  # Number of sensing RX channels (0 disables sensing RX)
   rx_channels:
@@ -161,7 +192,12 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: false  # true lets backend publish RD/CFAR/MD metadata sidecars
+  backend_processing_enabled: false  # true computes RD and CFAR on the BS and sends independent micro-Doppler spectra when enabled
+  enable_mti: true  # Main Delay-Doppler MTI
+  mti:
+    mode: tunable  # tunable or custom, independent of dd.mti
+    cutoff_hz: 0.0  # 0 keeps the original filter. Positive values use a tunable high-pass.
+    # sos: [[0.95, -0.95, 0, 1, -0.9, 0]]  # Required in custom mode
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   frame_decimation: 1  # Process/output one complete sensing frame out of N (1..1000)
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom

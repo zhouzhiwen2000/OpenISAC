@@ -3,7 +3,7 @@ title: Sensing Viewer Guide
 description: Screenshots, controls, parameter adjustments, and experiment workflows for the monostatic and bistatic sensing viewers.
 ---
 
-This guide covers `scripts/plot_sensing_fast.py` and `scripts/plot_bi_sensing_fast.py` as of October 15, 2026. It is intended for users with a background in radar, wireless communications, or signal processing.
+Monostatic and bistatic sensing share one viewer. Choose the launcher based on `sensing.backend_processing_enabled` in the BS or UE configuration. Restart the corresponding BS or UE after changing this setting.
 
 The viewers connect to a running OpenISAC system to display range or delay versus Doppler, observe micro-motion, extract targets, and adjust sensing and RF parameters.
 
@@ -13,7 +13,8 @@ Screenshots were generated offline from the viewer code, using illustrative spec
 
 | Item | Monostatic viewer | Bistatic viewer |
 | --- | --- | --- |
-| Launch script | `plot_sensing_fast.py` | `plot_bi_sensing_fast.py` |
+| Viewer processing (`false`) | `plot_sensing_fast.py` | `plot_bi_sensing_fast.py` |
+| Backend processing (`true`) | `plot_backend_sensing.py` | `plot_backend_bi_sensing.py` |
 | Connection destination | Computer running BS | Computer running UE |
 | Main observation | Echoes of the base station's signal reflected by targets | Propagation paths and target scattering with separate transmit and receive sites |
 | Main plot vertical axis | Range in m | Relative delay in ns |
@@ -29,7 +30,50 @@ Monostatic range uses the round-trip propagation relationship, with its origin e
 
 ![Backend IP, Connect, and connection status](/images/sensing-viewers/connection.webp)
 
-Start the corresponding BS/UE backend and enable sensing output, then launch the viewer from the repository root:
+### Bistatic backend processing
+
+Enable `network_output.bi_sensing_output_enabled` and `sensing.backend_processing_enabled` on the UE. Start the UE and run the following command. For a remote connection, replace `127.0.0.1` with the UE host address.
+
+```bash
+python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --port 8889 --control-port 10001
+```
+
+You can also use `plot_backend_sensing.py --mode bi`. The viewer displays the delay–Doppler map, OS-CFAR detections and micro-Doppler spectrum computed by the UE. In **Micro-Doppler**, set **UE MD Range Bin** using the native UE delay grid. Choose the STFT size and move focus to another field. Viewer zero-padding affects only the display grid.
+
+### Monostatic backend processing
+
+Enable `sensing.backend_processing_enabled` on the BS. Start the BS and run the following command.
+
+```bash
+python scripts/plot_backend_sensing.py --host 127.0.0.1 --port 8888 --control-port 9999 --channels 4
+```
+
+- Set the backend address in **Connection**. Micro-Doppler and IQ recording share the main host by default. Micro-Doppler follows **Display CH**. Select recording channels separately in **IQ Recorder**. For a separate capture service, expand **Capture connection**, enter **Host override** and **Base port**, then click **Reconnect capture**. Clear the override and reconnect to follow the main host again.
+- **Diagnostics** shows queue, source, detection and phase status. **Display & View** groups the velocity carrier, local refresh limit and snapshot controls.
+- In **IQ Recorder → Recording channels**, select one or more channels. CH1 is selected initially. **All** selects every channel and **Clear** clears the selection. Deselecting a channel or changing the display leaves recording running. Select the channels and turn recording off to stop them.
+- Choose the mode and recording points, then turn on **Enable recording**. Each edit changes only the corresponding setting on selected channels. If configurations differ, the panel shows the lowest selected channel. Copy its settings to match the profiles while retaining each enable state. In `triggered` mode, click **Trigger selected channels together** for a synchronized start.
+- **Delay-Doppler (DD)** groups the delay and Doppler FFTs, visible bins, color levels, STRD, frame decimation and MTI. Choose 1×, 2×, 4×, 8× or 16× under **Delay zero-padding**, or enter a length under **Delay FFT**. Use 0 for the native BS length. Set **Doppler FFT** independently.
+- **Micro-Doppler** has independent slow-time sampling, range gates, MTI and STFT settings. STRD, frame decimation and MTI in Delay-Doppler affect the main plot only.
+- Each plot with no preset levels uses its first varying frame to set the scale. **Fit DD levels** and **Fit micro-Doppler levels** each affect one plot.
+
+The backend viewer recovers the transform input from a complete complex DD axis, appends zeros and recomputes the transform. Padding refines the grid. Effective bandwidth and coherent observation time still determine physical resolution. Each length must cover the native BS grid. Cropped axes retain their native size. The padded grid supports up to 4,194,304 cells. **Delay View** counts padded bins. BS detections, IQ files and **Micro-Doppler → Range bin** use the original grid. For example, after padding from 1024 to 4096 delay points, zero-based DD bin 88 corresponds to BS bin 22.
+
+In either monostatic viewer, select a display channel, expand **Micro-Doppler** and check **Enable acquisition**. The spectrogram shows only the independent acquisition for that channel.
+
+- Choose **rolling** under **Mode** for continuous updates or **burst** to refresh after each complete spectrum. Set **Symbol stride**, window, hop and FFT size for each mode. **Save MD** saves the full spectrum.
+- In frontend mode, **Frontend input** defaults to **range_gate** for gate IQ. Select **csi** for full CSI. Python computes the spectrogram. In backend mode the BS computes it. For remote viewing, set `sensing.capture_bind` on the BS to a reachable interface address. Check the base port under **Connection → Capture connection** or pass `--capture-port 19640`.
+- Select **Pick gate on RD**, then left-click a target in the RD image. The viewer sets the current channel’s micro-Doppler gate from the selected delay and turns off automatic tracking. The button resets after one selection. Click it again to cancel. Ordinary clicks probe phase and leave the gate unchanged.
+- **Track strongest target** follows the strongest detection on the displayed channel. With detection off, it uses the strongest peak in the visible RD image. Adjust the RD span and STRD to keep the target visible and within the unambiguous band. If detection returns no targets, the last gate and frequency are held.
+- **Cancel center Doppler** shifts the body to 0 Hz and retains the main peak and relative sidebands. At a fixed delay it uses the strongest visible RD peak in that gate. With tracking enabled it uses the tracked target’s Doppler. For a 320 Hz body, a 480 Hz sideband appears at +160 Hz.
+- **Doppler view ±** sets the half-width in Hz around zero. Set 0 for the full Nyquist band, up to half the slow-time sample rate. Reduce the acquisition stride if the desired frequency exceeds the displayed **Nyquist** limit. Narrowing the view cannot remove aliasing introduced during sampling.
+
+- In **Target Detection**, show target peaks, all CFAR hits or no markers. Set the training and guard cells, rank percentile, suppression widths, threshold offset, minimum range bin, power floor and DC exclusion width. D denotes Doppler and R denotes range.
+
+- The monostatic backend viewer only requests parameters when connecting or reconnecting. Switches take effect immediately. Edited fields send changes when you press Enter or leave the field. For frontend processing, use the fast viewers below.
+
+### Viewer processing
+
+Set `sensing.backend_processing_enabled` to `false`, start the BS or UE, then run the corresponding command.
 
 ```bash
 # Monostatic sensing
@@ -44,10 +88,12 @@ Use `python3` if that is the Python command in your environment. Enter `127.0.0.
 | Control or action | Function and operation |
 | --- | --- |
 | `Backend IP` + `Connect` | Enter the address of the computer running BS or UE, then connect or reconnect. Pressing Enter in the address field also connects. Wait for status and plot updates before observing results. |
-| Arrow beside a section heading | Expand or collapse `Display & View`, `Delay Estimation`, `Target Detection`, `Clustering`, `Alignment`, `Hardware & RF`, or `Processing Toggles`. Enabled functions continue while their sections are collapsed. |
+| Arrow beside a section heading | Expand or collapse `Connection`, `Diagnostics`, `IQ Recorder`, `Display & View`, `Delay Estimation`, `Target Detection`, `Clustering`, `Alignment`, `Hardware & RF`, `Delay-Doppler (DD)`, or `Micro-Doppler`. Enabled functions continue while their sections are collapsed. |
 | Main window close button | Exit the viewer and close its target window. The independently running BS/UE backend continues. |
 
-The viewer remembers several inputs and switches. After a successful connection or backend reconnection, it restores saved controls such as MTI and STRD; the monostatic viewer also sends its saved gain settings. Check the gains before connecting, particularly during RF loopback calibration.
+Monostatic viewers read the current device settings on connection and reconnection, preserving gain, MTI and STRD. The bistatic frontend viewer restores saved MTI and STRD on reconnect.
+
+Click a spin box or combo box in the side panel or focus it with Tab to adjust it with the wheel. The panel stays in place even at the limits. Scrolling over an unfocused field moves the panel. Type or scroll to adjust a value. Press Enter, press Tab, or click elsewhere to submit the final value once. Returning to the original value sends nothing. Switches, presets and recording buttons act immediately.
 
 ## Interface overview
 
@@ -80,7 +126,7 @@ FFT color scales use the current sensing spectrum's dB scale to compare relative
 | `Queue` | Data waiting for processing or display. Persistent accumulation with delayed plots suggests reducing local processing load. |
 | `Sender`, `Status` | Data source, connection, and reception status. |
 | `Params` | Current data and processing parameters; check after connecting or changing STRD. |
-| `MD Buffer` | Accumulated micro-Doppler history. History starts again after selecting a different range cell. |
+| Micro-Doppler status | The monostatic viewer shows channel, capture ID, gate and spectrum dimensions. The bistatic `MD Buffer` shows history progress. |
 | `Detector` | Detection method, enabled state, and result summary. |
 
 Hover over long status text for the full tooltip. Confirm device-control actions using new data, reported parameters, and backend logs.
@@ -89,17 +135,17 @@ Hover over long status text for the full tooltip. Confirm device-control actions
 
 ![Display & View settings](/images/sensing-viewers/display-view.webp)
 
-`Display & View` controls the observation cell, processing grids, visible region, and color scales. After editing a value, click `Set` or `Apply` on that row.
+Set the observation cell, processing grids, visible region and color scales in `Delay-Doppler (DD)` and `Micro-Doppler`. Press Enter, press Tab, or click elsewhere to confirm each change.
 
 | Control or button | Function | Usage notes |
 | --- | --- | --- |
-| `Range Bin` + `Set` | Select the range or delay cell for micro-Doppler observation, indexed from 0. | Locate the target first, then select the cell. Applying the setting clears micro-Doppler history; allow it to accumulate again. |
-| `Delay FFT` + `Set` | Set the viewer's range or delay transform length. | More zero padding produces a finer spectral grid for reading peaks and increases processing load. Physical range resolution depends on effective bandwidth and other acquisition conditions. The effective transform length covers at least the input data. |
-| `Doppler FFT` + `Set` | Set the Doppler transform length. | More zero padding refines the frequency grid. Doppler resolving ability depends on coherent observation time and other acquisition conditions. |
-| `Delay View` + `Set` | Set the number of range or delay bins displayed from the origin. | Focus on the near region or extend the view. The local target list also covers this region. Range Bin may be adjusted when the visible region shrinks. |
-| `Doppler View` + `Set` | Set the number of bins displayed around zero Doppler. | A smaller view emphasizes slow targets; a larger view includes greater frequency shifts. Local target output follows the selected region. |
-| `Delay Doppler dB` Min, Max + `Apply` | Set the main plot's color limits. | Lowering the minimum reveals weaker background; lowering the maximum makes weak responses brighter. These controls mainly apply to FFT; super-resolution methods use their own color scales. |
-| `MicroDoppler dB` Min, Max + `Apply` | Set the micro-Doppler plot's color limits independently. | Emphasize weak motion patterns. Set the minimum below the maximum. |
+| `Range bin` | Select the zero-based observation cell. | Press Enter or leave the field to confirm the bin. |
+| `Delay FFT` | Set the viewer's range or delay transform length. | More zero padding produces a finer spectral grid for reading peaks and increases processing load. Physical range resolution depends on effective bandwidth and other acquisition conditions. The effective transform length covers at least the input data. |
+| `Doppler FFT` | Set the Doppler transform length. | More zero padding refines the frequency grid. Doppler resolving ability depends on coherent observation time and other acquisition conditions. |
+| `Delay View` | Set the number of range or delay bins displayed from the origin. | Focus on the near region or extend the view. The local target list also covers this region. Narrowing the view keeps the selected micro-Doppler gate. |
+| `Doppler View` | Set the number of bins displayed around zero Doppler. | A smaller view emphasizes slow targets; a larger view includes greater frequency shifts. Local target output follows the selected region. |
+| `Delay Doppler dB` Min, Max | Set the main plot's color limits. | Lowering the minimum reveals weaker background; lowering the maximum makes weak responses brighter. These controls mainly apply to FFT; super-resolution methods use their own color scales. |
+| `MicroDoppler dB` Min, Max | Set the micro-Doppler plot's color limits independently. | Emphasize weak motion patterns. Set the minimum below the maximum. |
 
 Color-scale adjustments affect the display. Use detection parameters to adjust target selection, and RX gain to adjust received signal amplitude.
 
@@ -109,22 +155,50 @@ Plot axes show m, ns, and Hz; bin inputs select discrete grid indices. Changing 
 
 The bistatic FFT display currently shows one point for every two range and Doppler cells. `Range Bin` selects a micro-Doppler cell on the full range grid. For example, a target listed at `R=40` can be located starting at `Range Bin=80`. The monostatic display uses the full grid by default. Plot axes already account for this conversion.
 
-After changing FFT lengths or display ranges, sensing results and micro-Doppler history are rebuilt. Wait for new data to stabilize before continuing.
+Changing the monostatic delay FFT or view preserves the independent gate. The bistatic frontend rebuilds micro-Doppler history when the delay FFT changes.
 
 ## Sensing processing switches
 
 ![Micro-Doppler, MTI, and window switches](/images/sensing-viewers/processing-toggles.webp)
 
-`Processing Toggles` controls micro-Doppler, moving-target indication, and window functions. MTI and the two window buttons are green when enabled.
+For monostatic sensing, adjust **Range Window** and **Doppler Window** under **Delay-Doppler (DD)**. Set **Range window** and **STFT window** separately under **Micro-Doppler**. In both frontend and backend processing, click each button to toggle the window. Green means enabled. Select Hamming, Hann (Hanning) or Blackman in the adjacent menu. Turning a window off selects a rectangular window.
+
+Try Hann or Blackman for weak sidebands. Turn windowing off for a narrower main lobe when separating nearby peaks. Backend DD settings apply to all sensing channels on the BS. Changing a micro-Doppler window starts a new acquisition segment on the selected channel.
 
 | Button | Effect when enabled | Typical use |
 | --- | --- | --- |
-| `Micro-Doppler: ON/OFF` | Start or stop micro-Doppler history accumulation and processing. | Enable for human or mechanical micro-motion. Disable when observing only the main spectrum to reduce processing load. The retained image after disabling shows earlier results. |
+| Monostatic `Enable acquisition`, bistatic `Micro-Doppler: ON/OFF` | Start or stop micro-Doppler acquisition. | Set the independent gate, MTI and stride on the selected monostatic channel. |
 | `MTI` | Control backend moving-target indication to suppress static or slowly varying background. | Reduce static clutter for moving-target detection. Compare with MTI disabled when studying stationary reflections, direct paths, or slow motion. |
-| `Range Window` | Apply a Hamming window in range processing to reduce range sidelobes. | Useful when strong-return sidelobes obscure weaker returns. Windowing also broadens the main lobe, affecting separation of nearby targets. |
-| `Doppler Window` | Apply a Hamming window in Doppler processing to reduce spectral leakage and Doppler sidelobes. | Useful for weaker motion components, while accounting for main-lobe broadening. |
+| `MTI Cutoff (Hz)` | Set the one-sided −3 dB cutoff for the main spectrum. | Press Enter or leave the field to apply. Set 0 to restore the original filter. |
+| `Range Window` | Apply the selected window in range processing to reduce range sidelobes. | Useful when strong-return sidelobes obscure weaker returns. Windowing also broadens the main lobe, affecting separation of nearby targets. |
+| `Doppler Window` | Apply the selected window in Doppler processing to reduce spectral leakage and Doppler sidelobes. | Useful for weaker motion components, while accounting for main-lobe broadening. |
 
 Selecting CLEAN in FFT mode automatically turns off and disables both Window buttons. After switching back to OS-CFAR, enable them as needed.
+
+### Main-spectrum MTI
+
+Enable **MTI** under **Delay-Doppler (DD)**. Edit **MTI Cutoff (Hz)** and press Enter, press Tab, or click elsewhere. At 100 Hz the 15th-order Butterworth high-pass attenuates both −100 Hz and +100 Hz by about 3 dB. Changing STRD recomputes the coefficients at the new slow-time rate. Frame decimation leaves the cutoff unchanged. Lower the cutoff first if the new STRD would put it at or above Nyquist. Changing coefficients clears the main filter history.
+
+Edit `BS.yaml` for monostatic sensing or `UE.yaml` for bistatic sensing in the run directory. The BS or UE applies this filter in both frontend and backend modes. Independent monostatic micro-Doppler uses `sensing.dd.mti`.
+
+```yaml
+sensing:
+  enable_mti: true
+  mti:
+    mode: tunable
+    cutoff_hz: 100.0
+```
+
+Restart the BS or UE after switching to custom mode. The field shows **Custom SOS** and the MTI switch remains available. These coefficients implement a first-order high-pass and stay fixed when STRD changes.
+
+```yaml
+sensing:
+  enable_mti: true
+  mti:
+    mode: custom
+    sos:
+      - [0.95, -0.95, 0, 1, -0.9, 0]
+```
 
 ## Target detection
 
@@ -132,11 +206,9 @@ Selecting CLEAN in FFT mode automatically turns off and disables both Window but
 
 | Control or button | Function and operation |
 | --- | --- |
-| `Local Detector` dropdown | Select `OS-CFAR` or `CLEAN` for local detection. The method changes immediately. |
+| `Local Detector` dropdown | Select `OS-CFAR` or `CLEAN` for local detection. The method changes when you press Enter or leave the dropdown. |
 | `Local OS-CFAR: ON/OFF` | Enable or disable OS-CFAR. When enabled, it estimates a local background threshold and produces target markers and a list. |
 | `Local CLEAN: ON/OFF` | The same switch uses this label when CLEAN is selected. It extracts strong targets and subtracts their responses to find remaining components. |
-| `Apply OS-CFAR` | Apply the current OS-CFAR parameters. Confirm that detection is ON after applying. |
-| `Apply CLEAN` | Apply the current CLEAN parameters. Confirm that detection is ON after applying. |
 
 OS-CFAR extracts significant returns relative to local noise and clutter. CLEAN helps examine additional components affected by strong targets and their sidelobes. Markers indicate candidate scattering targets in the current frame; assess them using position, stability, and the experiment scene.
 
@@ -177,14 +249,14 @@ Both methods share the current `Min R` and `DC Excl` limits. Check these two set
 
 ## Target clustering
 
-![DBSCAN neighborhood, MinPts, and Apply DBSCAN](/images/sensing-viewers/clustering.webp)
+![DBSCAN neighborhood and MinPts](/images/sensing-viewers/clustering.webp)
 
 `Clustering` organizes OS-CFAR detection points. A scattering target can produce several adjacent points; clustering merges these into target entries to reduce duplicate reports.
 
 | Control or button | Function and operation |
 | --- | --- |
 | `DBSCAN Eps` | Display the Doppler and range neighborhood sizes, respectively `Supp D + 1` and `Supp R + 1`. Change them by adjusting and applying the OS-CFAR suppression settings. |
-| `MinPts` + `Apply DBSCAN` | Set the neighboring-point count required for a dense region. Increasing it helps reject isolated points and may reduce weak-target detections. A value of 1 permits a single point to form a target. |
+| `MinPts` | Set the neighboring-point count required for a dense region. Increasing it helps reject isolated points and may reduce weak-target detections. A value of 1 permits a single point to form a target. |
 
 DBSCAN applies to OS-CFAR results. CLEAN and super-resolution methods output targets directly; selecting a super-resolution method hides the clustering controls.
 
@@ -202,7 +274,7 @@ DBSCAN applies to OS-CFAR results. CLEAN and super-resolution methods output tar
 | `ROOTMUSIC` | Delay candidates, presented primarily as target points and list entries. |
 | `ESPRIT` | Direct delay estimates for comparison with FFT and MUSIC results. |
 
-`Peak Rel(dB)` + `Apply` sets the candidate-peak threshold relative to the strongest peak in the current result. For example, `-12` retains candidates within about 12 dB of the strongest peak. `-6` is more selective; `-20` retains more weak peaks.
+`Peak Rel(dB)` sets the candidate-peak threshold relative to the strongest peak in the current result. For example, `-12` retains candidates within about 12 dB of the strongest peak. `-6` is more selective; `-20` retains more weak peaks.
 
 Wait for recalculation after changing methods. Assess super-resolution results against known target positions, peak stability, and the FFT baseline.
 
@@ -214,7 +286,7 @@ Wait for recalculation after changing methods. Assess super-resolution results a
 
 | Button | Function |
 | --- | --- |
-| `Delay` + `Apply` | Apply the signed integer as the next alignment increment. Entering 10 and clicking twice applies two successive +10 adjustments. |
+| `Delay` | Press Enter or leave the field to apply the edited signed integer as a single alignment increment. |
 | `+57600` | Adjust by +57600 samples for coarse correction of large offsets. |
 | `-57600` | Adjust by -57600 samples. |
 | `+10` | Adjust by +10 samples. |
@@ -234,10 +306,10 @@ Alignment directly affects the range or delay reference. Record the final alignm
 
 | Control or button | Function | Usage notes |
 | --- | --- | --- |
-| `STRD` + `Set` | Set the OFDM-symbol interval used for sensing slow-time samples. | For a fixed sample count, a larger stride spans more time but reduces the slow-time sampling rate and unambiguous Doppler interval. Smaller strides suit faster motion. |
-| `Frame every N` + `Set` | Process/output one complete sensing frame out of N; `1` keeps all. | Preserves within-frame STRD and unambiguous Doppler interval; reduces refresh rate and downstream load. Micro-Doppler history restarts across gaps; use `1` for continuous analysis. |
-| `TX Gain(dB)` + `Set` | Change BS transmit gain; available in the monostatic viewer. | Changes the transmitted signal and affects both sensing echoes and the communication link. |
-| `RX Gain(dB)` + `Set` | Change monostatic sensing receive gain. | Balance weak-target visibility with the receiver's linear operating range. |
+| `STRD` | Set the OFDM-symbol interval used for sensing slow-time samples. | For a fixed sample count, a larger stride spans more time but reduces the slow-time sampling rate and unambiguous Doppler interval. Smaller strides suit faster motion. |
+| `Frame every N` | Output one main frame in N. Use 1 for all frames. | Within-frame STRD and the unambiguous interval stay fixed. Monostatic micro-Doppler keeps its own stride. Bistatic history restarts across gaps. |
+| `TX Gain(dB)` | Change BS transmit gain; available in the monostatic viewer. | Changes the transmitted signal and affects both sensing echoes and the communication link. |
+| `RX Gain(dB)` | Change monostatic sensing receive gain. | Balance weak-target visibility with the receiver's linear operating range. |
 
 The system configuration determines valid STRD values. With `compact_mask` resource patterns, sampling locations follow the pattern and are adjusted in configuration. Confirm changes using reported parameters and logs. Bistatic TX/RX gains are set in the corresponding BS/UE configurations.
 
@@ -306,10 +378,10 @@ Record FFT lengths, STRD, algorithm, observation cell, and other experiment cond
 ### Micro-Doppler
 
 1. Locate the target's range or delay on the main plot.
-2. Enter its full-grid range index in Range Bin and click Set; apply the ratio described above for the bistatic viewer.
+2. Set **Range bin** on the native grid in **Micro-Doppler**. For bistatic viewing apply the ratio above and press Enter or leave the field.
 3. Enable Micro-Doppler, wait for history to accumulate, and adjust color limits to observe motion patterns.
 4. Select a new cell when the target crosses range cells, then allow new history to build.
-5. Click Save MD and record the observation cell, STRD, and sampling conditions.
+5. Click **Save MD** and record the gate, micro-Doppler stride and sampling conditions.
 
 ## Runtime checks
 
@@ -323,7 +395,7 @@ Record FFT lengths, STRD, algorithm, observation cell, and other experiment cond
 | Some controls hidden | Viewer type, FFT/super-resolution selection, and expanded or collapsed sections. |
 | Larger FFT still gives poor target separation | Effective bandwidth, coherent observation time, SNR, windowing, and target spacing. Zero padding refines the grid. |
 | STRD change has no visible effect | Resource-pattern sampling and valid configuration values; confirm reported parameters and logs. |
-| Previous settings restored after restarting | Remembered inputs and switches; apply edits with Set/Apply and check the current session. |
+| Previous settings restored after restarting | The viewer remembers settings. Leave the edited field and check the active value. |
 
 ## Related documentation
 
@@ -335,7 +407,7 @@ Record FFT lengths, STRD, algorithm, observation cell, and other experiment cond
 
 ### Optional radial velocity in the monostatic viewer
 
-In `plot_sensing_fast.py`, open **Display & View**, enter the actual radiated carrier in **Velocity RF Carrier (GHz)**, and click **Set** (or press Enter). The range-spectrum horizontal axis, micro-Doppler vertical axis, and detected-target list then show radial velocity in **m/s**. Clear the field and apply it to return to Doppler frequency in **Hz**. The applied value is saved for the next launch.
+In `plot_sensing_fast.py`, open **Display & View**, enter the actual radiated carrier in **Velocity RF Carrier (GHz)**, and press Enter, press Tab, or click elsewhere. The range-spectrum horizontal axis, micro-Doppler vertical axis, and detected-target list then show radial velocity in **m/s**. Clear the field and apply it to return to Doppler frequency in **Hz**. The applied value is saved for the next launch.
 
 The conversion is $v_r = f_D c / (2 f_c)$, with the sign inherited from the displayed Doppler frequency. For an external millimetre-wave converter, enter its RF output carrier rather than the USRP intermediate frequency; for example, enter `77` only when the actual RF carrier is 77 GHz. This display setting does not tune the radio or change FFT processing, detector thresholds, or bin coordinates. Positive/negative motion direction must be checked against the converter and experiment's frequency-sign convention. The bistatic viewer keeps its Doppler-frequency display because radial speed cannot be inferred with the monostatic formula.
 

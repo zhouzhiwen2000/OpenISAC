@@ -19,8 +19,9 @@ def _positive_span(value: float, fallback: float = 1.0) -> float:
 
 
 class ChannelWindow(DebugPlotWindow):
-    def __init__(self, host: str, port: int, interval_ms: int) -> None:
-        self.x = np.arange(FFT_SIZE)
+    def __init__(self, host: str, port: int, interval_ms: int, size: int = FFT_SIZE) -> None:
+        self.fft_size = size
+        self.x = np.arange(self.fft_size)
         super().__init__(
             title="Channel Response",
             default_port=port,
@@ -33,15 +34,21 @@ class ChannelWindow(DebugPlotWindow):
         configure_plot(self.real_plot, "Channel Response - Real Part", "Real", "Frequency Bin")
         configure_plot(self.imag_plot, "Channel Response - Imaginary Part", "Imaginary", "Frequency Bin")
         configure_plot(self.mag_plot, "Channel Response - Magnitude", "Magnitude", "Frequency Bin")
-        self.real_curve = self.real_plot.plot(self.x, np.zeros(FFT_SIZE), pen=pg.mkPen("#2563eb", width=1.4))
-        self.imag_curve = self.imag_plot.plot(self.x, np.zeros(FFT_SIZE), pen=pg.mkPen("#dc2626", width=1.4))
-        self.mag_curve = self.mag_plot.plot(self.x, np.zeros(FFT_SIZE), pen=pg.mkPen("#16a34a", width=1.4))
+        self.real_curve = self.real_plot.plot(
+            self.x, np.zeros(self.fft_size), pen=pg.mkPen("#2563eb", width=1.4)
+        )
+        self.imag_curve = self.imag_plot.plot(
+            self.x, np.zeros(self.fft_size), pen=pg.mkPen("#dc2626", width=1.4)
+        )
+        self.mag_curve = self.mag_plot.plot(
+            self.x, np.zeros(self.fft_size), pen=pg.mkPen("#16a34a", width=1.4)
+        )
         self.plot_layout.addWidget(self.real_plot)
         self.plot_layout.addWidget(self.imag_plot)
         self.plot_layout.addWidget(self.mag_plot)
 
     def handle_message(self, data: bytes) -> None:
-        expected = FFT_SIZE * np.dtype(np.complex64).itemsize
+        expected = self.fft_size * np.dtype(np.complex64).itemsize
         if len(data) != expected:
             self.status_label.setText(f"Ignored {len(data)} B frame; expected {expected} B")
             return
@@ -63,9 +70,11 @@ class ChannelWindow(DebugPlotWindow):
 
 
 def main() -> None:
-    args = parse_viewer_args("Plot channel-estimate debug stream.", DEFAULT_PORT)
+    args = parse_viewer_args("Plot channel-estimate debug stream.", DEFAULT_PORT, stream="channel")
     app = QtWidgets.QApplication([])
-    window = ChannelWindow(args.host, args.port, args.interval_ms)
+    window = ChannelWindow(
+        args.host, args.port, args.interval_ms, args.config.size if args.config else FFT_SIZE
+    )
     window.resize(1000, 820)
     window.show()
     app.exec()

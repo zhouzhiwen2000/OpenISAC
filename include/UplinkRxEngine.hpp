@@ -7,11 +7,11 @@
 // frame period at a time (anchored to the shared radio clock, offset by the
 // passive DL/UL timing-difference setting (bs_dl_ul_timing_diff) — there is NO active sync/timing
 // loop), extracts the uplink symbol window, and decodes it as a self-contained
-// compact OFDM frame (make_uplink_config): per-symbol FFT, ZC-based channel
+// compact OFDM frame (make_uplink_frame_layout): per-symbol FFT, ZC-based channel
 // estimation + equalization, QPSK LLRs, deinterleave/descramble/LDPC decode,
 // LdpcPacketFraming parse, and UDP output. It also runs AGC on the uplink RX.
 //
-// Reuses only OFDMCore.hpp primitives (ChannelEstimator, QPSK_LLR,
+// Reuses OFDM DSP primitives (ChannelEstimator, QPSK_LLR,
 // LdpcPacketFraming, Scrambler, BitBlockInterleaver) + LDPCCodec + the
 // HardwareRxAgc helper. No sensing.
 
@@ -33,9 +33,13 @@
 
 #include <fftw3.h>
 #include "RadioBackend.hpp"
+#include "UplinkRxTiming.hpp"
 
 #include "Common.hpp"
-#include "OFDMCore.hpp"
+#include "UplinkTimingControl.hpp"
+#include "dsp/Ofdm.hpp"
+#include "link/PacketFraming.hpp"
+#include "link/Arq.hpp"
 #include "CpuPayloadMapping.hpp"
 #include "LdpcPacketBatch.hpp"
 #include "TimedStreamRestart.hpp"
@@ -93,30 +97,31 @@ private:
     }
 
 public:
-    explicit UplinkRxEngine(const Config& link_cfg)
-        : _link_cfg(link_cfg), _cfg(make_uplink_config(link_cfg)),
-          _duplex(build_duplex_frame_layout(link_cfg)), _layout(build_data_resource_grid_layout(_cfg)),
-          _zc_freq(generate_zc_freq(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root)),
+    /** @brief The session owns the timing target and must outlive this engine. */
+    UplinkRxEngine(const Config& link_cfg, const UplinkTimingControl& target)
+        : _duti(target), _link_cfg(link_cfg), _ul_frame(make_uplink_frame_layout(link_cfg)),
+          _duplex(build_duplex_frame_layout(link_cfg)), _layout(build_data_resource_grid_layout(_ul_frame)),
+          _zc_freq(generate_zc_freq(_ul_frame.fft_size, _ul_frame.zc_root)),
           _link_zc_freq(generate_zc_freq(link_cfg.ofdm.fft_size, link_cfg.ofdm.zc_root)),
-          _self_debug_estimator(link_cfg.ofdm.fft_size, link_cfg.ofdm.cp_length), _fft_in(_cfg.ofdm.fft_size),
-          _fft_out(_cfg.ofdm.fft_size), _ce_in(_cfg.ofdm.fft_size), _ce_out(_cfg.ofdm.fft_size),
+          _self_debug_estimator(link_cfg.ofdm.fft_size, link_cfg.ofdm.cp_length), _fft_in(_ul_frame.fft_size),
+          _fft_out(_ul_frame.fft_size), _ce_in(_ul_frame.fft_size), _ce_out(_ul_frame.fft_size),
           _period_samples(link_cfg.samples_per_frame()), _window_offset(_duplex.ul_sample_offset(link_cfg)),
           _window_samples(_duplex.ul_sample_count(link_cfg)),
           _link_sample_rate(link_cfg.rf_sampling.sample_rate > 0.0 ? link_cfg.rf_sampling.sample_rate : 1.0),
           _rx_sample_rate(_link_sample_rate), _rx_tick_rate(_link_sample_rate), _rx_agc(link_cfg) {
-        if (_cfg.ofdm.num_symbols < 2) {
+        if (_ul_frame.num_symbols < 2) {
             throw std::runtime_error("UplinkRxEngine: uplink needs >= 2 OFDM symbols.");
         }
         _build_payload_indices();
         _build_tracking_tables();
         _fft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_cfg.ofdm.fft_size), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
+            static_cast<int>(_ul_frame.fft_size), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
             reinterpret_cast<fftwf_complex*>(_fft_out.data()), FFTW_FORWARD, FFTW_MEASURE);
         _ce_ifft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_cfg.ofdm.fft_size), reinterpret_cast<fftwf_complex*>(_ce_in.data()),
+            static_cast<int>(_ul_frame.fft_size), reinterpret_cast<fftwf_complex*>(_ce_in.data()),
             reinterpret_cast<fftwf_complex*>(_ce_out.data()), FFTW_BACKWARD, FFTW_MEASURE);
         _ce_fft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_cfg.ofdm.fft_size), reinterpret_cast<fftwf_complex*>(_ce_out.data()),
+            static_cast<int>(_ul_frame.fft_size), reinterpret_cast<fftwf_complex*>(_ce_out.data()),
             reinterpret_cast<fftwf_complex*>(_ce_in.data()), FFTW_FORWARD, FFTW_MEASURE);
         _udp_out = std::make_unique<UdpSender>(
             link_cfg.network_output.ul_udp_output_ip,
@@ -131,18 +136,18 @@ public:
             _llr_queue_i16.reset(8, [this]() {
                 UplinkLlrFrameI16 frame;
                 frame.llr.resize(_layout.payload_re_count * 2);
-                frame.channel_freq.resize(_cfg.ofdm.fft_size);
+                frame.channel_freq.resize(_ul_frame.fft_size);
                 return frame;
             });
         } else {
             _llr_queue.reset(8, [this]() {
                 UplinkLlrFrame frame;
                 frame.llr.resize(_layout.payload_re_count * 2);
-                frame.channel_freq.resize(_cfg.ofdm.fft_size);
+                frame.channel_freq.resize(_ul_frame.fft_size);
                 return frame;
             });
         }
-        _data_symbols.assign(_layout.data_symbol_count, AlignedVector(_cfg.ofdm.fft_size));
+        _data_symbols.assign(_layout.data_symbol_count, AlignedVector(_ul_frame.fft_size));
     }
 
     ~UplinkRxEngine() {
@@ -177,9 +182,7 @@ public:
         _apply_gain = std::move(apply_gain);
     }
 
-    // Passive DL/UL timing difference (samples), runtime-adjustable.
-    std::atomic<int32_t>& dl_ul_timing_diff() { return _dl_ul_timing_diff; }
-    const Config& uplink_config() const { return _cfg; }
+    const UplinkFrameLayout& uplink_layout() const { return _ul_frame; }
 
     using ArqPayloadIntercept = std::function<bool(const uint8_t*, size_t, uint16_t, uint8_t)>;
 
@@ -297,12 +300,13 @@ public:
             _decode_thread.join();
     }
 
+private:
     void _build_payload_indices() {
         _payload_subcarrier_indices_flat.clear();
         _payload_subcarrier_indices_flat.reserve(_layout.payload_re_count);
         size_t data_symbol_idx = 0;
-        for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
-            if (is_zc_sync_symbol(_cfg, sym))
+        for (size_t sym = 0; sym < _ul_frame.num_symbols; ++sym) {
+            if (is_zc_sync_symbol(_ul_frame, sym))
                 continue;
             const size_t base = _layout.non_pilot_offsets[data_symbol_idx];
             for (size_t di = 0; di < _layout.num_non_pilot_subcarriers; ++di) {
@@ -321,15 +325,15 @@ public:
     // data-slot -> actual-symbol mapping reuses _layout.data_symbol_to_actual_symbol
     // (the same authoritative source that sizes _data_symbols).
     void _build_tracking_tables() {
-        _track_enabled = (_cfg.uplink.equalizer.channel_tracking_mode != kChannelTrackingModeOff) &&
-                         !_cfg.ofdm.pilot_positions.empty();
-        _use_mmse = (_cfg.uplink.equalizer.equalizer_mode == kEqualizerModeMmse);
+        _track_enabled = (_link_cfg.uplink.equalizer.channel_tracking_mode != kChannelTrackingModeOff) &&
+                         !_ul_frame.pilot_positions.empty();
+        _use_mmse = (_link_cfg.uplink.equalizer.equalizer_mode == kEqualizerModeMmse);
 
-        _actual_subcarrier_indices.resize(_cfg.ofdm.fft_size);
-        const int half = static_cast<int>(_cfg.ofdm.fft_size / 2);
-        for (size_t i = 0; i < _cfg.ofdm.fft_size; ++i) {
+        _actual_subcarrier_indices.resize(_ul_frame.fft_size);
+        const int half = static_cast<int>(_ul_frame.fft_size / 2);
+        for (size_t i = 0; i < _ul_frame.fft_size; ++i) {
             _actual_subcarrier_indices[i] = (static_cast<int>(i) >= half)
-                                                ? static_cast<int>(i) - static_cast<int>(_cfg.ofdm.fft_size)
+                                                ? static_cast<int>(i) - static_cast<int>(_ul_frame.fft_size)
                                                 : static_cast<int>(i);
         }
     }
@@ -339,20 +343,20 @@ public:
     // back to the sync impulse SNR if too few pilots are usable. The returned
     // value is in the same units as |H|^2.
     float _estimate_mmse_noise_var(float alpha, float beta) {
-        const size_t fft_size = _cfg.ofdm.fft_size;
+        const size_t fft_size = _ul_frame.fft_size;
         const float floor_val =
-            std::max(static_cast<float>(_cfg.uplink.equalizer.equalizer_mag_floor), 1e-12f);
+            std::max(static_cast<float>(_link_cfg.uplink.equalizer.equalizer_mag_floor), 1e-12f);
 
         double err_acc = 0.0;
         size_t err_count = 0;
         for (size_t sym = 0; sym < _data_symbols.size(); ++sym) {
             const int actual_sym = _layout.data_symbol_to_actual_symbol[sym];
-            const int rel = actual_sym - static_cast<int>(_cfg.ofdm.sync_pos);
+            const int rel = actual_sym - static_cast<int>(_ul_frame.pilot_symbol_pos);
             const float alpha_rel = alpha * static_cast<float>(rel);
             const float beta_rel = beta * static_cast<float>(rel);
             const auto& data_symbol = _data_symbols[sym];
-            for (size_t p = 0; p < _cfg.ofdm.pilot_positions.size(); ++p) {
-                const size_t k = _cfg.ofdm.pilot_positions[p];
+            for (size_t p = 0; p < _ul_frame.pilot_positions.size(); ++p) {
+                const size_t k = _ul_frame.pilot_positions[p];
                 if (k >= fft_size)
                     continue;
                 const float phase = alpha_rel + beta_rel * static_cast<float>(_actual_subcarrier_indices[k]);
@@ -377,7 +381,7 @@ public:
                 ++h_power_count;
             }
         };
-        for (const size_t k : _cfg.ofdm.pilot_positions) {
+        for (const size_t k : _ul_frame.pilot_positions) {
             accumulate_h_power(k);
         }
         if (h_power_count == 0) {
@@ -442,16 +446,6 @@ public:
         return static_cast<int64_t>(std::llround(elapsed_samples));
     }
 
-    int64_t _normalize_frame_offset(int64_t samples) const {
-        const int64_t period = static_cast<int64_t>(_period_samples);
-        if (period <= 0)
-            return 0;
-        samples %= period;
-        if (samples < 0)
-            samples += period;
-        return samples;
-    }
-
     int64_t _normalize_alignment_samples(int64_t samples) const {
         const int64_t period = static_cast<int64_t>(_period_samples);
         if (period <= 0)
@@ -464,29 +458,6 @@ public:
         }
         return std::clamp<int64_t>(normalized, static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
                                    static_cast<int64_t>(std::numeric_limits<int32_t>::max()));
-    }
-
-    bool _frame_offset_from_first_sample(int64_t first_sample_offset,
-                                         const radio::TimeSpec& stream_start_time, int64_t applied_diff,
-                                         uint64_t& frame_offset, int64_t& residual_samples) const {
-        const int64_t period = static_cast<int64_t>(_period_samples);
-        if (first_sample_offset == std::numeric_limits<int64_t>::min() || period <= 0) {
-            return false;
-        }
-
-        (void)stream_start_time;
-        const int64_t pairing_samples = first_sample_offset - applied_diff;
-        const int64_t abs_pairing = std::llabs(pairing_samples);
-        int64_t rounded_frame = (abs_pairing + period / 2) / period;
-        if (pairing_samples < 0) {
-            rounded_frame = -rounded_frame;
-        }
-        residual_samples = pairing_samples - rounded_frame * period;
-        if (rounded_frame < 0) {
-            return false;
-        }
-        frame_offset = static_cast<uint64_t>(rounded_frame);
-        return true;
     }
 
     radio::TimeSpec _next_frame_boundary_after(const radio::TimeSpec& event_time,
@@ -612,21 +583,22 @@ public:
         // the live TX cursor here (it advances as soon as timed frames are
         // buffered, long before air time).
         uint64_t base_frame_index = _initial_stream_base_frame;
-        uint64_t fallback_frame_offset = 0;
+        UplinkRxTiming timing(_period_samples);
+        int64_t pending_boundary_correction = 0;
         auto start_stream_and_align = [&](const char* reason, uint64_t frame_base, uint64_t request_id) {
             issue_start(start_time);
             _restart_ack.mark_armed(request_id);
             const uint64_t generation = _stream_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
-            const int64_t diff = _normalize_frame_offset(_dl_ul_timing_diff.load(std::memory_order_relaxed));
-            discard(diff);
+            const int64_t skip = timing.start(_duti.samples());
+            pending_boundary_correction = 0;
+            discard(skip);
             base_frame_index = frame_base;
-            fallback_frame_offset = 0;
             LOG_RT_WARN_M(UlRx) << "[UL-RX] stream generation " << generation << " aligned after " << reason
-                                << " with DUTI=" << diff << " samples, base_frame=" << base_frame_index;
-            return diff;
+                                << " with DUTI=" << timing.duti() << " samples, discarded=" << skip
+                                << ", base_frame=" << base_frame_index;
         };
 
-        auto apply_pending_restart = [&](int64_t& applied_diff) {
+        auto apply_pending_restart = [&]() {
             if (!_restart_requested.exchange(false, std::memory_order_acq_rel)) {
                 return false;
             }
@@ -647,7 +619,7 @@ public:
             }
             start_time = restart_time;
             try {
-                applied_diff = start_stream_and_align("restart", restart_base_frame, restart_request_id);
+                start_stream_and_align("restart", restart_base_frame, restart_request_id);
             } catch (const std::exception& e) {
                 _restart_ack.mark_failed(restart_request_id);
                 LOG_RT_WARN_M(UlRx) << "[UL-RX] failed to arm timed restart request " << restart_request_id
@@ -657,31 +629,18 @@ public:
         };
 
         // Deterministic frame anchoring — NO uplink-ZC correlation search.
-        int64_t applied_diff = start_stream_and_align("initial start", base_frame_index, 0);
-        int64_t pending_boundary_correction = 0;
+        start_stream_and_align("initial start", base_frame_index, 0);
 
         while (_running.load(std::memory_order_relaxed)) {
-            if (apply_pending_restart(applied_diff)) {
-                pending_boundary_correction = 0;
+            if (apply_pending_restart())
                 continue;
-            }
-            // Runtime DUTI adjustment (operator-driven residual trim). Only positive
-            // increments are realizable in a streaming reader (we cannot un-read);
-            // a decrease is applied by skipping a near-full frame period so the net
-            // boundary shift equals the requested delta (mod period).
-            const int64_t target =
-                _normalize_frame_offset(_dl_ul_timing_diff.load(std::memory_order_relaxed));
-            if (target != applied_diff) {
-                int64_t delta = target - applied_diff;
-                while (delta < 0)
-                    delta += static_cast<int64_t>(_period_samples);
-                if (delta > 0) {
-                    LOG_RT_WARN_M(UlRx)
-                        << "[UL-RX] applying runtime DUTI change by discarding " << delta << " RX samples"
-                        << ": previous=" << applied_diff << ", target=" << target;
-                }
-                discard(delta);
-                applied_diff = target;
+
+            const int32_t previous = timing.duti();
+            const int64_t skip = timing.adjust(_duti.samples());
+            if (skip > 0) {
+                LOG_RT_WARN_M(UlRx) << "[UL-RX] applying runtime DUTI change by discarding " << skip
+                                    << " RX samples: previous=" << previous << ", target=" << timing.duti();
+                discard(skip);
             }
 
             UplinkRxFrame* frame = nullptr;
@@ -692,7 +651,7 @@ public:
                 frame = _rx_frame_queue.producer_slot();
                 if (frame != nullptr)
                     break;
-                if (apply_pending_restart(applied_diff)) {
+                if (apply_pending_restart()) {
                     restarted = true;
                     break;
                 }
@@ -736,8 +695,7 @@ public:
             }
             uint64_t frame_offset = 0;
             int64_t residual_samples = 0;
-            if (_frame_offset_from_first_sample(first_sample_idx, start_time, applied_diff, frame_offset,
-                                                residual_samples)) {
+            if (timing.frame_offset(first_sample_idx, frame_offset, residual_samples)) {
                 constexpr int64_t kMetadataJitterToleranceSamples = 1;
                 const bool needs_recovery_alignment =
                     std::llabs(residual_samples) > kMetadataJitterToleranceSamples;
@@ -751,7 +709,6 @@ public:
                         << " samples; applying correction to next frame";
                 }
                 frame->frame_index = base_frame_index + frame_offset;
-                fallback_frame_offset = frame_offset + 1;
                 if (std::llabs(residual_samples) > kMetadataJitterToleranceSamples) {
                     LOG_RT_WARN_HZ_M(UlRx, 5)
                         << "[UL-RX] frame boundary residual after "
@@ -769,7 +726,7 @@ public:
                                               << "stream anchor: first_sample_idx=" << first_sample_idx;
                     continue;
                 }
-                frame->frame_index = base_frame_index + fallback_frame_offset++;
+                frame->frame_index = base_frame_index + timing.next_without_timestamp();
             }
             frame->identity.clear();
             frame->identity.frame_seq = frame->frame_index;
@@ -781,9 +738,7 @@ public:
             frame->identity.valid = true;
             // Record the DUTI that governed this window, not the control target
             // that may change before decode / eRTM inject.
-            frame->applied_duti_samples = static_cast<int32_t>(
-                std::clamp<int64_t>(applied_diff, static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
-                                    static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
+            frame->applied_duti_samples = timing.duti();
             frame->generation = frame_generation;
             _rx_frame_queue.producer_commit();
         }
@@ -868,23 +823,23 @@ public:
     void _process_frame(const AlignedVector& frame, uint64_t generation, uint64_t frame_index,
                         int32_t applied_duti_samples, const AirFrameIdentity& identity = {}) {
         const std::complex<float>* win = frame.data() + _window_offset;
-        const size_t sym_len = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
+        const size_t sym_len = _ul_frame.fft_size + _ul_frame.cp_length;
 
         // 1) Channel estimate from the uplink sync symbol. The derived uplink
-        //    config sets sync_pos relative to the uplink window, avoiding a
+        //    config sets pilot_symbol_pos relative to the uplink window, avoiding a
         //    hard-coded symbol-0 assumption.
-        const size_t sync_pos = _cfg.ofdm.sync_pos;
-        _fft_symbol(win + sync_pos * sym_len + _cfg.ofdm.cp_length, _sync_freq_buf);
+        const size_t sync_pos = _ul_frame.pilot_symbol_pos;
+        _fft_symbol(win + sync_pos * sym_len + _ul_frame.cp_length, _sync_freq_buf);
         _estimate_sync_channel_ls_wiener(_sync_freq_buf, _zc_freq, _h_est);
 
         // 2) FFT every data symbol (scaled, pre-equalization). The frequency-domain
         //    symbols are produced before equalization so the pilot-phase tracker can
         //    measure the residual phase ramp from adjacent-symbol pilot products.
         size_t data_idx = 0;
-        for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
-            if (is_zc_sync_symbol(_cfg, sym))
+        for (size_t sym = 0; sym < _ul_frame.num_symbols; ++sym) {
+            if (is_zc_sync_symbol(_ul_frame, sym))
                 continue;
-            _fft_symbol(win + sym * sym_len + _cfg.ofdm.cp_length, _data_symbols[data_idx]);
+            _fft_symbol(win + sym * sym_len + _ul_frame.cp_length, _data_symbols[data_idx]);
             ++data_idx;
         }
 
@@ -896,7 +851,7 @@ public:
         float alpha = 0.0f, beta = 0.0f;
         if (_track_enabled) {
             const bool est_valid = FrequencyOffsetEstimator::compute_pilot_phase_diff(
-                _data_symbols, _cfg.ofdm.pilot_positions, _cfg.ofdm.fft_size, _cfg.ofdm.sync_pos,
+                _data_symbols, _ul_frame.pilot_positions, _ul_frame.fft_size, _ul_frame.pilot_symbol_pos,
                 _pilot_indices_buf, _avg_phase_diff_buf, _weights_buf, &_layout.data_symbol_to_actual_symbol,
                 nullptr);
             if (est_valid) {
@@ -915,10 +870,10 @@ public:
         if (_use_mmse) {
             ChannelEstimator::compute_mmse_inverse(
                 _h_est, _h_inv, _estimate_mmse_noise_var(alpha, beta),
-                static_cast<float>(_cfg.uplink.equalizer.equalizer_mag_floor));
+                static_cast<float>(_link_cfg.uplink.equalizer.equalizer_mag_floor));
         } else {
             ChannelEstimator::compute_zf_inverse(
-                _h_est, _h_inv, static_cast<float>(_cfg.uplink.equalizer.equalizer_mag_floor));
+                _h_est, _h_inv, static_cast<float>(_link_cfg.uplink.equalizer.equalizer_mag_floor));
         }
 
         // 5) Equalize + derotate each data symbol in place. Reuses the SIMD
@@ -926,14 +881,15 @@ public:
         //    and beta*n*idx (SFO) for the n-th symbol after the sync anchor. When
         //    tracking is off, alpha=beta=0 and this is plain ZF/MMSE equalization.
         for (size_t i = 0; i < _data_symbols.size(); ++i) {
-            const int rel = _layout.data_symbol_to_actual_symbol[i] - static_cast<int>(_cfg.ofdm.sync_pos);
+            const int rel =
+                _layout.data_symbol_to_actual_symbol[i] - static_cast<int>(_ul_frame.pilot_symbol_pos);
             ChannelEstimator::equalize_symbol(_data_symbols[i], _h_inv, alpha * static_cast<float>(rel),
                                               beta * static_cast<float>(rel), _actual_subcarrier_indices);
         }
 
         // 6) Noise variance from equalized pilots -> LLR scale.
         const double noise_var =
-            QPSK_LLR::estimate_noise_variance(_data_symbols, _cfg.ofdm.pilot_positions, _zc_freq);
+            QPSK_LLR::estimate_noise_variance(_data_symbols, _ul_frame.pilot_positions, _zc_freq);
 
         // Periodic alignment-health / drift indicator: with a locked frame the
         // sync-symbol channel estimate stays a clean impulse (|H| flat). A rising
@@ -1061,14 +1017,14 @@ public:
     }
 
     void _fft_symbol(const std::complex<float>* time_in, AlignedVector& freq_out) {
-        std::memcpy(_fft_in.data(), time_in, _cfg.ofdm.fft_size * sizeof(std::complex<float>));
+        std::memcpy(_fft_in.data(), time_in, _ul_frame.fft_size * sizeof(std::complex<float>));
         fftwf_execute(_fft_plan);
-        freq_out.resize(_cfg.ofdm.fft_size);
-        const float s = 1.0f / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size));
+        freq_out.resize(_ul_frame.fft_size);
+        const float s = 1.0f / std::sqrt(static_cast<float>(_ul_frame.fft_size));
         const auto* __restrict__ src = _fft_out.data();
         auto* __restrict__ dst = freq_out.data();
 #pragma omp simd simdlen(16)
-        for (size_t k = 0; k < _cfg.ofdm.fft_size; ++k)
+        for (size_t k = 0; k < _ul_frame.fft_size; ++k)
             dst[k] = src[k] * s;
     }
 
@@ -1139,7 +1095,7 @@ public:
         if (!identity_match) {
             return;
         }
-        if (channel_freq.size() != _cfg.ofdm.fft_size) {
+        if (channel_freq.size() != _ul_frame.fft_size) {
             return;
         }
         const uint32_t epoch32 =
@@ -1223,7 +1179,7 @@ public:
             LdpcMiniHeader hdr;
             if (!LdpcPacketFraming::decode_mini_header_llrs(frame_llr.data() + control_off +
                                                                 LdpcPacketFraming::kMarkerBits,
-                                                            hdr, _cfg.ldpc.profile.version())) {
+                                                            hdr, _link_cfg.ldpc.profile.version())) {
                 LOG_RT_WARN_HZ_M(UlRx, 5)
                     << "[UL-RX] mini-header decode failed; dropping remainder of LLR frame"
                     << ": symbol_offset=" << symbol_offset;
@@ -1261,8 +1217,8 @@ public:
 
     void _estimate_sync_channel_ls_wiener(const AlignedVector& rx_symbol, const AlignedVector& tx_zc,
                                           AlignedVector& h_est) {
-        const size_t fft_size = _cfg.ofdm.fft_size;
-        const size_t cp_length = _cfg.ofdm.cp_length;
+        const size_t fft_size = _ul_frame.fft_size;
+        const size_t cp_length = _ul_frame.cp_length;
         h_est.resize(fft_size);
 
         // LS estimate into _ce_in. This mirrors ls_channel_estimate_kernel:
@@ -1347,26 +1303,26 @@ public:
         if (!_rx_agc.enabled() || !_apply_gain)
             return;
         // Delay spectrum (impulse response) from the channel estimate.
-        const size_t half = _cfg.ofdm.fft_size / 2;
+        const size_t half = _ul_frame.fft_size / 2;
         for (size_t i = 0; i < half; ++i) {
             _ce_in[i] = _h_est[i + half];
             _ce_in[i + half] = _h_est[i];
         }
         fftwf_execute(_ce_ifft_plan);
-        _delay_spectrum.resize(_cfg.ofdm.fft_size);
-        const float scale = 1.0f / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size));
+        _delay_spectrum.resize(_ul_frame.fft_size);
+        const float scale = 1.0f / std::sqrt(static_cast<float>(_ul_frame.fft_size));
 #pragma omp simd simdlen(16)
-        for (size_t i = 0; i < _cfg.ofdm.fft_size; ++i) {
+        for (size_t i = 0; i < _ul_frame.fft_size; ++i) {
             _delay_spectrum[i] = _ce_out[i] * scale;
         }
         size_t peak_index = 0;
         float peak = 0.0f;
         float avg = 0.0f;
-        DelayProcessor::find_peak(_delay_spectrum, peak_index, peak, avg, _cfg.ofdm.cp_length);
-        const std::complex<float>* sync_time = frame.data() + _window_offset + _cfg.ofdm.cp_length;
+        DelayProcessor::find_peak(_delay_spectrum, peak_index, peak, avg, _ul_frame.cp_length);
+        const std::complex<float>* sync_time = frame.data() + _window_offset + _ul_frame.cp_length;
         RxAgcAdjustment agc_adjustment;
         const bool adjusted = _rx_agc.maybe_apply_from_delay_peak(
-            peak, avg, sync_time, _cfg.ofdm.fft_size, _host_now_ns(), _agc_gates,
+            peak, avg, sync_time, _ul_frame.fft_size, _host_now_ns(), _agc_gates,
             [this](double g) {
                 if (_apply_gain)
                     _apply_gain(g);
@@ -1392,7 +1348,7 @@ public:
             return;
         }
         const size_t link_sym_len = _link_cfg.ofdm.fft_size + _link_cfg.ofdm.cp_length;
-        const size_t local_tx_zc_start = _link_cfg.ofdm.sync_pos * link_sym_len;
+        const size_t local_tx_zc_start = _link_cfg.ofdm.pilot_symbol_pos * link_sym_len;
         if (!_self_debug_estimator.estimate(frame, local_tx_zc_start, 0, _link_zc_freq, _self_h_est)) {
             _self_h_est.clear();
             _self_delay_spectrum.clear();
@@ -1418,15 +1374,15 @@ public:
         }
 
         if (_delay_debug_sink) {
-            const size_t half = _cfg.ofdm.fft_size / 2;
+            const size_t half = _ul_frame.fft_size / 2;
             for (size_t i = 0; i < half; ++i) {
                 _ce_in[i] = _h_est[i + half];
                 _ce_in[i + half] = _h_est[i];
             }
             fftwf_execute(_ce_ifft_plan);
-            _delay_spectrum.resize(_cfg.ofdm.fft_size);
-            const float scale = 1.0f / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size));
-            for (size_t i = 0; i < _cfg.ofdm.fft_size; ++i) {
+            _delay_spectrum.resize(_ul_frame.fft_size);
+            const float scale = 1.0f / std::sqrt(static_cast<float>(_ul_frame.fft_size));
+            for (size_t i = 0; i < _ul_frame.fft_size; ++i) {
                 _delay_spectrum[i] = _ce_out[i] * scale;
             }
             if (_delay_debug_sink) {
@@ -1458,10 +1414,11 @@ public:
         }
     }
 
+    const UplinkTimingControl& _duti;
     const Config _link_cfg;
-    const Config _cfg;
-    const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
-    const CpuPayloadMapping _payload_mapping{_cfg.ldpc, _payload_modulation};
+    const UplinkFrameLayout _ul_frame;
+    const DigitalModulation _payload_modulation{_link_cfg.modulation.scheme};
+    const CpuPayloadMapping _payload_mapping{_link_cfg.ldpc, _payload_modulation};
     const DuplexFrameLayout _duplex;
     const DataResourceGridLayout _layout;
     AlignedVector _zc_freq;
@@ -1507,8 +1464,8 @@ public:
     LDPCCodec::AlignedFloatVector _payload_llr_scratch;     // reused per-packet LDPC input
     LDPCCodec::AlignedShortVector _deint_scratch_i16;       // int16 path scratch
     LDPCCodec::AlignedShortVector _payload_llr_scratch_i16; // int16 path per-packet input
-    LdpcPacketBatch<LDPCCodec::AlignedFloatVector> _float_batch{_cfg.ldpc.profile};
-    LdpcPacketBatch<LDPCCodec::AlignedShortVector> _short_batch{_cfg.ldpc.profile};
+    LdpcPacketBatch<LDPCCodec::AlignedFloatVector> _float_batch{_link_cfg.ldpc.profile};
+    LdpcPacketBatch<LDPCCodec::AlignedShortVector> _short_batch{_link_cfg.ldpc.profile};
     LDPCCodec::AlignedByteVector _decoded_scratch; // reused per-packet LDPC output
     std::unique_ptr<UdpSender> _udp_out;
 
@@ -1526,7 +1483,6 @@ public:
     ArqPayloadIntercept _arq_payload_intercept;
 
     radio::IRxStreamPtr _rx_stream;
-    std::atomic<int32_t> _dl_ul_timing_diff{0};
     std::mutex _restart_mutex;
     radio::TimeSpec _pending_restart_time{0.0};
     uint64_t _initial_stream_base_frame{0};

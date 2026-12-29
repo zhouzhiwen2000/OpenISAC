@@ -1,27 +1,13 @@
 from __future__ import annotations
 
-import importlib
+import json
 import os
 import platform
+import signal
 import subprocess
 import sys
-import threading
-from dataclasses import dataclass
 
 import numpy as np
-
-
-@dataclass(frozen=True)
-class BackendInfo:
-    name: str
-    use_nvidia_gpu: bool
-    use_apple_gpu: bool
-    use_intel_gpu: bool
-
-    @property
-    def use_gpu(self) -> bool:
-        return self.use_nvidia_gpu or self.use_apple_gpu or self.use_intel_gpu
-
 
 USE_NVIDIA_GPU = False
 USE_APPLE_GPU = False
@@ -75,6 +61,89 @@ def _probe_mlx_backend(timeout_s: float = 5.0) -> tuple[bool, str]:
     return False, f"MLX probe failed: {detail}"
 
 
+_INTEL_PROBE_MARKER = "OPENISAC_INTEL_PROBE="
+
+
+def _probe_intel_backend(timeout_s: float = 5.0) -> tuple[bool, str]:
+    """Probe dpctl/dpnp in a child process so native failures stay isolated."""
+    probe_code = (
+        "import json\n"
+        "try:\n"
+        "    import dpctl\n"
+        "    import dpnp\n"
+        "except ImportError as exc:\n"
+        "    payload = {'status': 'unavailable', 'detail': str(exc)}\n"
+        "else:\n"
+        "    try:\n"
+        "        devices = [device for device in dpctl.get_devices() if device.is_gpu]\n"
+        "        if devices:\n"
+        "            payload = {'status': 'ok', 'device': devices[0].name}\n"
+        "        else:\n"
+        "            payload = {'status': 'no-gpu'}\n"
+        "    except Exception as exc:\n"
+        "        payload = {\n"
+        "            'status': 'error',\n"
+        "            'detail': f'{type(exc).__name__}: {exc}',\n"
+        "        }\n"
+        f"print({_INTEL_PROBE_MARKER!r} + json.dumps(payload))\n"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", probe_code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=timeout_s,
+            env=dict(os.environ, PYTHONNOUSERSITE="1"),
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"Intel GPU probe timed out after {timeout_s:g}s"
+    except Exception as exc:
+        return False, f"Intel GPU probe failed to start: {exc}"
+
+    if result.returncode < 0:
+        signal_number = -result.returncode
+        try:
+            signal_name = signal.Signals(signal_number).name
+        except ValueError:
+            signal_name = "unknown signal"
+        return False, (f"Intel GPU probe process terminated by {signal_name} ({signal_number})")
+
+    if result.returncode != 0:
+        stderr = (result.stderr or "").strip().splitlines()
+        detail = stderr[-1] if stderr else f"exit code {result.returncode}"
+        return False, f"Intel GPU probe failed: {detail}"
+
+    payload_line = next(
+        (
+            line[len(_INTEL_PROBE_MARKER) :]
+            for line in reversed((result.stdout or "").splitlines())
+            if line.startswith(_INTEL_PROBE_MARKER)
+        ),
+        None,
+    )
+    if payload_line is None:
+        return False, "Intel GPU probe returned no result"
+
+    try:
+        payload = json.loads(payload_line)
+    except (TypeError, json.JSONDecodeError) as exc:
+        return False, f"Intel GPU probe returned an invalid result: {exc}"
+
+    status = payload.get("status")
+    if status == "ok" and payload.get("device"):
+        return True, str(payload["device"])
+    if status == "unavailable":
+        detail = payload.get("detail", "dpctl/dpnp is not installed")
+        return False, f"Intel GPU backend unavailable: {detail}"
+    if status == "no-gpu":
+        return False, "No Intel GPU device was detected"
+    if status == "error":
+        detail = payload.get("detail", "unknown error")
+        return False, f"Intel GPU probe failed: {detail}"
+    return False, f"Intel GPU probe returned unknown status: {status!r}"
+
+
 if _backend_allowed("cuda"):
     try:
         import cupy as _cp
@@ -110,37 +179,23 @@ if not USE_NVIDIA_GPU and _backend_allowed("mlx"):
         print(f"Backend: Forced MLX backend unavailable: {_mlx_msg}")
 
 if not USE_NVIDIA_GPU and not USE_APPLE_GPU and _backend_allowed("intel"):
-
-    def _try_intel_gpu():
+    _intel_ok, _intel_msg = _probe_intel_backend()
+    if _intel_ok:
         try:
-            import dpctl
             import dpnp as _dpnp
+        except Exception as exc:
+            _intel_msg = f"Intel GPU probe passed but dpnp import failed: {exc}"
+        else:
+            USE_INTEL_GPU = True
+            cp = _dpnp
+            xp = _dpnp
+            BACKEND_NAME = f"Intel GPU via dpnp ({_intel_msg})"
+            print(f"Backend: Using {BACKEND_NAME}")
 
-            try:
-                _intel_devices = [d for d in dpctl.get_devices() if d.is_gpu]
-            except Exception:
-                _intel_devices = []
-            if _intel_devices:
-                return _dpnp, _intel_devices[0].name
-            return None, None
-        except Exception:
-            return None, None
-
-    _intel_result = [None, None]
-
-    def _intel_init_thread():
-        _intel_result[0], _intel_result[1] = _try_intel_gpu()
-
-    _init_thread = threading.Thread(target=_intel_init_thread, daemon=True)
-    _init_thread.start()
-    _init_thread.join(timeout=5.0)
-
-    if not _init_thread.is_alive() and _intel_result[0] is not None:
-        USE_INTEL_GPU = True
-        cp = _intel_result[0]
-        xp = _intel_result[0]
-        BACKEND_NAME = f"Intel GPU via dpnp ({_intel_result[1]})"
-        print(f"Backend: Using {BACKEND_NAME}")
+    if not USE_INTEL_GPU and (
+        FORCED_BACKEND == "intel" or "terminated by" in _intel_msg or "timed out" in _intel_msg
+    ):
+        print(f"Backend: {_intel_msg}; using CPU")
 
 USE_GPU = USE_NVIDIA_GPU or USE_APPLE_GPU or USE_INTEL_GPU
 if not USE_GPU:
@@ -171,33 +226,6 @@ def to_numpy(arr):
     return arr
 
 
-def get_array_module(arr):
-    module_root = type(arr).__module__.split(".", 1)[0]
-    if module_root in {"cupy", "dpnp"}:
-        if cp is not None:
-            return cp
-        return importlib.import_module(module_root)
-    return np
-
-
-def scalar_to_bool(value) -> bool:
-    if hasattr(value, "item"):
-        return bool(value.item())
-    return bool(value)
-
-
-def scalar_to_int(value) -> int:
-    if hasattr(value, "item"):
-        return int(value.item())
-    return int(value)
-
-
-def scalar_to_float(value) -> float:
-    if hasattr(value, "item"):
-        return float(value.item())
-    return float(value)
-
-
 def to_cpu_array(arr, dtype=None):
     host = to_numpy(arr)
     if dtype is None:
@@ -207,10 +235,7 @@ def to_cpu_array(arr, dtype=None):
 
 try:
     from scipy.signal import stft
-
-    SCIPY_AVAILABLE = True
 except Exception:
-    SCIPY_AVAILABLE = False
 
     def stft(x, fs=1.0, window="hamming", nperseg=256, noverlap=192, nfft=256, return_onesided=False):
         x = np.asarray(x)
@@ -238,11 +263,3 @@ except Exception:
         f = np.fft.fftfreq(nfft, d=1.0 / fs)
         t = (np.arange(n_frames) * step) / fs
         return f, t, Zxx
-
-
-BACKEND = BackendInfo(
-    name=BACKEND_NAME,
-    use_nvidia_gpu=USE_NVIDIA_GPU,
-    use_apple_gpu=USE_APPLE_GPU,
-    use_intel_gpu=USE_INTEL_GPU,
-)

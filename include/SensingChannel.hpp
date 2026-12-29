@@ -13,34 +13,16 @@
 #include <vector>
 
 #include "Common.hpp"
+#include "radio/BsRadioSetup.hpp"
 #include "SensingFrameDecimator.hpp"
-#include "OFDMCore.hpp"
+#include "sensing/IqRecorder.hpp"
+#include "dsp/Ofdm.hpp"
+#include "sensing/SensingDsp.hpp"
 #include "PpsTimeAlignment.hpp"
 #include "RadioBackend.hpp"
 #include "TimedStreamRestart.hpp"
-
-struct SharedSensingRuntime {
-    size_t sensing_symbol_stride = 20;
-    uint32_t frame_decimation = 1;
-    bool enable_mti = true;
-    bool skip_sensing_fft = true;
-    bool cfar_enabled = false;
-    int cfar_train_doppler = 20;
-    int cfar_train_range = 20;
-    int cfar_guard_doppler = 10;
-    int cfar_guard_range = 10;
-    float cfar_alpha_db = 16.989700f;
-    int cfar_min_range_bin = 0;
-    int cfar_dc_exclusion_bins = 0;
-    float cfar_min_power_db = 0.0f;
-    float cfar_os_rank_percent = 75.0f;
-    int cfar_os_suppress_doppler = 2;
-    int cfar_os_suppress_range = 2;
-    bool micro_doppler_enabled = true;
-    int micro_doppler_range_bin = 0;
-    uint64_t generation = 1;
-    uint64_t apply_symbol_index = 0;
-};
+#include "JointSensingRx.hpp"
+#include "sensing/SensingRuntime.hpp"
 
 class SensingChannel {
 public:
@@ -63,13 +45,19 @@ public:
 
     ~SensingChannel();
 
-    void start(const radio::TimeSpec& start_time);
+    /** @brief Start this lane’s consumers and any non-shared receiver. */
+    void start_lane(const radio::TimeSpec& start_time);
     void stop();
     void join();
     void start_bistatic();
     void stop_bistatic();
     uint64_t request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq);
     TimedStreamRestartStatus reacquire_status(uint64_t request_id) const noexcept;
+
+    /** @brief Completed joint RX frame boundary on the shared air timeline. */
+    uint64_t joint_rx_boundary() const noexcept {
+        return _rx_io.joint_rx ? _rx_io.joint_rx->rx_boundary() : 0;
+    }
 
     bool enqueue_tx_symbols(const std::shared_ptr<const SymbolVector>& symbols,
                             uint64_t frame_start_symbol_index, uint64_t frame_seq);
@@ -85,17 +73,12 @@ public:
     int32_t target_alignment() const;
     const SensingRxChannelConfig& channel_cfg() const;
 
-    // Initialize every sensing channel's RX path and align device clocks, backend
-    // independently. For the real radio it resolves/dedups RX devices (sharing the
-    // BS TX device when args match), tunes/gains them and runs PPS time-sync; for
-    // the simulator it attaches each channel to the hub's "rx.sens<logical_id>"
-    // shared-memory ring. `tx_device` is the BS TX device (shared candidate);
-    // `tx_device_args` is its registry key.
-    static void
-    initialize_rx_and_sync(const Config& cfg, const radio::TuneRequest& tune_req, radio::IDevicePtr tx_device,
-                           const std::string& tx_device_args,
-                           std::vector<std::unique_ptr<SensingChannel>>& channels,
-                           const std::vector<radio::PpsTimeAlignmentTarget>& additional_sync_devices = {});
+    /** @brief Attach an already configured receiver before starting this channel. */
+    void bind_receiver(const radio::SensingRxEndpoint& endpoint);
+    /** @brief Share streams for lanes belonging to the same receiver. */
+    static void connect_joint_receivers(const Config& cfg,
+                                        const std::vector<std::unique_ptr<SensingChannel>>& channels,
+                                        JointRxWorkers& workers);
 
     SensingChannel(const SensingChannel&) = delete;
     SensingChannel& operator=(const SensingChannel&) = delete;
@@ -158,6 +141,7 @@ private:
         SensingRxChannelConfig channel_cfg;
         radio::IDevicePtr rx_device;
         radio::IRxStreamPtr rx_stream;
+        std::shared_ptr<JointSensingRx<RxIoContext, RxSymbolsFrame>> joint_rx;
         radio::TimeSpec stream_start_time{0.0};
         double rx_sample_rate = 0.0;
         double rx_tick_rate = 0.0;
@@ -201,6 +185,8 @@ private:
         bool bistatic_active = false;
 
         size_t active_stride = 20;
+        uint32_t active_windows = 0;
+        uint32_t active_mti_decihz = 0;
         bool active_enable_mti = true;
         bool active_skip_sensing_fft = true;
         bool delay_estimation_enabled = false;
@@ -237,8 +223,8 @@ private:
         std::vector<int> compact_shifted_subcarrier_indices;
         std::vector<float> subcarrier_phases_unit_delay;
         SensingCfarParams cfar_params;
-        MicroDopplerState micro_doppler_state;
-        bool micro_doppler_enabled = true;
+        std::unique_ptr<MicroDopplerState> bistatic_md;
+        bool micro_doppler_enabled = false;
         size_t micro_doppler_range_bin = 0;
         AlignedVector micro_doppler_trace;
         AlignedFloatVector rd_magnitude_db;
@@ -282,11 +268,11 @@ private:
                                                  uint64_t frame_start_symbol_index);
     void _process_regular_compact_buffer(const std::vector<AlignedVector>& tx_symbols,
                                          uint64_t frame_start_symbol_index);
-    void _sensing_process(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us);
+
     void _sensing_process_freq(const SensingFrame& frame, uint64_t first_symbol_index, double gather_us);
     void _reset_dense_bistatic_history();
-    void _sensing_process_finalize(const std::vector<AlignedVector>& tx_symbols, uint64_t first_symbol_index,
-                                   double gather_us, double prep_us, size_t symbol_count);
+    void _sensing_process_finalize(uint64_t first_symbol_index, double gather_us, double prep_us,
+                                   double estimate_us, size_t symbol_count);
     void _prepare_backend_processing_state(SharedSensingRuntime& snapshot, bool& clear_micro_doppler);
     std::vector<uint8_t> _build_backend_metadata(const std::complex<float>* rd_data, size_t rows, size_t cols,
                                                  uint64_t frame_start_symbol_index);
@@ -308,6 +294,9 @@ private:
                                                            const std::vector<int>& raw_subcarrier_indices);
 
     const Config& _cfg;
+    std::unique_ptr<IqRecorder> _iq;
+    // Immutable per-calibration snapshot. The DD worker never takes the RD calibration mutex.
+    std::shared_ptr<const AlignedVector> _dd_response;
     SensingRole _role = SensingRole::Monostatic;
     std::atomic<bool>& _running_ref;
     std::string _output_ip;

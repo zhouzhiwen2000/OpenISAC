@@ -216,3 +216,76 @@ e^{-j2\pi k_f\ell/M_\mathrm{md}}.
 $$
 
 $|G[u,k_f]|^2$ 描述目标细微运动随时间的 Doppler 展开；先做角度波束形成可以抑制同一距离单元内来自其他方向的干扰。
+
+## 7. 独立微多普勒采集与多点 IQ 录制
+
+在单站查看器选择显示通道，展开 **Micro-Doppler**，在 **Mode** 中选择 **rolling** 或 **burst**。在 **Connection → Capture connection** 中设置采集主机和起始端口。主机留空时跟随主连接。默认仅监听本机，通道 $k$ 使用端口 $19640+2k$ 和下一端口。远程查看时可通过 SSH 转发这两个 TCP 端口。独立微多普勒（DD）和 IQ 录制默认都关闭。在网页配置的 **IQ Recording** 中勾选录制点，或把以下配置合并到 `BS.yaml`。运行中在查看器的 **IQ Recorder** 中调整参数。点击 **Trigger IQ recording**，同时录制 500 ms 的 RD 接收符号和 DD 滤波前后的距离门。
+
+```yaml
+sensing:
+  output_mode: dense
+  capture_bind: 127.0.0.1
+  capture_port: 19640
+  dd:
+    enabled: true
+    mode: rolling
+    accelerator: auto
+    frontend_output: range_gate
+    range_gate: {bin: 8, bin_count: 3}
+    mti: {enabled: true, domain: range_gate, cutoff_hz: 30}
+    burst: {symbol_stride: 2, capture_duration_ms: 500, period_ms: 2000, trigger: auto}
+    rolling: {symbol_stride: 4, history_duration_ms: 3000, refresh_interval_ms: 50}
+
+iq_recording:
+  enabled: true
+  mode: triggered
+  duration_ms: 500
+  rd_rx: true
+  dd_gate: true
+  dd_mti: true
+```
+
+DD 使用独立的符号步长。默认 `burst` 模式每 2 秒采集 500 ms，整幅谱完成后刷新一次。`single` 采集一次，`external` 等待 **Trigger burst** 或控制命令。`rolling` 持续更新最近 3 秒。两种模式的 `stft` 子项按 `window_length`、`hop_length`、`fft_size` 排列，默认分别为 256、8、1024 和 128、8、512。MTI 默认作用于距离门复数 IQ，也可选 `csi`。
+
+`sensing.dd.range_window` 指定距离变换前的子载波窗，`sensing.dd.stft_window` 指定每个 STFT 段的慢时间窗。两项默认均为 `hamming`，也可设为 `hann`、`blackman` 或 `rectangular`（关闭加窗）。处理器按两个窗的系数和补偿相干增益。
+
+`sensing.dd.track_strongest` 和 `sensing.dd.cancel_center` 默认关闭。启用追踪时，保持查看器连接并显示对应通道。查看器将 RD 峰值时延换算为微多普勒距离门，断开后基站保持最后的参考值。滚动模式连续换门时保留已有谱列，新距离门积累满一个窗后继续追加，不插入空列。时间轴按已显示的谱列和步长计算。突发模式在下一次采集时换门。
+
+启用中心多普勒补偿时，保持查看器连接并让目标位于 RD 可见范围内。固定门使用该时延的最强峰，开启追踪后使用目标峰。MTI 先在原始频率下抑制近零频杂波，再对每个 STFT 窗做反向频移。补偿保留主峰幅度，距离门 IQ 录制保留频移前的信号。
+
+在 **BS compute** 中选择计算设备。默认的 `accelerator: auto` 在支持 GPU 的 BS 上优先使用 GPU 加速 DD 的 FFT 和信道估计，初始化失败时回退到 CPU。可设为 `cpu`，或在 GPU 版 BS 上设为 `gpu`。启用系统响应校准时，DD 使用该通道的校准结果。
+
+当 `sensing.backend_processing_enabled: false` 时，通过 **Frontend input** 选择送往 Python 或外部处理器的数据。
+
+- `frontend_output: range_gate` 默认只传所选距离门的复数 IQ。距离门 MTI 由前端执行。选择 CSI 域 MTI 时，BS 先滤波再选门，消息头中 `gate_filtered` 为真，前端直接做短时傅里叶变换。
+- `frontend_output: csi` 发送 MTI 前的完整 CSI。前端自行做距离变换、选门、MTI 和短时傅里叶变换。
+
+在 50 MS/s、1024 点 FFT、128 点 CP、DD 步长 2 下，每个慢时间样本间隔 46.08 μs。按每个复数 8 字节计算，完整 CSI 的连续载荷约为 177.8 MB/s，选 3 个距离门时约为 0.52 MB/s。后端模式由 BS 直接输出谱图。
+
+启用 MTI 后，滤波器在两次 Burst 之间和等待触发时持续运行。每次 Burst 单独进行 STFT 分窗。首次出谱需要等待滤波预热和一次完整采集。后续自动采集按设定周期启动，周期短于采集时长时连续采集。调整 STFT 点数、窗长、步长或 Burst 时间设置会保留滤波状态。
+
+由前端执行 MTI 时，等待期间仍会传输 IQ，前端只用这些样本更新滤波状态。中途打开查看器或网络丢失 IQ 时，前端先在本地预热，再显示下一幅完整的谱图。选择距离门 IQ 可减少网络流量。
+
+Rolling 连续换门时，重叠的距离单元保留滤波状态，新增距离单元需要预热。改变采样步长、滤波参数或遇到时间中断时，重新建立滤波状态。查看器保留上一幅图，直到新谱图可用。
+
+| RD | DD | 数据 |
+| --- | --- | --- |
+| `rd_rx` | `dd_rx` | 去掉 CP 的接收符号 |
+| `rd_csi` | `dd_csi` | MTI 前的信道估计 |
+| `rd_range` | `dd_range` | 距离变换结果，DD 保存滤波前数据 |
+| `rd_mti` | `dd_mti` | MTI 后的 RD 信道估计或 DD 距离门复数 IQ。**Range gate IQ after MTI** 记录所选全部距离单元，位于多普勒补偿和 STFT 之前，需开启微多普勒采集和 MTI |
+| `rd_map` | `dd_gate` | RD 复数矩阵或 DD 滤波前距离门 |
+
+选择 **Micro-Doppler → RX after CP removal (every symbol)** 可用 `dd_rx` 录制窗口内每个去 CP 后的接收符号，步长固定为 1。关闭微多普勒采集、改变步长、Burst 间隔和 MTI 预热均不影响此录制点。`rd_rx` 使用 RD 步长。其余 DD 录制点跟随微多普勒采集，其中 `dd_csi`、`dd_range`、`dd_gate` 保留预热阶段的数据，`dd_mti` 从预热结束后开始保存。
+
+在 Linux 上，`dd_rx` 的单次和触发录制优先缓存在内存中，缓存达到上限或录制结束后由独立线程写盘。每通道缓冲上限为 4 GiB 和启动录制线程时空闲内存的四分之一按通道均分后的较小值。状态为 **Writing** 时仍在写盘，等到 **Complete** 后再复制文件。检查 **Drops** 和各段 YAML 中的 `gap_symbols`，按实际符号位置拼接。
+
+`continuous` 连续录制，`single` 启用时录制一次，`triggered` 等待手动触发，`periodic` 每隔 `period_ms`（默认 2000 ms）录制一次。后三种使用 `duration_ms`。仅运行中的处理步骤会产生数据。录制 DD 处理结果时，采集与 IQ 录制窗口应重叠。录制 RD 距离像或矩阵时需在 BS 执行对应变换。
+
+在 **IQ Recorder → Recording channels** 选择同一 BS 上的录制通道。CH1 对应逻辑通道 0，CH2 对应逻辑通道 1。选择录制点，统一模式、时长和周期并启用录制。仅需手动触发时选择 `triggered`，单路点击 **Trigger IQ recording**，多路点击 **Trigger selected channels together**。微多普勒处理结果依赖各路自己的采集设置。
+
+在 **Synchronized IQ trigger** 中指定 **Start symbol**，留空时 BS 从组内最新帧向后至少 50 ms 和两帧，向上对齐到帧边界。也可输入大于所有通道当前符号、且为每帧符号数整数倍的绝对符号索引。点击 **Start IQ group**，从各路 **Start** 读数核对共同起点。
+
+分组启动会结束所选通道原有的录制窗口，在预约起点重新开始，等待期间会有空档。自动化程序向组内任一通道的控制端口发送一次 `{"action":"start_iq_group","channels":[0,1,2,3]}`，可加 `"symbol":102000` 指定起点。检查回复中的 `iq_trigger_symbol` 或 `rejected`。各文件的 `trigger_symbol` 表示共同窗口起点，`first_symbol` 表示该节点在窗口内的首个有效采样或完整图的起点。步长、Burst 空档和丢帧会影响首个有效采样，跨节点配对时使用 `first_symbol` 和 `stride`。
+
+文件保存在 BS 工作目录的 `capture/`。每个点按通道分别写入行优先的 `.c64`。用 NumPy 的 `complex64` 读取并按同名 `.c64.yaml` 中的 `width` 分行。参数或时间轴变化会分段，结合 `first_symbol`、`stride` 和 `gap_symbols` 对齐。整幅 RD 矩阵按首符号归属录制窗口。

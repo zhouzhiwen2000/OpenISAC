@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
+import re
 import resource
+import select
 import signal
 import socket
 import struct
@@ -41,7 +44,18 @@ def main() -> None:
     parser.add_argument("--long-info-bits", type=int, choices=(13320, 14400), default=14400)
     parser.add_argument("--outer-code", choices=("none", "bch2_crc24", "bch4_crc24"), default="none")
     parser.add_argument("--direction", choices=("downlink", "uplink"), default="downlink")
+    parser.add_argument(
+        "--arq", action="store_true", help="Enable ARQ in the tested direction and verify ACK releases"
+    )
+    parser.add_argument(
+        "--arq-rto-ms", type=int, default=2500, help="ARQ timeout for the paced 2 MS/s simulation"
+    )
     parser.add_argument("--payload-bytes", type=int, default=1316)
+    parser.add_argument(
+        "--measure",
+        action="store_true",
+        help="Poll UDP during pacing and report host send-to-receive latency and achieved payload rate",
+    )
     parser.add_argument("--packets", type=int, default=40)
     parser.add_argument(
         "--pin-cpus",
@@ -50,6 +64,9 @@ def main() -> None:
         help="Bind test backend threads to these host CPU IDs (split BS/UE)",
     )
     args = parser.parse_args()
+    duplex = args.direction == "uplink" or args.arq
+    if args.arq and args.arq_rto_ms <= 0:
+        parser.error("--arq-rto-ms must be positive")
     if not 8 <= args.payload_bytes <= 65507 or args.packets < 1:
         parser.error("payload bytes must be 8..65507 and packets must be positive")
     if args.code_mode == "nr_bg2":
@@ -93,14 +110,14 @@ def main() -> None:
         for role in ("BS", "UE"):
             directory = run / role.lower()
             directory.mkdir(parents=True)
-            preset = f"{role}_Sim_Duplex.yaml" if args.direction == "uplink" else f"{role}_Sim.yaml"
+            preset = f"{role}_Sim_Duplex.yaml" if duplex else f"{role}_Sim.yaml"
             config = yaml.safe_load((ROOT / "config" / preset).read_text())
             config["modulation"] = {"scheme": mode}
             config["rf_sampling"].update(sample_rate=2_000_000, bandwidth=2_000_000)
             config["simulation"].update(
                 session=session,
                 enable_sensing_rx=False,
-                enable_uplink=args.direction == "uplink",
+                enable_uplink=duplex,
                 cfo_hz=0,
                 target_snr_db=40,
                 targets=[],
@@ -110,11 +127,20 @@ def main() -> None:
             )
             config["ofdm_frame"]["midframe_pilot_symbols"] = []
             config["uplink"].update(
-                enabled=args.direction == "uplink",
+                enabled=duplex,
                 symbol_start=50,
-                symbol_count=50 if args.direction == "uplink" else 0,
+                symbol_count=50 if duplex else 0,
             )
-            if args.direction == "uplink":
+            if args.code_mode == "nr_bg2":
+                config["sensing"]["doppler_fft_size"] = 128
+                config["ofdm_frame"].update(
+                    fft_size=1024,
+                    cp_length=128,
+                    num_symbols=128,
+                    sensing_symbol_num=128,
+                )
+                config["uplink"].update(symbol_start=112, symbol_count=16 if duplex else 0)
+            if duplex:
                 config["uplink"]["bs_dl_ul_timing_diff" if role == "BS" else "ue_timing_advance"] = 0
                 # Force partial writes and backpressure before the timed UL
                 # start: this ring holds less than the BS/UE startup offset.
@@ -150,6 +176,11 @@ def main() -> None:
                 "nms_normalization_factor": 0.75,
             }
             config["logging"] = {"default_level": "warn", "force_error": True}
+            if args.arq:
+                config[args.direction].update(arq_enabled=True, arq_window_packets=64)
+                if (role == "UE") == (args.direction == "uplink"):
+                    config[args.direction]["arq_retransmit_timeout_ms"] = args.arq_rto_ms
+                config["logging"]["modules"] = {"arq": "debug", "air_frame": "info"}
             network = config["network_output"]
             for key in network:
                 if key.endswith("_port"):
@@ -164,6 +195,8 @@ def main() -> None:
                 network["udp_input_port" if role == "BS" else "udp_output_port"] = (
                     downlink_in if role == "BS" else downlink_out
                 )
+            if args.arq and args.direction == "downlink":
+                network["udp_output_port" if role == "BS" else "udp_input_port"] = free_port()
             if role == "BS":
                 config["sensing"].update(rx_channel_count=0, rx_channels=[])
             else:
@@ -204,11 +237,21 @@ def main() -> None:
             launch("ue", [str(build / args.ue)], run / "ue")
             time.sleep(0.5)
             launch("bs", [str(build / args.bs)], run / "bs")
+            if args.arq:
+                deadline = time.monotonic() + 25
+                while "SIB anchor installed on RX" not in (run / "ue.log").read_text(errors="replace"):
+                    collect()
+                    if time.monotonic() > deadline:
+                        raise RuntimeError(f"no uplink time anchor; inspect {run}")
+                    time.sleep(0.05)
             warmup = b"OPENISAC_MODULATION_PROBE" + bytes(range(256)) * 5
             warmup = warmup[: args.payload_bytes]
             deadline = time.monotonic() + 25
+            probes = 0
             while time.monotonic() < deadline:
-                tx.sendto(warmup, ("127.0.0.2", udp_in))
+                if not args.arq or probes == 0:
+                    tx.sendto(warmup, ("127.0.0.2", udp_in))
+                    probes += 1
                 time.sleep(0.1)
                 if warmup in collect():
                     break
@@ -220,6 +263,8 @@ def main() -> None:
                 for number in range(args.packets)
             }
             received: set[int] = set()
+            sent_at: dict[int, float] = {}
+            arrived_at: dict[int, float] = {}
             corrupt = 0
 
             def record() -> None:
@@ -229,18 +274,53 @@ def main() -> None:
                         continue
                     number = struct.unpack_from("<Q", data)[0] if len(data) >= 8 else -1
                     if number in expected and data == expected[number]:
+                        if args.measure and number in sent_at:
+                            arrived_at.setdefault(number, time.monotonic())
                         received.add(number)
                     else:
                         corrupt += 1
 
-            for data in expected.values():
-                tx.sendto(data, ("127.0.0.2", udp_in))
-                time.sleep(0.07)
+            def receive_during(seconds: float) -> None:
+                if args.measure:
+                    end = time.monotonic() + seconds
+                    while (remaining := end - time.monotonic()) > 0:
+                        readable, _, _ = select.select([rx], [], [], remaining)
+                        if not readable:
+                            break
+                        record()
+                else:
+                    time.sleep(seconds)
                 record()
+
+            for number, data in expected.items():
+                if args.measure:
+                    sent_at[number] = time.monotonic()
+                tx.sendto(data, ("127.0.0.2", udp_in))
+                receive_during(0.07)
             deadline = time.monotonic() + 4
             while time.monotonic() < deadline and len(received) < args.packets:
-                time.sleep(0.05)
-                record()
+                receive_during(0.05)
+            ack_stats = {}
+            if args.arq:
+                transmitter = run / ("ue.log" if args.direction == "uplink" else "bs.log")
+                deadline = time.monotonic() + 8
+                while True:
+                    record()
+                    trace = transmitter.read_text(errors="replace")
+                    releases = re.findall(r"\[ARQ ACK\] base=(\d+) released=(\d+)", trace)
+                    released = sum(int(count) for _, count in releases)
+                    if "max retries exceeded" in trace or time.monotonic() > deadline:
+                        raise RuntimeError(
+                            f"ARQ released {released}/{probes + args.packets}, last ACKs {releases[-4:]}; inspect {run}"
+                        )
+                    if released == probes + args.packets:
+                        break
+                    time.sleep(0.05)
+                ack_stats = {
+                    "probes": probes,
+                    "ack_released": released,
+                    "last_ack_base": int(releases[-1][0]),
+                }
             # Check before SIGINT: shutdown may legitimately interrupt a send.
             if args.direction == "uplink":
                 ue_log = (run / "ue.log").read_text()
@@ -252,7 +332,17 @@ def main() -> None:
                 "received": len(received),
                 "corrupt": corrupt,
                 "logs": str(run),
+                **ack_stats,
             }
+            if args.measure and arrived_at:
+                latency_ms = sorted(1000 * (when - sent_at[i]) for i, when in arrived_at.items())
+                elapsed = max(arrived_at.values()) - sent_at[0]
+                result.update(
+                    udp_p50_ms=round(latency_ms[math.ceil(0.50 * len(latency_ms)) - 1], 3),
+                    udp_p95_ms=round(latency_ms[math.ceil(0.95 * len(latency_ms)) - 1], 3),
+                    udp_payload_mbps=round(len(arrived_at) * args.payload_bytes * 8 / elapsed / 1e6, 6),
+                    udp_lost=args.packets - len(arrived_at),
+                )
             results.append(result)
             (output / "summary.json").write_text(
                 json.dumps({"options": vars(args) | {"build_dir": str(build)}, "results": results}, indent=2)

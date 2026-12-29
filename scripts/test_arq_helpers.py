@@ -2,7 +2,7 @@
 """
 Self-contained protocol helper logic test.
 Exercises ARQ window/framing behavior and ERTM5 payload serialization via a
-C++ test binary that links against the shared helpers in OFDMCore.hpp.
+C++ test binary that links against the shared link helpers.
 
 Build & run:
     g++ -std=c++17 -I../include -o test_arq_helpers test_arq_helpers.cpp -lfftw3f
@@ -24,7 +24,10 @@ TEST_SOURCE = r"""
 #include <cassert>
 #include <functional>
 #include <utility>
-#include "OFDMCore.hpp"
+#include "link/Arq.hpp"
+#include "link/PacketFraming.hpp"
+#include "link/ErtmTimingPayload.hpp"
+#include "config/ConfigDefaults.hpp"
 #include "ErtmAbsoluteFrameState.hpp"
 
 static int tests_passed = 0;
@@ -350,7 +353,7 @@ void test_ul_tx_timing_effective_frame() {
 
 // ---- Test ArqTxWindow ----
 void test_tx_window() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 8;
     net.arq_retransmit_timeout_ms = 50;
     net.arq_max_retries = 3;
@@ -421,7 +424,7 @@ void test_tx_window() {
 
 // ---- Test ArqRxWindow: unordered delivery ----
 void test_rx_window_unordered() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 16;
     net.arq_ordered_delivery = false;
     net.arq_ack_bitmap_bits = 64;
@@ -455,7 +458,7 @@ void test_rx_window_unordered() {
 
 // ---- Test ArqRxWindow: ordered delivery ----
 void test_rx_window_ordered() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 16;
     net.arq_ordered_delivery = true;
     net.arq_ack_bitmap_bits = 64;
@@ -515,7 +518,7 @@ void test_rx_window_ordered() {
 
 // ---- Test ArqRxWindow: first accepted packet can start at nonzero seq ----
 void test_rx_window_nonzero_first_seq() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 16;
     net.arq_ordered_delivery = false;
     net.arq_ack_bitmap_bits = 64;
@@ -551,7 +554,7 @@ void test_rx_window_nonzero_first_seq() {
 
 // ---- Test ArqRxWindow: skip old gaps when future seq exceeds RX window ----
 void test_rx_window_skip_ahead() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 4;
     net.arq_ordered_delivery = false;
     net.arq_ack_bitmap_bits = 64;
@@ -591,7 +594,7 @@ void test_rx_window_skip_ahead() {
 
 // ---- Test feedback frames do not create data-window gaps ----
 void test_feedback_frame_skips_data_window() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 64;
     net.arq_ordered_delivery = true;
     net.arq_ack_bitmap_bits = 64;
@@ -634,10 +637,10 @@ void test_feedback_frame_skips_data_window() {
 
 // ---- Test ARQ window is clamped below the 16-bit sequence half-space ----
 void test_window_clamp_sequence_half_space() {
-    NetworkOutputConfig defaults;
+    ArqConfig defaults;
     CHECK(defaults.arq_window_packets == 256, "default ARQ window remains 256");
 
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 65536;
     net.arq_ack_bitmap_bits = 64;
     normalize_arq_config(net);
@@ -675,7 +678,7 @@ void test_seq_helpers() {
 
 // ---- Test TX window with encoded QPSK ----
 void test_tx_window_encoded() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 4;
     net.arq_retransmit_timeout_ms = 100;
     net.arq_max_retries = 0;
@@ -704,7 +707,7 @@ void test_tx_window_encoded() {
 
 // ---- Test drop_abandoned ----
 void test_drop_abandoned() {
-    NetworkOutputConfig net;
+    ArqConfig net;
     net.arq_window_packets = 8;
     net.arq_retransmit_timeout_ms = 50;
     net.arq_max_retries = 2;
@@ -770,7 +773,7 @@ def main():
             "-o",
             str(test_bin),
             str(test_cpp),
-            str(repo_root / "src" / "AsyncLogger.cpp"),
+            str(repo_root / "src" / "runtime" / "AsyncLogger.cpp"),
             "-lfftw3f",
             "-lpthread",
         ]

@@ -18,6 +18,11 @@ description: BS 运行配置参数、取值和作用说明。
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore SDR USB 选 `omnisdr`，共享内存仿真器选 `sim`。 |
+| `radio.timed_burst` | `bool` | `false` | 在 UHD 上启用定时 TDD 突发发送。需要 `uplink.enabled: true` 和 `uplink.duplex_mode: tdd`。接收保持连续。 |
+| `radio.tx_ahead_frames` | `int` / 帧 | `2` | 根据本机接收进度提前 1–32 帧提交发送数据。启动或接收暂停时使用设备时钟。 |
+| `radio.tx_advance_samples` | `int` / 采样点 | `0` | 本机发射链路的固定提前量。从 0 到一帧采样点数减 1，可超过循环前缀长度。 |
+
+使用 `BS_X310_Duplex.yaml` 和 `UE_X310_Duplex.yaml` 时，在两端的 `radio` 下设置 `timed_burst: true` 并重启。50 MS/s 下每帧 115200 点，时长 2.304 ms。BS 每帧只发送前 103680 点。保护间隔和上行窗口保持空闲。调整固定提前量后，重新检查单站直达径位置和 `DUTI` 上行接收窗口。
 
 OmniCore SDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
@@ -211,6 +216,7 @@ ldpc:
 | `sensing.rx_device_args` | `string` | `""` | 默认感知 RX args。 |
 | `sensing.rx_clock_source` | `string` | `""` | 默认感知 RX 时钟源覆盖。 |
 | `sensing.rx_time_source` | `string` | `""` | 默认感知 RX 时间源覆盖。 |
+| `sensing.joint_rx` | `bool` | `false` | 同一台 UHD 设备的多个感知 RX 端口共用一个接收流。 |
 | `sensing.rx_channel_count` | `int` | `1` | 单站感知 RX 通道数；`0` 关闭感知 RX。 |
 | `sensing.rx_channels[]` | `object[]` | 见下表 | 每通道感知 RX 设置。 |
 | `sensing.range_fft_size` | `int` | `1024` | 距离向 FFT 点数。 |
@@ -221,10 +227,33 @@ ldpc:
 | `sensing.on_wire_format` | `string` | `complex_float32` | 感知负载的网络传输格式。 |
 | `sensing.backend_processing_enabled` | `bool` | `false` | 在支持时额外输出后端距离-多普勒、CFAR 和微多普勒处理结果。 |
 | `sensing.enable_mti` | `bool` | `true` | 启动时启用单站动目标显示（MTI）。设为 `false` 可保留静态回波。 |
+| `sensing.mti.mode` | `string` | `tunable` | 主图 MTI。选 `tunable` 在线调节截止频率，选 `custom` 从 YAML 加载固定系数。 |
+| `sensing.mti.cutoff_hz` | `float` | `0.0` | `tunable` 的单边截止频率，单位 Hz，步进 0.1。0 保留原有滤波响应。正值须低于慢时间采样率的一半，最高 52428.5 Hz。 |
+| `sensing.mti.sos` | `list` | — | `custom` 必填 1 至 8 行稳定的实系数二阶节，每行顺序为 `[b0, b1, b2, a0, a1, a2]`，`a0` 非零。 |
 | `sensing.symbol_stride` | `int` | `20` | dense 模式启动时默认 STRD。 |
+| `sensing.capture_bind` | `string` | `127.0.0.1` | 单站 dense 采集控制和数据端口的绑定地址。 |
+| `sensing.capture_port` | `int` | `19640` | 控制端口基址，每个通道占用两个连续端口。设为 `0` 关闭独立 DD 服务。 |
+| `sensing.dd.enabled` | `bool` | `false` | 开启独立微多普勒采集。 |
+| `sensing.dd.mode` | `string` | `burst` | `burst` 完成一幅后刷新，`rolling` 持续滚动。 |
+| `sensing.dd.accelerator` | `string` | `auto` | 自动选择 DD 计算设备，或指定 `cpu`、`gpu`。 |
+| `sensing.dd.frontend_output` | `string` | `range_gate` | 前端模式发送完整 CSI 或 `range_gate` 距离门 IQ。 |
+| `sensing.dd.mti.domain` | `string` | `range_gate` | 对距离门 IQ 或 `csi` 滤波，默认启用，截止频率 30 Hz。 |
+| `iq_recording.enabled` | `bool` | `false` | 启用所选 RD 和 DD 节点的复数 IQ 录制。 |
 | `sensing.frame_decimation` | `int` | `1` | 每 N 个完整感知帧处理并输出 1 帧，范围 `1..1000`；不改变帧内 STRD。上位机 `Frame every N` 可在线设置。 |
 | `sensing.paired_frame_queue_size` | `int` | `64` | 每个感知通道的 RX/TX 帧配对队列容量。 |
 | `sensing.mask_blocks` | 来自 `resource_preview.mask_blocks` | 可选 | 由 resource preview 生成的运行时感知 mask。 |
+
+### UHD 联合接收
+
+在双接收配置中设置 `sensing.joint_rx: true`。同一台设备的通道应使用相同的设备参数字符串和线缆数据格式，并指定不同的 `usrp_channel`。至少一台设备要有两个感知通道。上行通信保留独立接收流，需要单独的 RX 端口。
+
+同组通道共用第一路的 `rx_cpu_core` 和硬件时间戳。每路仍可分别设定天线、增益、处理核和 `alignment`，对齐量可在正负一帧采样数内调整。多台设备分别接收，跨设备时间同步和射频相位校准仍需单独处理。
+
+发生溢出、短读或时间戳跳变时，整组跳过无法凑齐的窗口。下一组完整采样沿用原来的帧号时间轴，并重新开始相干积累。当主钟频率为采样率的整数倍时，BS 按硬件时钟检查恢复后的采样位置。如果偏离原采样网格，BS 只重启受影响的接收组，在至少 50 ms 后的原帧边界开始采样，并检查恢复后的时间戳。已经对齐的接收流直接续收。其他接收错误连续出现三次也会触发该组重启。
+
+BS 以各联合接收组中最新的完整硬件帧边界为准，按 `radio.tx_ahead_frames` 提前提交下行数据。连续下行和定时 TDD 都使用这个设置。每路的 `alignment` 和处理队列延迟不改变发射帧边界。启动时读取设备时钟。接收暂停时，BS 根据单调时钟经过的时间向前推算最近的硬件时间戳，每 100 ms 重新读取一次设备时钟。接收进度追上后继续跟随接收时间。
+
+发射欠载或迟发后，BS 跳过已错过的发送时隙，在后续帧边界重新定时发射。感知和上行通信接收流保持运行。如果接收暂停期间又发生发射错误，BS 会短暂等待接收恢复再排发，最长等到下一次 100 ms 时钟检查。开启 `radio.timed_burst` 时，各有效发送窗口仍按固定提前量发送。
 
 ### `sensing.rx_channels[]` 字段
 

@@ -17,6 +17,10 @@ python3 scripts/plot_sensing_fast.py
 
 # UE 双站感知
 python3 scripts/plot_bi_sensing_fast.py
+
+# sensing.backend_processing_enabled: true
+python3 scripts/plot_backend_sensing.py
+python3 scripts/plot_backend_bi_sensing.py
 ```
 
 如果窗口能打开但没有数据，先检查 YAML 中的感知输出开关、IP/端口和后端日志，而不是重复启动查看器。

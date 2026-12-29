@@ -204,6 +204,25 @@ void test_sensing_ls() {
 }
 
 void test_mti_history() {
+    // Odd widths and odd batch tails must leave padding and the next batch's state intact.
+    constexpr size_t columns = 257, pitch = 267, rows = 101;
+    AlignedVector data(rows * pitch, {37, 19});
+    for (size_t i = 0; i < rows; ++i)
+        for (size_t k = 0; k < columns; ++k)
+            data[i * pitch + k] = {float(std::sin(i * .2 + k)), float(std::cos(k * .1 - i))};
+    auto whole = data;
+    MTIFilter batch(pitch), split(pitch);
+    batch.apply(whole, columns, rows);
+    for (size_t i = 0; i < rows; ++i) {
+        AlignedVector row(data.begin() + i * pitch, data.begin() + (i + 1) * pitch);
+        split.apply(row, columns, 1);
+        for (size_t k = 0; k < pitch; ++k) {
+            require(std::abs(row[k] - whole[i * pitch + k]) < 1e-5f, "MTI split-batch state mismatch");
+            if (k >= columns)
+                require(row[k] == data[i * pitch + k], "MTI modified row padding");
+        }
+    }
+
     SensingProcessor used({64, 64, 2, 2});
     SensingProcessor fresh({64, 64, 2, 2});
     const auto symbols = frame(3.0f).rx_symbols;

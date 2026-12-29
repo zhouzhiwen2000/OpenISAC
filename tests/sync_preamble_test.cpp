@@ -1,4 +1,9 @@
 #include "OFDMCore.hpp"
+#include "config/ConfigLoader.hpp"
+#include "timing/DelayWindow.hpp"
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
 
 #include <chrono>
 #include <iostream>
@@ -34,6 +39,29 @@ SyncProcessor::PreambleValidation validate(const AlignedVector& data, size_t pri
 
 int main() {
     try {
+        const auto file =
+            std::filesystem::temp_directory_path() / ("pilot-" + std::to_string(getpid()) + ".yaml");
+        for (auto load : {load_bs_config_from_yaml, load_ue_config_from_yaml}) {
+            Config cfg;
+            for (auto key : {"sync_pos", "pilot_symbol_pos"}) {
+                std::ofstream(file) << "ofdm_frame: {" << key << ": 3}\n";
+                require(load(cfg, file.string()) && cfg.ofdm.pilot_symbol_pos == 3, "ZC index ignored");
+            }
+            std::ofstream(file) << "ofdm_frame: {sync_pos: 3, pilot_symbol_pos: 1}\n";
+            require(!load(cfg, file.string()), "conflicting pilot positions accepted");
+        }
+        std::filesystem::remove(file);
+        Config timing;
+        timing.sync_tracking.delay_adjust_step = 4;
+        timing.ofdm.cp_length = 16;
+        for (int sign : {-1, 1}) {
+            require(!classify_delay(timing, 3 * sign).align && classify_delay(timing, 4 * sign).align,
+                    "alignment threshold");
+            require(!classify_delay(timing, 9 * sign).large && classify_delay(timing, 10 * sign).large,
+                    "reset threshold");
+            const auto edge = classify_delay(timing, 16 * sign);
+            require(edge.beyond_cp && !edge.align, "CP boundary");
+        }
         const auto zc = time_symbol(generate_zc_freq(kFft, 29));
         const auto training = time_symbol(generate_cfo_training_freq(kFft, 16));
         AlignedVector complete(8 * kSymbol, {0, 0});

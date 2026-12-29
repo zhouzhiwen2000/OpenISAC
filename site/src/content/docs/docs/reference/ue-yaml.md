@@ -18,10 +18,15 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
 | `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore SDR USB, or `sim` for the shared-memory simulator. The CPU receive-only XR1710G uses `xr1710g`. |
+| `radio.timed_burst` | `bool` | `false` | Enable timed TDD bursts on UHD. Requires `uplink.enabled: true` and `uplink.duplex_mode: tdd`. RX stays continuous. |
+| `radio.tx_ahead_frames` | `int` / frames | `2` | Submit frames 1–32 periods ahead of local RX progress. The device clock takes over at startup or when RX stalls. |
+| `radio.tx_advance_samples` | `int` / samples | `0` | Fixed advance for the local TX chain, from zero to one sample less than a frame. It can exceed the cyclic prefix. |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | POSIX shared-memory name of the external single-channel host receiver. |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | Required actual source LO, read from the XR1710G controller; not an RF tuning command. |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | Wait for a live host receiver, within 0–3600 seconds. |
 | `radio.xr1710g_pll_command` | `string` | `""` | Optional persistent PLL helper command, executed on the receiver host. Empty uses software NCO; configured uses hardware LO fine correction within ±100 kHz. See setup below. |
+
+With `BS_X310_Duplex.yaml` and `UE_X310_Duplex.yaml`, set `timed_burst: true` under `radio` on both hosts and restart. At 50 MS/s, each frame spans 115200 samples (2.304 ms). The UE sends 10368 samples starting at zero-based offset 104832 and skips TX while muted. Each burst starts earlier by the sum of the fixed advance, `TADV`, and the RX alignment shift. After changing the fixed advance, recalibrate the residual downlink and uplink RF delays for eRTM to avoid double compensation.
 
 For OmniCore SDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
@@ -316,6 +321,10 @@ reuse the same AP request.
 | `sensing.output_mode` | `string` | `dense` | `dense` full-buffer output or `compact_mask` selected-RE output. |
 | `sensing.on_wire_format` | `string` | `complex_float32` | Sensing payload wire format. |
 | `sensing.backend_processing_enabled` | `bool` | `false` | Publish backend RD/CFAR/micro-Doppler sidecars when supported. |
+| `sensing.enable_mti` | `bool` | `true` | Enable bistatic main-spectrum MTI at startup. |
+| `sensing.mti.mode` | `string` | `tunable` | Use `tunable` for live main-spectrum cutoff control or `custom` to load fixed coefficients. |
+| `sensing.mti.cutoff_hz` | `float` | `0.0` | One-sided cutoff in Hz for `tunable`, in 0.1 Hz steps. Zero keeps the original response. Positive values must be below half the slow-time sample rate and at most 52428.5 Hz. |
+| `sensing.mti.sos` | `list` | — | Required in `custom` mode. Supply 1–8 stable real second-order sections as `[b0, b1, b2, a0, a1, a2]` with nonzero `a0`. |
 | `sensing.symbol_stride` | `int` | `20` | Default dense-mode STRD applied at startup. |
 | `sensing.frame_decimation` | `int` | `1` | Process/output one complete sensing frame out of N (`1..1000`), preserving within-frame STRD. Set live with the viewer’s `Frame every N` control. |
 

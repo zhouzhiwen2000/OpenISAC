@@ -100,6 +100,11 @@ sensing:
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
   backend_processing_enabled: false  # true lets backend publish RD/CFAR/MD metadata sidecars
+  enable_mti: true  # Main Delay-Doppler MTI
+  mti:
+    mode: tunable  # tunable or custom, independent of dd.mti
+    cutoff_hz: 0.0  # 0 keeps the original filter. Positive values use a tunable high-pass.
+    # sos: [[0.95, -0.95, 0, 1, -0.9, 0]]  # Required in custom mode
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   frame_decimation: 1  # Process/output one complete sensing frame out of N (1..1000)
 

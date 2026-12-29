@@ -30,8 +30,9 @@ FFT_SIZE = 1024
 
 
 class PdfWindow(DebugPlotWindow):
-    def __init__(self, host: str, port: int, interval_ms: int) -> None:
-        self.x = np.arange(FFT_SIZE)
+    def __init__(self, host: str, port: int, interval_ms: int, size: int = FFT_SIZE) -> None:
+        self.fft_size = size
+        self.x = np.arange(self.fft_size)
         super().__init__(
             title="Channel Delay Profile",
             default_port=port,
@@ -40,7 +41,7 @@ class PdfWindow(DebugPlotWindow):
         )
         self.plot = pg.PlotWidget()
         configure_plot(self.plot, "Channel Delay Profile with Peak Marker", "Power (dB)", "Delay Tap")
-        self.curve = self.plot.plot(self.x, np.zeros(FFT_SIZE), pen=pg.mkPen("#2563eb", width=1.4))
+        self.curve = self.plot.plot(self.x, np.zeros(self.fft_size), pen=pg.mkPen("#2563eb", width=1.4))
         self.peak_line = pg.InfiniteLine(
             pos=0, angle=90, pen=pg.mkPen("#dc2626", width=1.2, style=QtCore.Qt.PenStyle.DashLine)
         )
@@ -56,7 +57,7 @@ class PdfWindow(DebugPlotWindow):
         self.plot_layout.addWidget(self.plot)
 
     def handle_message(self, data: bytes) -> None:
-        expected = FFT_SIZE * np.dtype(np.complex64).itemsize
+        expected = self.fft_size * np.dtype(np.complex64).itemsize
         if len(data) != expected:
             self.status_label.setText(f"Ignored {len(data)} B frame; expected {expected} B")
             return
@@ -65,7 +66,7 @@ class PdfWindow(DebugPlotWindow):
         power = power_db(cdata)
         max_index = int(np.argmax(power))
         max_value = float(power[max_index])
-        adjusted_index = max_index if max_index < FFT_SIZE // 2 else max_index - FFT_SIZE
+        adjusted_index = max_index if max_index < (self.fft_size + 1) // 2 else max_index - self.fft_size
 
         self.curve.setData(self.x, power)
         self.peak_line.setPos(max_index)
@@ -75,9 +76,9 @@ class PdfWindow(DebugPlotWindow):
 
 
 def main() -> None:
-    args = parse_viewer_args("Plot delay-profile debug stream.", DEFAULT_PORT)
+    args = parse_viewer_args("Plot delay-profile debug stream.", DEFAULT_PORT, stream="pdf")
     app = QtWidgets.QApplication([])
-    window = PdfWindow(args.host, args.port, args.interval_ms)
+    window = PdfWindow(args.host, args.port, args.interval_ms, args.config.size if args.config else FFT_SIZE)
     window.resize(1000, 620)
     window.show()
     app.exec()

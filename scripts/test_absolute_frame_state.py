@@ -386,7 +386,7 @@ def main() -> int:
             "-o",
             str(binary),
             str(source),
-            str(repo_root / "src" / "AsyncLogger.cpp"),
+            str(repo_root / "src" / "runtime" / "AsyncLogger.cpp"),
             "-lfftw3f",
             "-lpthread",
         ]

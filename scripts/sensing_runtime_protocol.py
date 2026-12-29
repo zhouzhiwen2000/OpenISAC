@@ -43,6 +43,7 @@ FLAG_BISTATIC = 1 << 4
 FLAG_AGGREGATED_STREAM = 1 << 5
 FLAG_BACKEND_SENSING_PROCESSING = 1 << 6
 FLAG_SENSING_METADATA_SIDECAR = 1 << 7
+FLAG_RD_WINDOWS = 1 << 12
 WIRE_DATA_FORMAT_COMPLEX_FLOAT32 = 0
 WIRE_DATA_FORMAT_COMPLEX_FLOAT16 = 1
 
@@ -93,6 +94,19 @@ class ViewerRuntimeParams:
     sensing_symbol_stride: int = 0
     sensing_subcarrier_stride: int = 0
     frame_decimation: int = 1
+
+    def rd_mti_custom(self) -> bool:
+        return self.flags >> 13 == 0x7FFFF
+
+    def rd_mti_cutoff(self) -> tuple[float, float] | None:
+        """Return (selected Hz, maximum Hz) for MTFC-capable main spectra."""
+        code = self.flags >> 13
+        samples = (self.ofdm_fft_size + self.cp_length) * self.sensing_symbol_stride
+        if not code or self.rd_mti_custom() or samples <= 0 or self.sample_rate_hz <= 0:
+            return None
+        # PARM bits 13..31 hold decihertz plus one. Stay strictly below Nyquist.
+        limit = min(524285, int(np.ceil(5 * self.sample_rate_hz / samples)) - 1)
+        return (code - 1) / 10, max(0, limit) / 10
 
     def is_compact_mask(self) -> bool:
         return bool(self.flags & FLAG_COMPACT_MASK)

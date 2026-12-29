@@ -5,11 +5,11 @@
 //
 // This is the matched TX half of the duplex uplink. It builds a self-contained
 // compact OFDM frame (ZC sync at symbol 0, comb pilots, LDPC-coded payload) using
-// the uplink config derived by make_uplink_config(), then places that frame at
+// the uplink config derived by make_uplink_frame_layout(), then places that frame at
 // the uplink symbol window of the downlink frame period and streams it. The UE
 // can gate the whole uplink waveform to zero until downlink synchronization is locked.
 //
-// It deliberately reuses only the pure DSP primitives from OFDMCore.hpp
+// It deliberately reuses the shared DSP and packet framing primitives
 // (QPSKModulator, generate_zc_freq, LdpcPacketFraming, Scrambler,
 // BitBlockInterleaver) + LDPCCodec — no sensing / AGC / OCXO / control coupling.
 // The uplink runs no active clock/timing loop: it rides the shared radio clock,
@@ -40,7 +40,11 @@
 
 #include "AirFrameTxGate.hpp"
 #include "Common.hpp"
-#include "OFDMCore.hpp"
+#include "UplinkTimingControl.hpp"
+#include "TimedTddTx.hpp"
+#include "dsp/Ofdm.hpp"
+#include "link/PacketFraming.hpp"
+#include "link/Arq.hpp"
 #include "CpuPayloadMapping.hpp"
 
 class UplinkTxEngine {
@@ -52,18 +56,19 @@ private:
     };
 
 public:
-    explicit UplinkTxEngine(const Config& link_cfg)
-        : _link_cfg(link_cfg), _cfg(make_uplink_config(link_cfg)),
-          _duplex(build_duplex_frame_layout(link_cfg)), _layout(build_data_resource_grid_layout(_cfg)),
-          _fft_in(_cfg.ofdm.fft_size), _fft_out(_cfg.ofdm.fft_size),
+    /** @brief The session owns the timing target and must outlive this engine. */
+    UplinkTxEngine(const Config& link_cfg, const UplinkTimingControl& target)
+        : _tadv(target), _link_cfg(link_cfg), _ul_frame(make_uplink_frame_layout(link_cfg)),
+          _duplex(build_duplex_frame_layout(link_cfg)), _layout(build_data_resource_grid_layout(_ul_frame)),
+          _fft_in(_ul_frame.fft_size), _fft_out(_ul_frame.fft_size),
           _period_samples(link_cfg.samples_per_frame()),
           _air_frame_gate(_period_samples, link_cfg.ofdm.num_symbols),
           _window_offset(_duplex.ul_sample_offset(link_cfg)),
           _window_samples(_duplex.ul_sample_count(link_cfg)) {
-        if (_cfg.ofdm.num_symbols < 2) {
+        if (_ul_frame.num_symbols < 2) {
             throw std::runtime_error("UplinkTxEngine: uplink needs >= 2 OFDM symbols (1 sync + data).");
         }
-        if (_window_samples != _cfg.samples_per_frame()) {
+        if (_window_samples != _ul_frame.samples_per_frame()) {
             throw std::runtime_error("UplinkTxEngine: uplink window samples != uplink frame samples.");
         }
         if (_layout.payload_re_count < LdpcPacketFraming::kIdentityControlSymbols) {
@@ -72,10 +77,10 @@ public:
                 ") < kIdentityControlSymbols (" + std::to_string(LdpcPacketFraming::kIdentityControlSymbols) +
                 "); increase uplink data resources so the Identity SIB fits");
         }
-        _zc_seq = generate_zc_freq(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root);
+        _zc_seq = generate_zc_freq(_ul_frame.fft_size, _ul_frame.zc_root);
         // Downlink ARQ uses the uplink only as an ACK feedback carrier. Uplink
         // user-data ARQ will get its own config namespace when added.
-        _arq_feedback_enabled = link_cfg.network_output.arq_enabled;
+        _arq_feedback_enabled = link_cfg.downlink_arq.arq_enabled;
         _arq_enabled = link_cfg.uplink_arq.arq_enabled;
         if (_arq_enabled) {
             _ul_arq_tx.configure(link_cfg.uplink_arq);
@@ -83,7 +88,7 @@ public:
         }
         _build_symbol_templates();
         _ifft_plan = fftwf_plan_dft_1d(
-            static_cast<int>(_cfg.ofdm.fft_size), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
+            static_cast<int>(_ul_frame.fft_size), reinterpret_cast<fftwf_complex*>(_fft_in.data()),
             reinterpret_cast<fftwf_complex*>(_fft_out.data()), FFTW_BACKWARD, FFTW_MEASURE);
         // Deeper queue than the historical depth-2 design: absorb modulation
         // jitter so the TX thread can keep the USRP continuously fed (mirrors
@@ -151,12 +156,8 @@ public:
         return _submitted_restart_epoch.load(std::memory_order_acquire) >= restart_epoch;
     }
 
-    // Runtime-adjustable Timing Advance (samples). Pulls the uplink TX window
-    // earlier on the shared clock so it lands aligned at the BS.
-    std::atomic<int32_t>& timing_advance() { return _timing_advance; }
-    // Relative shift tracking the UE RX alignment (Phase 5).
-    std::atomic<int32_t>& rx_alignment_shift() { return _rx_alignment_shift; }
-    std::atomic<uint64_t>& tx_error_count() { return _tx_error_count; }
+    /** @brief Read the cumulative TX error count for recovery and diagnostics. */
+    uint64_t tx_error_count() const noexcept { return _tx_error_count.load(std::memory_order_relaxed); }
 
     void store_rx_alignment_shift(int32_t shift_samples, uint64_t alignment_id, uint64_t restart_epoch) {
         _rx_alignment_update_id.store(alignment_id, std::memory_order_relaxed);
@@ -254,10 +255,17 @@ public:
     }
     bool waveform_enabled() const { return _waveform_enabled.load(std::memory_order_acquire); }
 
-    const Config& uplink_config() const { return _cfg; }
+    const UplinkFrameLayout& uplink_layout() const { return _ul_frame; }
 
-    // ARQ: access the uplink TX ARQ window for ACK processing from the DL RX side.
-    ArqTxWindow& arq_tx_window() { return _ul_arq_tx; }
+    /** @brief Apply an ACK received on the downlink to outstanding uplink packets. */
+    void process_uplink_ack(const ArqFeedback& ack) {
+        const auto released = _ul_arq_tx.process_ack(ack, arq_now_ms());
+        LOG_G_DEBUG_M(ArqUl) << "[ARQ ACK] base=" << ack.ack_base << " released=" << released;
+    }
+
+    /** @brief Discard outstanding uplink packets when the air timeline changes. */
+    void reset_arq_for_epoch() { _ul_arq_tx.reset(_link_cfg.uplink_arq, 1); }
+
     bool arq_enabled() const { return _arq_enabled; }
     bool arq_feedback_enabled() const { return _arq_feedback_enabled; }
     uint64_t arq_feedback_injected_count() const {
@@ -348,15 +356,15 @@ private:
     }
 
     void _build_symbol_templates() {
-        _symbol_templates.assign(_cfg.ofdm.num_symbols, AlignedVector(_cfg.ofdm.fft_size, {0.0f, 0.0f}));
+        _symbol_templates.assign(_ul_frame.num_symbols, AlignedVector(_ul_frame.fft_size, {0.0f, 0.0f}));
         _payload_subcarrier_indices_flat.clear();
         _payload_subcarrier_indices_flat.reserve(_layout.payload_re_count);
 
         size_t data_symbol_idx = 0;
-        for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
+        for (size_t sym = 0; sym < _ul_frame.num_symbols; ++sym) {
             AlignedVector& tmpl = _symbol_templates[sym];
-            if (is_zc_sync_symbol(_cfg, sym)) {
-                std::memcpy(tmpl.data(), _zc_seq.data(), _cfg.ofdm.fft_size * sizeof(std::complex<float>));
+            if (is_zc_sync_symbol(_ul_frame, sym)) {
+                std::memcpy(tmpl.data(), _zc_seq.data(), _ul_frame.fft_size * sizeof(std::complex<float>));
                 continue;
             }
             const size_t base = _layout.non_pilot_offsets[data_symbol_idx];
@@ -375,8 +383,8 @@ private:
                     tmpl[k] = _zc_seq[k];
                 }
             }
-            for (const size_t k : _cfg.ofdm.pilot_positions) {
-                if (k < _cfg.ofdm.fft_size)
+            for (const size_t k : _ul_frame.pilot_positions) {
+                if (k < _ul_frame.fft_size)
                     tmpl[k] = _zc_seq[k];
             }
             ++data_symbol_idx;
@@ -433,10 +441,7 @@ private:
         }
         const uint32_t idle_seq = _idle_seq.fetch_add(1, std::memory_order_relaxed);
         const LdpcMiniHeader hdr{
-            _cfg.ldpc.profile.version(),
-            LdpcPacketFraming::kFlags,
-            0,
-            0,
+            _link_cfg.ldpc.profile.version(),          LdpcPacketFraming::kFlags, 0, 0,
             static_cast<uint16_t>(idle_seq & 0xFFFFu),
         };
         const size_t begin = data_pool.size();
@@ -520,14 +525,8 @@ private:
             RawUdpPacket* pkt = nullptr;
             // Only read new data if no pending retransmissions (backpressure)
             if (!_arq_enabled || !_ul_arq_tx.has_retransmit_pending(arq_now_ms())) {
-                while (_running.load(std::memory_order_relaxed)) {
-                    pkt = _raw_udp_buffer.consumer_slot();
-                    if (pkt != nullptr)
-                        break;
-                    if (_arq_enabled)
-                        break;
-                    std::this_thread::sleep_for(std::chrono::microseconds(200));
-                }
+                // Poll once so ACKs are drained even when user uplink UDP is idle.
+                pkt = _raw_udp_buffer.consumer_slot();
             }
             if (!_running.load(std::memory_order_relaxed))
                 break;
@@ -680,11 +679,11 @@ private:
                 ? static_cast<uint16_t>(_arq_feedback_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu)
                 : static_cast<uint16_t>(_packet_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu);
         const LdpcMiniHeader hdr{
-            _cfg.ldpc.profile.version(),
+            _link_cfg.ldpc.profile.version(),
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback
                                              : LdpcPacketFraming::kFlags),
             static_cast<uint16_t>(len),
-            _cfg.ldpc.profile.block_field(len),
+            _link_cfg.ldpc.profile.block_field(len),
             frame_seq,
         };
         LdpcPacketFraming::write_control_qpsk(hdr, packet.data());
@@ -781,13 +780,13 @@ private:
         for (size_t i = 0; i < data_pool.size(); ++i)
             _mod_pool[i] = _qpsk_from_int(data_pool[i]);
 
-        const float scale = 1.0f / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size)) / 4.0f;
-        const size_t sym_len = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
+        const float scale = 1.0f / std::sqrt(static_cast<float>(_ul_frame.fft_size)) / 4.0f;
+        const size_t sym_len = _ul_frame.fft_size + _ul_frame.cp_length;
         size_t data_symbol_idx = 0;
-        for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
+        for (size_t sym = 0; sym < _ul_frame.num_symbols; ++sym) {
             std::memcpy(_fft_in.data(), _symbol_templates[sym].data(),
-                        _cfg.ofdm.fft_size * sizeof(std::complex<float>));
-            if (!is_zc_sync_symbol(_cfg, sym)) {
+                        _ul_frame.fft_size * sizeof(std::complex<float>));
+            if (!is_zc_sync_symbol(_ul_frame, sym)) {
                 const size_t begin = _layout.payload_offsets[data_symbol_idx];
                 const size_t end = _layout.payload_offsets[data_symbol_idx + 1];
                 const size_t avail =
@@ -803,12 +802,12 @@ private:
             const auto* __restrict__ src = _fft_out.data();
 // Cyclic prefix (tail of the IFFT body) then the symbol body, scaled.
 #pragma omp simd
-            for (size_t j = 0; j < _cfg.ofdm.cp_length; ++j) {
-                dst[j] = src[_cfg.ofdm.fft_size - _cfg.ofdm.cp_length + j] * scale;
+            for (size_t j = 0; j < _ul_frame.cp_length; ++j) {
+                dst[j] = src[_ul_frame.fft_size - _ul_frame.cp_length + j] * scale;
             }
 #pragma omp simd
-            for (size_t j = 0; j < _cfg.ofdm.fft_size; ++j) {
-                dst[_cfg.ofdm.cp_length + j] = src[j] * scale;
+            for (size_t j = 0; j < _ul_frame.fft_size; ++j) {
+                dst[_ul_frame.cp_length + j] = src[j] * scale;
             }
         }
     }
@@ -864,6 +863,13 @@ private:
         md.start_of_burst = true;
         md.end_of_burst = false;
 
+        TimedTddTx burst(_link_cfg, TimedTddTx::Role::Uplink, _tick_rate, _tx_sample_rate);
+        BurstErrorWindow short_sends;
+        if (burst.enabled) {
+            LOG_G_INFO_M(Config) << "[UL-TX] UHD timed TDD: UL samples=" << burst.active_samples()
+                                 << ", ahead_frames=" << _link_cfg.radio.tx_ahead_frames
+                                 << ", advance_samples=" << _link_cfg.radio.tx_advance_samples;
+        }
         long long period_ticks = 0;
         long long next_ticks = 0;
         int64_t applied_shift_samples = 0;
@@ -887,7 +893,8 @@ private:
                 eob_md.end_of_burst = true;
                 eob_md.has_time_spec = false;
                 try {
-                    _tx_stream->send(&_eob_sample, 0, eob_md, kUplinkTxSendTimeoutSec);
+                    if (!burst.enabled)
+                        _tx_stream->send(&_eob_sample, 0, eob_md, kUplinkTxSendTimeoutSec);
                 } catch (const std::exception& e) {
                     if (LOG_MOD_ON(UlTx)) {
                         LOG_RT_WARN_M(UlTx)
@@ -914,6 +921,10 @@ private:
                         << "[UL-TX] timed restart dropped " << dropped_periods << " queued transmit periods";
                 }
                 active_restart_epoch = _scheduled_restart_epoch.load(std::memory_order_acquire);
+                // A muted UE cannot send until RX reacquires. Acknowledge the armed grid
+                // so the RX worker can start without waiting for a dummy TX packet.
+                if (burst.enabled)
+                    _submitted_restart_epoch.store(active_restart_epoch, std::memory_order_release);
                 recovery_log_periods_remaining = 8;
                 if (LOG_MOD_ON(UlTx)) {
                     LOG_RT_WARN_M(UlTx) << "[UL-TX] timed TX restart scheduled at "
@@ -936,6 +947,11 @@ private:
                 }
             }
 
+            if (burst.enabled && !burst.wait(*_tx_stream, next_ticks, [&] {
+                    return !_running.load(std::memory_order_relaxed) ||
+                           _restart_requested.load(std::memory_order_acquire);
+                }))
+                continue;
             uint64_t gate_generation = _air_frame_gate.generation();
             AirFrameIdentity expected_identity =
                 _use_timed_tx ? _air_frame_gate.identity_for_grid_ticks(
@@ -1014,10 +1030,11 @@ private:
             // Final send commit is serialized with stamp/generation updates.
             // Keep a rejected queue head in place; the next slot iteration will
             // either discard it as stale or match it against the refreshed grid.
+            const int32_t rx_alignment_shift_samples = _rx_alignment_shift.load(std::memory_order_acquire);
             if (selected_period != nullptr) {
-                const AirFrameTxGate::GateSnapshot commit = _air_frame_gate.validate_for_send(
-                    selected_period->identity, selected_period->generation, next_ticks,
-                    _rx_alignment_shift.load(std::memory_order_acquire), _use_timed_tx);
+                const AirFrameTxGate::GateSnapshot commit =
+                    _air_frame_gate.validate_for_send(selected_period->identity, selected_period->generation,
+                                                      next_ticks, rx_alignment_shift_samples, _use_timed_tx);
                 gate_generation = commit.generation;
                 expected_identity = commit.expected;
                 if (commit.decision != AirFrameTxGate::Decision::Match) {
@@ -1059,8 +1076,7 @@ private:
                     << ", holds=" << _gate_hold_count.load(std::memory_order_relaxed);
             }
 
-            const int32_t timing_advance_samples = _timing_advance.load(std::memory_order_relaxed);
-            const int32_t rx_alignment_shift_samples = _rx_alignment_shift.load(std::memory_order_acquire);
+            const int32_t timing_advance_samples = _tadv.samples();
             const uint64_t rx_alignment_id = _rx_alignment_update_id.load(std::memory_order_relaxed);
             const uint64_t rx_alignment_restart_epoch =
                 _rx_alignment_restart_epoch.load(std::memory_order_relaxed);
@@ -1079,12 +1095,26 @@ private:
                     static_cast<uint32_t>(AirFrameClock::ota_epoch32(timing_identity.timeline_epoch)),
                     timing_identity.frame_seq, gate_generation, timing_advance_samples,
                     rx_alignment_shift_samples,
-                    /*continuous_stream=*/!first,
+                    /*continuous_stream=*/!burst.enabled && !first,
                     /*boundary_shift_pending=*/
-                    !first && target_shift_samples != applied_shift_before);
+                    !burst.enabled && !first && target_shift_samples != applied_shift_before);
             }
 
-            if (_use_timed_tx) {
+            SendResult result{};
+            if (burst.enabled) {
+                md = {};
+                if (has_frame && _waveform_enabled.load(std::memory_order_acquire) &&
+                    !_restart_requested.load(std::memory_order_acquire)) {
+                    result.expected_samples = burst.active_samples();
+                    result.sent_samples =
+                        burst.send(*_tx_stream, period_src.data(), period_src.size(), next_ticks,
+                                   target_shift_samples, md, kUplinkTxSendTimeoutSec);
+                    result.complete = result.sent_samples == result.expected_samples;
+                    if (result.complete)
+                        applied_shift_samples = target_shift_samples;
+                }
+                next_ticks += period_ticks;
+            } else if (_use_timed_tx) {
                 if (first) {
                     // A new burst can use timed metadata for the initial alignment.
                     // Later periods omit timed metadata; sample-count changes
@@ -1104,10 +1134,11 @@ private:
                 md.start_of_burst = first;
             }
 
-            const SendResult result =
-                _send_period_with_stream_shift(period_src, md, target_shift_samples, applied_shift_samples);
+            if (!burst.enabled)
+                result = _send_period_with_stream_shift(period_src, md, target_shift_samples,
+                                                        applied_shift_samples);
             if (LOG_MOD_ON(Recovery)) {
-                const bool log_period = first || recovery_log_periods_remaining > 0 ||
+                const bool log_period = (first && !burst.enabled) || recovery_log_periods_remaining > 0 ||
                                         target_shift_samples != last_logged_target_shift ||
                                         rx_alignment_id != last_logged_alignment_id || !result.complete ||
                                         !has_frame;
@@ -1140,7 +1171,8 @@ private:
                 }
             }
             if (!result.complete && _running.load(std::memory_order_relaxed)) {
-                _tx_error_count.fetch_add(1, std::memory_order_relaxed);
+                if (!burst.enabled || short_sends.restart())
+                    _tx_error_count.fetch_add(1, std::memory_order_relaxed);
                 LOG_RT_WARN_M(UlTx) << "[UL-TX] short send; dropping "
                                     << (result.expected_samples - result.sent_samples) << " unsent samples"
                                     << (has_frame ? "" : " (blank period)") << " due to underflow";
@@ -1160,6 +1192,8 @@ private:
                 _air_frame_gate.advance_claim_past(expected_identity, gate_generation);
             }
         }
+        if (burst.enabled)
+            return;
         radio::TxMetadata eob_md;
         eob_md.start_of_burst = false;
         eob_md.end_of_burst = true;
@@ -1174,7 +1208,7 @@ private:
     };
 
     int64_t _target_shift_samples() const {
-        return static_cast<int64_t>(_timing_advance.load(std::memory_order_relaxed)) +
+        return static_cast<int64_t>(_tadv.samples()) +
                static_cast<int64_t>(_rx_alignment_shift.load(std::memory_order_relaxed));
     }
 
@@ -1264,7 +1298,7 @@ private:
             return 0;
         }
         // Submit a hardware period in one call so a short return reaches the recovery path.
-        if (!radio_is_sim(_cfg)) {
+        if (!radio_is_sim(_link_cfg)) {
             return _tx_stream->send(data, sample_count, first_md, kUplinkTxSendTimeoutSec);
         }
 
@@ -1348,9 +1382,10 @@ private:
         return result;
     }
 
+    const UplinkTimingControl& _tadv;
     const Config _link_cfg;
-    const Config _cfg; // derived uplink (sub)frame config
-    const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
+    const UplinkFrameLayout _ul_frame; // derived uplink (sub)frame config
+    const DigitalModulation _payload_modulation{_link_cfg.modulation.scheme};
     const DuplexFrameLayout _duplex;
     const DataResourceGridLayout _layout;
 
@@ -1376,7 +1411,7 @@ private:
     AlignedVector _tx_frame_buffer;    // frame plus up to one frame of timing padding
     AlignedVector _blank_period_frame; // zeros; injected when period queue is empty
 
-    CpuPayloadEncoder _payload_encoder{_cfg.ldpc, _payload_modulation};
+    CpuPayloadEncoder _payload_encoder{_link_cfg.ldpc, _payload_modulation};
     std::atomic<uint32_t> _packet_seq{0};
     std::atomic<uint32_t> _idle_seq{0};
     SPSCRingBuffer<AlignedIntVector> _packet_buffer{256};
@@ -1407,7 +1442,6 @@ private:
     radio::TimeSpec _start_time{0.0};
     double _tick_rate = 0.0;
     double _tx_sample_rate = 0.0;
-    std::atomic<int32_t> _timing_advance{0};
     std::atomic<int32_t> _rx_alignment_shift{0};
     std::atomic<uint64_t> _rx_alignment_update_id{0};
     std::atomic<uint64_t> _rx_alignment_restart_epoch{0};

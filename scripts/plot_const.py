@@ -22,18 +22,32 @@ except ImportError:
     )
 
 
+if __package__:
+    from .rx_viewer_config import DEFAULT_PILOTS, RxConfig
+else:
+    from rx_viewer_config import DEFAULT_PILOTS, RxConfig
+
+
 DEFAULT_PORT = 12346
 FFT_SIZE = 1024
 SHOW_GUARD_BAND = False
 
-PILOT_INDICES = np.array([571, 631, 692, 752, 812, 872, 933, 993, 29, 89, 150, 210, 270, 330, 391, 451])
+PILOT_INDICES = np.array(DEFAULT_PILOTS)
 ALL_ACTIVE_INDICES = np.concatenate([np.arange(1, 490), np.arange(535, 1024)])
 DATA_INDICES = np.setdiff1d(ALL_ACTIVE_INDICES, PILOT_INDICES)
 GUARD_BAND_INDICES = np.arange(490, 534)
 
 
 class ConstellationWindow(DebugPlotWindow):
-    def __init__(self, host: str, port: int, interval_ms: int) -> None:
+    def __init__(self, host: str, port: int, interval_ms: int, config: RxConfig | None = None) -> None:
+        self.fft_size = config.size if config else FFT_SIZE
+        self.pilots = np.asarray(config.pilots, dtype=int) if config else PILOT_INDICES
+        self.guards = np.asarray(config.excluded, dtype=int) if config else GUARD_BAND_INDICES
+        self.data_bins = (
+            np.setdiff1d(np.arange(self.fft_size), np.union1d(self.guards, self.pilots))
+            if config
+            else DATA_INDICES
+        )
         super().__init__(
             title="OFDM Constellation",
             default_port=port,
@@ -77,25 +91,25 @@ class ConstellationWindow(DebugPlotWindow):
             self.plot.addItem(self.guard_scatter)
         self.plot_layout.addWidget(self.plot)
 
-        self.current_symbol = np.zeros(FFT_SIZE, dtype=np.complex64)
+        self.current_symbol = np.zeros(self.fft_size, dtype=np.complex64)
         self._update_scatter()
 
     def _update_scatter(self) -> None:
-        data_sc = self.current_symbol[DATA_INDICES]
-        pilot_sc = self.current_symbol[PILOT_INDICES]
+        data_sc = self.current_symbol[self.data_bins]
+        pilot_sc = self.current_symbol[self.pilots]
         self.data_scatter.setData(data_sc.real, data_sc.imag)
         self.pilot_scatter.setData(pilot_sc.real, pilot_sc.imag)
         if SHOW_GUARD_BAND:
-            guard_sc = self.current_symbol[GUARD_BAND_INDICES]
+            guard_sc = self.current_symbol[self.guards]
             self.guard_scatter.setData(guard_sc.real, guard_sc.imag)
 
     def handle_message(self, data: bytes) -> None:
-        expected = FFT_SIZE * np.dtype(np.complex64).itemsize
+        expected = self.fft_size * np.dtype(np.complex64).itemsize
         if len(data) != expected:
             self.status_label.setText(f"Ignored {len(data)} B frame; expected {expected} B")
             return
         symbol = np.frombuffer(data, dtype=np.complex64)
-        if symbol.size != FFT_SIZE:
+        if symbol.size != self.fft_size:
             self.status_label.setText(f"Ignored symbol with {symbol.size} bins")
             return
         self.current_symbol = symbol
@@ -103,9 +117,9 @@ class ConstellationWindow(DebugPlotWindow):
 
 
 def main() -> None:
-    args = parse_viewer_args("Plot constellation debug stream.", DEFAULT_PORT)
+    args = parse_viewer_args("Plot constellation debug stream.", DEFAULT_PORT, stream="constellation")
     app = QtWidgets.QApplication([])
-    window = ConstellationWindow(args.host, args.port, args.interval_ms)
+    window = ConstellationWindow(args.host, args.port, args.interval_ms, args.config)
     window.resize(820, 760)
     window.show()
     app.exec()

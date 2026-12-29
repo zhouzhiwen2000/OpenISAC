@@ -15,6 +15,40 @@ common:
     - omnisdr
     - xr1710g
   - type: scalar
+    key: timed_burst
+    kind: bool
+    comment: Use timestamped active TX windows with UHD and TDD uplink enabled
+    default: false
+    optional: true
+    enabled_if:
+      key: radio_backend
+      value: uhd
+  - type: scalar
+    key: tx_ahead_frames
+    kind: int
+    comment: Frame submission lead relative to RX progress (1 to 32 frames)
+    default: 2
+    optional: true
+    enabled_if:
+      - key: radio_backend
+        value: uhd
+      - any:
+          - key: timed_burst
+            value: true
+          - key: sensing.joint_rx
+            value: true
+  - type: scalar
+    key: tx_advance_samples
+    kind: int
+    comment: Fixed local TX advance in samples, from zero to less than a frame
+    default: 0
+    optional: true
+    enabled_if:
+      - key: radio_backend
+        value: uhd
+      - key: timed_burst
+        value: true
+  - type: scalar
     key: xr1710g_shm
     kind: string
     comment: XR1710G host stream POSIX shared-memory name
@@ -781,6 +815,148 @@ bs:
     comment: Number of CUDA modulation pipeline slots
     default: 3
     optional: true
+- title: IQ Recording
+  yaml_key: iq_recording
+  order: 51
+  fields:
+  - type: scalar
+    key: enabled
+    data_key: iq_recording.enabled
+    kind: bool
+    comment: Record selected monostatic complex IQ streams on the BS
+    default: false
+    optional: true
+  - type: scalar
+    key: mode
+    data_key: iq_recording.mode
+    kind: string
+    comment: Use continuous recording, one startup interval, a manual trigger or periodic windows
+    default: continuous
+    optional: true
+    options: [continuous, single, triggered, periodic]
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: duration_ms
+    data_key: iq_recording.duration_ms
+    kind: int
+    comment: Recording window in milliseconds for single, triggered and periodic modes
+    default: 500
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: period_ms
+    data_key: iq_recording.period_ms
+    kind: int
+    comment: Start-to-start interval in milliseconds for periodic recording
+    default: 2000
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: rd_rx
+    data_key: iq_recording.rd_rx
+    kind: bool
+    comment: RD · RX after CP removal
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: rd_csi
+    data_key: iq_recording.rd_csi
+    kind: bool
+    comment: RD · Calibrated CSI
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: rd_mti
+    data_key: iq_recording.rd_mti
+    kind: bool
+    comment: RD · CSI after MTI
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: rd_range
+    data_key: iq_recording.rd_range
+    kind: bool
+    comment: RD · Range IQ (backend FFT)
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: rd_map
+    data_key: iq_recording.rd_map
+    kind: bool
+    comment: RD · Complex map (backend FFT)
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: dd_rx
+    data_key: iq_recording.dd_rx
+    kind: bool
+    comment: DD · RX after CP removal (every symbol)
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: dd_csi
+    data_key: iq_recording.dd_csi
+    kind: bool
+    comment: DD · Unfiltered CSI
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: dd_range
+    data_key: iq_recording.dd_range
+    kind: bool
+    comment: DD · Full range IQ
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: dd_gate
+    data_key: iq_recording.dd_gate
+    kind: bool
+    comment: DD · Gates before MTI
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
+  - type: scalar
+    key: dd_mti
+    data_key: iq_recording.dd_mti
+    kind: bool
+    comment: DD · Gates after MTI
+    default: false
+    optional: true
+    enabled_if:
+      key: iq_recording.enabled
+      value: true
 - title: Sensing
   yaml_key: sensing
   order: 50
@@ -826,6 +1002,16 @@ bs:
     - internal
     - external
     - gpsdo
+  - type: scalar
+    key: joint_rx
+    data_key: sensing.joint_rx
+    kind: bool
+    comment: Share one timed RX streamer across sensing ports on the same UHD device
+    default: false
+    optional: true
+    enabled_if:
+      key: radio_backend
+      value: uhd
   - type: scalar
     key: rx_channel_count
     data_key: sensing.rx_channel_count
@@ -937,7 +1123,7 @@ bs:
     key: backend_processing_enabled
     data_key: sensing.backend_processing_enabled
     kind: bool
-    comment: true lets backend publish RD/CFAR/MD metadata sidecars
+    comment: true computes RD and CFAR on the BS and sends independent micro-Doppler spectra when enabled
     default: false
     optional: true
   - type: scalar
@@ -968,12 +1154,48 @@ bs:
     comment: Enable moving target indication at BS startup
     default: true
     optional: true
+  - type: mapping
+    key: mti
+    data_key: sensing.mti
+    comment: Main MTI. Use tunable with cutoff_hz or custom with sos sections [b0, b1, b2, a0, a1, a2].
+    default:
+      mode: tunable
+      cutoff_hz: 0.0
+    optional: true
   - type: scalar
     key: symbol_stride
     data_key: sensing.symbol_stride
     kind: int
     comment: Default STRD applied at startup before runtime commands
     default: 20
+    optional: true
+  - type: scalar
+    key: capture_port
+    data_key: sensing.capture_port
+    kind: int
+    comment: Base port for DD and IQ control and data, two ports per channel
+    default: 19640
+    optional: true
+  - type: scalar
+    key: capture_bind
+    data_key: sensing.capture_bind
+    kind: string
+    comment: Local address for the capture sockets
+    default: 127.0.0.1
+    optional: true
+  - type: mapping
+    key: dd
+    data_key: sensing.dd
+    comment: Independent micro-Doppler acquisition settings
+    default:
+      enabled: false
+      track_strongest: false
+      cancel_center: false
+      range_window: hamming
+      stft_window: hamming
+      mode: burst
+      accelerator: auto
+      frontend_output: range_gate
     optional: true
   - type: scalar
     key: paired_frame_queue_size
@@ -1873,6 +2095,21 @@ ue:
     kind: int
     comment: Process/output one complete sensing frame out of N (1..1000); preserves STRD and MTI
     default: 1
+    optional: true
+  - type: scalar
+    key: enable_mti
+    data_key: sensing.enable_mti
+    kind: bool
+    comment: Enable bistatic moving target indication at UE startup
+    default: true
+    optional: true
+  - type: mapping
+    key: mti
+    data_key: sensing.mti
+    comment: Main MTI. Use tunable with cutoff_hz or custom with sos sections [b0, b1, b2, a0, a1, a2].
+    default:
+      mode: tunable
+      cutoff_hz: 0.0
     optional: true
   - type: scalar
     key: symbol_stride

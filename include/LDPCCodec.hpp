@@ -6,7 +6,9 @@
 #include <string>
 #include <vector>
 
-#include "Common.hpp"
+#include "AlignedVector.hpp"
+
+struct LdpcDecodeConfig;
 
 /**
  * @brief LDPC Codec Wrapper (custom LDPC5041008 encoder + AFF3CT decoder).
@@ -56,7 +58,7 @@ public:
 
     /** @brief Number of codewords per AFF3CT decode call for the requested LLR precision. */
     size_t decode_batch_size(bool fixed_point) const;
-    /** @brief Check the most recent BG2 syndromes for a range of packet words. */
+    /** @brief Check short or BG2 word syndromes. Long codes defer to the packet's outer decoder. */
     bool words_valid(size_t first, size_t count) const;
     size_t get_K() const;
     size_t get_N() const;

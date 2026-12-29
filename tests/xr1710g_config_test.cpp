@@ -1,3 +1,4 @@
+#include <yaml-cpp/yaml.h>
 #include "Common.hpp"
 #include "Xr1710gBackend.hpp"
 #include <filesystem>
@@ -36,7 +37,7 @@ int main(int argc, char** argv) {
             if (invalid == 2)
                 bad.sync_tracking.hardware_sync = true;
             if (invalid == 3)
-                bad.network_output.arq_enabled = true;
+                bad.downlink_arq.arq_enabled = true;
             if (invalid == 4)
                 bad.downlink.rx_channel = 1;
             if (invalid == 5)

@@ -206,9 +206,13 @@ public:
         if (in_use && eight != (next.usb_iq_bits == 8))
             throw std::invalid_argument("OmniCore SDR TX and RX must use the same USB wire precision");
         next.usb_iq_bits = eight ? 8 : 12;
+        if (dir == OCH_TX && next.sample_rate > 61440000) {
+            args.usb_queue_depth = 24;
+            args.host_buffer_bytes = 4U << 20;
+        }
         if (eight && dir == OCH_TX)
             args.format = OCH_SC8;
-        if (eight) {
+        if (eight && next.sample_rate <= 61440000) {
             next.rx_mask = next.tx_mask = 3;
         } else if (dir == OCH_RX) {
             next.rx_mask = dev->reserve_both_rx ? 3U : mask | dev->reserved[OCH_RX];
@@ -684,9 +688,9 @@ private:
                 _mixers[lane].mix(src, scratch.data(), n);
                 src = scratch.data();
             }
-            Iq8* dst = _wire8.data() + _stream.channels[lane];
+            Iq8* dst = _wire8.data() + (_stream.tx_width == 1 ? 0 : _stream.channels[lane]);
             for (size_t j = 0; j < n; ++j)
-                dst[2 * j] = {to_i8(src[j].real()), to_i8(src[j].imag())};
+                dst[_stream.tx_width * j] = {to_i8(src[j].real()), to_i8(src[j].imag())};
         }
     }
     template <typename T>
@@ -918,8 +922,9 @@ private:
         check(och_set_time(_dev->handle.get(), ticks, pps), "set hardware time");
     }
     void set_rate(double rate) {
-        if (!(rate >= 2500000 && rate <= 61440000))
-            throw std::invalid_argument("OmniCore SDR sample rate must be 2.5..61.44 MS/s");
+        const auto limit = _dev->info.max_sample_rate ? _dev->info.max_sample_rate : 61440000U;
+        if (!(rate >= 2500000 && rate <= limit))
+            throw std::invalid_argument("OmniCore SDR sample rate outside device limits");
         if (rate != master_clock_rate()) {
             _dev->update([&](auto& c) { c.sample_rate = static_cast<uint32_t>(std::llround(rate)); });
             if (rate != master_clock_rate())

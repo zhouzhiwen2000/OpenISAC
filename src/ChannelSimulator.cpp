@@ -1,3 +1,4 @@
+#include <yaml-cpp/yaml.h>
 // ChannelSimulator — the simulated "air" for running UHD_OFDM without USRP.
 //
 // Reads the same YAML config as BS. Creates the shared-memory rings

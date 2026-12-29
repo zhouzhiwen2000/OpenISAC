@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <fftw3.h>
 #include <iostream>
 #include <vector>
@@ -19,13 +20,20 @@
 #include <unistd.h>
 #include <Common.hpp>
 #include "AirFrameTxGate.hpp"
-#include "TxBurstRecovery.hpp"
-#include "CpuPayloadMapping.hpp"
+#include "TimedTddTx.hpp"
+#include "runtime/DownlinkTx.hpp"
+#include "link/DownlinkEncoder.hpp"
 #include "MeasurementCsv.hpp"
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
+#include "sensing/SensingCommands.hpp"
+#include "link/Arq.hpp"
+#include "link/ErtmTimingPayload.hpp"
+#include "runtime/FftwWisdom.hpp"
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
+#include "radio/CommunicationRx.hpp"
+#include "UplinkTimingControl.hpp"
 #include <functional>
 #include <unordered_map>
 #include <memory>
@@ -77,7 +85,7 @@ public:
           _data_packet_pool(
               64, []() { return AlignedIntVector(); },
               std::max<size_t>(64, cfg.downlink_pipeline.data_packet_buffer_size +
-                                       cfg.network_output.arq_window_packets + 64)),
+                                       cfg.downlink_arq.arq_window_packets + 64)),
           _circular_buffer(cfg.downlink_pipeline.tx_circular_buffer_size),
           _data_packet_buffer(cfg.downlink_pipeline.data_packet_buffer_size),
           _data_packet_ingest_ts(cfg.downlink_pipeline.data_packet_buffer_size),
@@ -115,11 +123,13 @@ public:
                      : (_cfg.measurement.measurement_output_dir + "/bs_measurement_summary.csv"));
         }
         const CompactSensingMaskAnalysis compact_mask_analysis = analyze_compact_sensing_mask(_cfg);
+        _shared_sensing_cfg.micro_doppler_enabled = false;
         _shared_sensing_cfg.frame_decimation = cfg.sensing.frame_decimation;
         _shared_sensing_cfg.sensing_symbol_stride = compact_mask_analysis.local_delay_doppler_supported
                                                         ? compact_mask_analysis.implicit_symbol_stride
                                                         : cfg.sensing.symbol_stride;
         _shared_sensing_cfg.enable_mti = cfg.sensing.enable_mti;
+        _shared_sensing_cfg.mti_cutoff_decihz = cfg.sensing.rd_mti.decihz;
         _shared_sensing_cfg.skip_sensing_fft = true;
         _shared_sensing_cfg.generation = 1;
         _shared_sensing_cfg.apply_symbol_index = 0;
@@ -209,13 +219,13 @@ public:
 
         // Downlink ARQ: BS owns the DL TX window. The uplink path only carries
         // UE ACK feedback until a separate uplink ARQ namespace is added.
-        _arq_enabled = _cfg.network_output.arq_enabled;
+        _arq_enabled = _cfg.downlink_arq.arq_enabled;
         if (_arq_enabled) {
-            _dl_arq_tx.configure(_cfg.network_output);
+            _dl_arq_tx.configure(_cfg.downlink_arq);
             _dl_arq_tx.set_direction(0); // downlink
-            LOG_G_INFO_M(Arq) << "[BS ARQ] enabled: window=" << _cfg.network_output.arq_window_packets
-                              << " rto=" << _cfg.network_output.arq_retransmit_timeout_ms << "ms"
-                              << " max_retries=" << _cfg.network_output.arq_max_retries;
+            LOG_G_INFO_M(Arq) << "[BS ARQ] enabled: window=" << _cfg.downlink_arq.arq_window_packets
+                              << " rto=" << _cfg.downlink_arq.arq_retransmit_timeout_ms << "ms"
+                              << " max_retries=" << _cfg.downlink_arq.arq_max_retries;
         }
         if (_cfg.uplink_arq.arq_enabled) {
             _ul_arq_rx.configure(_cfg.uplink_arq);
@@ -290,10 +300,10 @@ public:
             _aggregated_sensing_sender->start();
         }
         for (auto& ch : _sensing_channels) {
-            ch->start(_start_time);
+            ch->start_lane(_start_time);
         }
+        _joint_rx_workers.start(_start_time, _running);
 
-        _bs_dl_ul_timing_diff.store(_cfg.uplink.bs_dl_ul_timing_diff, std::memory_order_relaxed);
         log_duplex_summary(_cfg, "BS");
         if (_duplex_layout.mode == DuplexMode::TDD && _duplex_layout.uplink_enabled) {
             LOG_G_INFO_M(Radio) << "[BS] TDD downlink blanking symbols [" << _duplex_layout.ul_start << ","
@@ -335,6 +345,7 @@ public:
             _uplink_self_pdf_sender.stop();
         }
 
+        _joint_rx_workers.stop();
         for (auto& ch : _sensing_channels) {
             ch->stop();
         }
@@ -363,6 +374,7 @@ public:
         _circular_buffer.clear();
         _data_packet_ingest_ts.clear();
 
+        _joint_rx_workers.join();
         for (auto& ch : _sensing_channels) {
             ch->join();
         }
@@ -373,6 +385,7 @@ public:
 
 private:
     Config _cfg;
+    UplinkTimingControl _duti{_cfg.uplink.bs_dl_ul_timing_diff};
     const DigitalModulation _payload_modulation{_cfg.modulation.scheme};
     radio::IDevicePtr _tx_dev;        // TX (downlink) radio device, any backend
     radio::IDevicePtr _uplink_rx_dev; // dedicated uplink RX device; null when sharing _tx_dev
@@ -409,7 +422,9 @@ private:
     std::thread _tx_thread;       // TX thread
     std::thread _tx_async_thread; // TX async event monitor
     std::atomic<bool> _tx_async_exit_requested{false};
-    TxAsyncRestartGate _tx_restart_gate;
+    // A joint TX restart takes only a few frames. The old 200 ms cooldown
+    // would suppress a second real underrun after TX has already resumed.
+    TxAsyncRestartGate _tx_restart_gate{_cfg.sensing.joint_rx ? 0 : TxAsyncRestartGate::kDefaultCooldownNs};
 
     radio::TimeSpec _start_time{0.0};
 
@@ -421,8 +436,6 @@ private:
     // Control handler
     ControlCommandHandler _control_handler;
     std::atomic<int64_t> _align_target_channel{-1}; // -1 means all channels
-    std::atomic<int32_t> _bs_dl_ul_timing_diff{0};  // DL/UL timing difference (samples)
-    std::atomic<int64_t> _last_duti_ns{0};          // rate-limit guard for DUTI
     SharedSensingRuntime _shared_sensing_cfg;
     std::mutex _shared_sensing_cfg_mutex;
     const bool _measurement_enabled;
@@ -485,6 +498,7 @@ private:
     DataSender<std::complex<float>, AlignedAlloc> _uplink_self_pdf_sender;
     LatencyAccumulator _latency_accumulator;
     std::vector<std::unique_ptr<SensingChannel>> _sensing_channels;
+    JointRxWorkers _joint_rx_workers;
     std::shared_ptr<AggregatedSensingDataSender> _aggregated_sensing_sender;
     std::shared_ptr<std::atomic<uint64_t>> _shared_batch_reset_symbol =
         std::make_shared<std::atomic<uint64_t>>(0);
@@ -540,12 +554,6 @@ private:
     std::atomic<uint16_t> _arq_dl_last_ack_base{0};
     std::atomic<uint64_t> _arq_dl_last_ack_bitmap{0};
     std::atomic<uint64_t> _arq_dl_last_ack_released{0};
-
-    struct EncodePacketProfile {
-        double header_encode_us{0.0};
-        double payload_encode_us{0.0};
-        double enqueue_us{0.0};
-    };
 
     /** Payload RE left for user/ARQ packets after the per-frame Identity SIB. */
     size_t _effective_payload_re_count() const {
@@ -951,8 +959,9 @@ private:
         auto same_runtime_values = [](const SharedSensingRuntime& lhs, const SharedSensingRuntime& rhs) {
             return lhs.sensing_symbol_stride == rhs.sensing_symbol_stride &&
                    lhs.frame_decimation == rhs.frame_decimation && lhs.enable_mti == rhs.enable_mti &&
-                   lhs.skip_sensing_fft == rhs.skip_sensing_fft && lhs.cfar_enabled == rhs.cfar_enabled &&
-                   lhs.cfar_train_doppler == rhs.cfar_train_doppler &&
+                   lhs.mti_cutoff_decihz == rhs.mti_cutoff_decihz &&
+                   lhs.skip_sensing_fft == rhs.skip_sensing_fft && lhs.windows == rhs.windows &&
+                   lhs.cfar_enabled == rhs.cfar_enabled && lhs.cfar_train_doppler == rhs.cfar_train_doppler &&
                    lhs.cfar_train_range == rhs.cfar_train_range &&
                    lhs.cfar_guard_doppler == rhs.cfar_guard_doppler &&
                    lhs.cfar_guard_range == rhs.cfar_guard_range && lhs.cfar_alpha_db == rhs.cfar_alpha_db &&
@@ -961,9 +970,7 @@ private:
                    lhs.cfar_min_power_db == rhs.cfar_min_power_db &&
                    lhs.cfar_os_rank_percent == rhs.cfar_os_rank_percent &&
                    lhs.cfar_os_suppress_doppler == rhs.cfar_os_suppress_doppler &&
-                   lhs.cfar_os_suppress_range == rhs.cfar_os_suppress_range &&
-                   lhs.micro_doppler_enabled == rhs.micro_doppler_enabled &&
-                   lhs.micro_doppler_range_bin == rhs.micro_doppler_range_bin;
+                   lhs.cfar_os_suppress_range == rhs.cfar_os_suppress_range;
         };
         SharedSensingRuntime snapshot;
         uint64_t next_symbol = 0;
@@ -972,6 +979,10 @@ private:
             std::lock_guard<std::mutex> lock(_shared_sensing_cfg_mutex);
             SharedSensingRuntime updated = _shared_sensing_cfg;
             updater(updated);
+            if (!updated.valid_mti(_cfg)) {
+                LOG_G_WARN_M(Sensing) << "RD MTI cutoff must be below slow-time Nyquist";
+                return;
+            }
             if (same_runtime_values(updated, _shared_sensing_cfg)) {
                 snapshot = _shared_sensing_cfg;
                 duplicate = true;
@@ -1036,7 +1047,7 @@ private:
             _cfg, snapshot.skip_sensing_fft, snapshot.enable_mti, snapshot.cfar_os_rank_percent,
             snapshot.cfar_os_suppress_doppler, snapshot.cfar_os_suppress_range, false, stream_channel_count,
             stream_channel_mask, aggregated_stream, antenna_spacing_m, snapshot.sensing_symbol_stride,
-            snapshot.frame_decimation);
+            snapshot.frame_decimation, snapshot.windows, snapshot.mti_cutoff_decihz);
         return packet;
     }
 
@@ -1070,25 +1081,15 @@ private:
         // DL/UL boundary timing difference (samples) for the BS.
         // uplink RX window, relative to the TX frame anchor. Runtime-adjustable.
         _control_handler.register_command("DUTI", [this](int32_t value) {
-            // Rate-limit so rapid repeated commands don't thrash the framing.
-            const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                    std::chrono::steady_clock::now().time_since_epoch())
-                                    .count();
-            if (now - _last_duti_ns.load(std::memory_order_relaxed) < 50'000'000) {
+            if (!_duti.try_set(value)) {
                 LOG_G_WARN_M(UlRx) << "DUTI rate-limited (<50ms since last); ignored " << value;
                 return;
-            }
-            _last_duti_ns.store(now, std::memory_order_relaxed);
-            _bs_dl_ul_timing_diff.store(value, std::memory_order_relaxed);
-            if (_uplink_rx) {
-                _uplink_rx->dl_ul_timing_diff().store(value, std::memory_order_relaxed);
             }
             LOG_G_INFO_M(UlRx) << "DUTI (DL/UL timing difference) set to " << value << " samples";
         });
         _control_handler.register_request(
             "DUTI", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
-                _control_handler.send_control_status(peer, "DUTI",
-                                                     _bs_dl_ul_timing_diff.load(std::memory_order_relaxed));
+                _control_handler.send_control_status(peer, "DUTI", _duti.samples());
             });
 
         _control_handler.register_command("ALGN", [this](int32_t value) {
@@ -1135,16 +1136,6 @@ private:
             LOG_G_INFO_M(Sensing) << "Received SKIP command: " << (new_skip ? 1 : 0);
         });
 
-        _control_handler.register_command("FDEC", [this](int32_t value) {
-            if (value < 1 || value > 1000) {
-                LOG_G_WARN() << "Ignoring FDEC: expected 1..1000";
-                return;
-            }
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.frame_decimation = static_cast<uint32_t>(value); });
-            LOG_G_INFO() << "Sensing frame decimation requested: " << value;
-        });
-
         _control_handler.register_command("STRD", [this, compact_mask_mode](int32_t value) {
             if (compact_mask_mode) {
                 LOG_G_INFO_M(Sensing) << "Ignoring STRD command in compact_mask sensing mode: stride is "
@@ -1178,78 +1169,8 @@ private:
             LOG_G_INFO_M(Sensing) << "Received MTI command: " << (new_mti ? "Enable" : "Disable");
         });
 
-        _control_handler.register_command("CFEN", [this](int32_t value) {
-            const bool enabled = (value != 0);
-            _schedule_shared_sensing_update(
-                [enabled](SharedSensingRuntime& cfg) { cfg.cfar_enabled = enabled; });
-            LOG_G_INFO_M(Sensing) << "Received CFEN command: " << (enabled ? 1 : 0);
-        });
-
-        _control_handler.register_command("CFTD", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_train_doppler = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFTR", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_train_range = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFGD", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_guard_doppler = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFGR", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_guard_range = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFAL", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_alpha_db = static_cast<float>(value) / 100.0f;
-            });
-        });
-
-        _control_handler.register_command("CFMR", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_min_range_bin = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFDC", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_dc_exclusion_bins = std::max(0, value); });
-        });
-
-        _control_handler.register_command("CFMP", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_min_power_db = static_cast<float>(value) / 100.0f;
-            });
-        });
-        _control_handler.register_command("CFRK", [this](int32_t value) {
-            _schedule_shared_sensing_update([value](SharedSensingRuntime& cfg) {
-                cfg.cfar_os_rank_percent = static_cast<float>(std::clamp(value, 0, 10000)) / 100.0f;
-            });
-        });
-        _control_handler.register_command("CFSD", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_os_suppress_doppler = std::max(0, value); });
-        });
-        _control_handler.register_command("CFSR", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.cfar_os_suppress_range = std::max(0, value); });
-        });
-
-        _control_handler.register_command("MDEN", [this](int32_t value) {
-            const bool enabled = (value != 0);
-            _schedule_shared_sensing_update(
-                [enabled](SharedSensingRuntime& cfg) { cfg.micro_doppler_enabled = enabled; });
-        });
-
-        _control_handler.register_command("MDRB", [this](int32_t value) {
-            _schedule_shared_sensing_update(
-                [value](SharedSensingRuntime& cfg) { cfg.micro_doppler_range_bin = std::max(0, value); });
-        });
+        register_rd_commands(_control_handler,
+                             [this](auto update) { _schedule_shared_sensing_update(std::move(update)); });
 
         _control_handler.register_command("TXGN", [this](int32_t value) {
             if (!_tx_dev || !_tx_dev->supports(radio::Capability::HardwareGain)) {
@@ -1392,8 +1313,7 @@ private:
         tx_stream_args.args["sim_suffix"] = "tx";
         tx_stream_args.channels = {_cfg.downlink.tx_channel};
         _tx_stream = _tx_dev->get_tx_stream(tx_stream_args);
-        LOG_G_INFO_M(Radio) << "TX streamer application frame size: " << _cfg.samples_per_frame()
-                            << " samples per send()";
+        LOG_G_INFO_M(Radio) << "TX frame grid: " << _cfg.samples_per_frame() << " samples per frame";
         if (is_sim) {
             LOG_G_INFO_M(Sensing) << "TX radio backend: SIMULATION (session='" << _cfg.simulation.session
                                   << "', no USRP). Sensing channels: " << _sensing_channels.size();
@@ -1409,8 +1329,8 @@ private:
             additional_sync_devices.push_back(
                 {"BS dedicated uplink RX", _uplink_rx_dev, uplink_rx_time_source});
         }
-        SensingChannel::initialize_rx_and_sync(_cfg, tune_req, _tx_dev, tx_device_args, _sensing_channels,
-                                               additional_sync_devices);
+        radio::initialize_bs_radios(_cfg, tune_req, _tx_dev, tx_device_args, _sensing_channels,
+                                    additional_sync_devices, _joint_rx_workers);
     }
 
     void _init_uplink_rx(const std::string& tx_device_args, const std::string& tx_clock_source,
@@ -1467,10 +1387,9 @@ private:
         radio::StreamArgs ul_rx_args("fc32", _cfg.uplink.rx_wire_format);
         ul_rx_args.args["sim_suffix"] = "rx.ul";
         ul_rx_args.channels = {ul_rx_ch};
-        _uplink_rx = std::make_unique<UplinkRxEngine>(_cfg);
-        _uplink_rx->set_rx_stream(ul_rx_dev->get_rx_stream(ul_rx_args));
+        _uplink_rx = std::make_unique<UplinkRxEngine>(_cfg, _duti);
+        _uplink_rx->set_rx_stream(radio::communication_rx(_cfg, ul_rx_dev->get_rx_stream(ul_rx_args)));
         _uplink_rx->configure_rx_timing(ul_rx_dev->get_rx_rate(ul_rx_ch), ul_rx_dev->master_clock_rate());
-        _uplink_rx->dl_ul_timing_diff().store(_cfg.uplink.bs_dl_ul_timing_diff, std::memory_order_relaxed);
         _uplink_rx->set_bs_frame_provider(
             [this]() { return _next_tx_frame_seq.load(std::memory_order_relaxed); });
         _uplink_rx->set_bs_epoch_provider([this]() {
@@ -1509,44 +1428,19 @@ private:
                            << format_freq_hz(ul_freq) << " Hz on "
                            << (is_sim ? "simulation"
                                       : (shared_tx_device ? "shared TX device" : "dedicated device"))
-                           << ", " << _uplink_rx->uplink_config().ofdm.num_symbols << " UL symbols/frame, "
-                           << "zc_root=" << _uplink_rx->uplink_config().ofdm.zc_root;
+                           << ", " << _uplink_rx->uplink_layout().num_symbols << " UL symbols/frame, "
+                           << "zc_root=" << _uplink_rx->uplink_layout().zc_root;
     }
 
-    size_t _send_frame_once(const std::complex<float>* data, size_t total_samps, radio::TxMetadata md) {
-        if (total_samps == 0) {
-            return 0;
-        }
-
-        // UHD fragments a frame into transport packets internally. Keep the
-        // application boundary at one complete air frame so per-call overhead
-        // cannot starve a full-rate stream. A short UHD return is handled by the
-        // caller as a frame failure; never stitch it with another UHD call.
-        if (!radio_is_sim(_cfg)) {
-            return _tx_stream->send(data, total_samps, md, 2.0);
-        }
-
-        // The simulator uses shared-memory backpressure rather than UHD. Keep
-        // its historical retry behavior so a temporarily full ring does not
-        // turn into a simulated radio underflow.
-        size_t total_sent = 0;
-        while (total_sent < total_samps && _running.load(std::memory_order_relaxed)) {
-            const size_t sent = _tx_stream->send(data + total_sent, total_samps - total_sent, md, 2.0);
-            if (sent == 0) {
-                if (_tx_dev->running())
-                    continue;
-                break;
-            }
-            total_sent += sent;
-            md.start_of_burst = false;
-            md.has_time_spec = false;
-        }
-        return total_sent;
+    size_t _send_frame_once(const std::complex<float>* data, size_t count, radio::TxMetadata md) {
+        return downlink_tx::send_frame(*_tx_stream, _tx_dev.get(), _running, radio_is_sim(_cfg), data, count,
+                                       md);
     }
 
     void _tx_async_event_proc() {
         async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::NonRealtime);
 
+        BurstErrorWindow burst_errors(_cfg);
         while (!_tx_async_exit_requested.load(std::memory_order_relaxed)) {
             if (!_tx_stream) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1583,9 +1477,14 @@ private:
                            : _tx_restart_gate.request(reason);
             };
 
+            if (_cfg.radio.timed_burst && !_cfg.sensing.joint_rx && burst_errors.recover_locally(async_md)) {
+                log_event(LOG_G_WARN_M(Mod));
+                continue;
+            }
             switch (async_md.event_code) {
             case radio::AsyncEvent::BurstAck:
-                log_event(LOG_G_INFO_M(Mod));
+                if (!_cfg.radio.timed_burst)
+                    log_event(LOG_G_INFO_M(Mod));
                 break;
             case radio::AsyncEvent::Underflow:
             case radio::AsyncEvent::UnderflowInPacket:
@@ -1628,13 +1527,7 @@ private:
         } else {
             _cfo_training_seq.clear();
         }
-        _midframe_pilot_seqs.clear();
-        _midframe_pilot_seqs.reserve(_data_resource_layout.midframe_pilot_symbols.size());
-        for (const int sym : _data_resource_layout.midframe_pilot_symbols) {
-            _midframe_pilot_seqs.push_back(generate_midframe_bpsk_pilot_freq(
-                _cfg.ofdm.fft_size, _cfg.ofdm.midframe_pilot_seed, static_cast<size_t>(sym),
-                _cfg.ofdm.pilot_positions, _zc_seq));
-        }
+        _midframe_pilot_seqs = make_midframe_pilot_sequences(_cfg, _data_resource_layout);
     }
 
     std::complex<float> _qpsk_symbol_from_int(int sym) const {
@@ -1745,63 +1638,20 @@ private:
         auto prof_step_start = ProfileClock::now();
         auto prof_step_end = prof_step_start;
 
-        if (!LdpcPacketFraming::payload_len_fits(payload_len)) {
-            static std::atomic<uint64_t> dropped_oversize_count{0};
-            const uint64_t dropped = dropped_oversize_count.fetch_add(1, std::memory_order_relaxed) + 1;
-            if (dropped <= 20 || (dropped % 100) == 0) {
-                LOG_G_WARN_M(Mod) << "Dropping UDP payload because mini-header supports at most "
-                                  << LdpcPacketFraming::max_payload_bytes()
-                                  << " bytes per packet: payload_bytes=" << payload_len
-                                  << ", dropped_packets=" << dropped;
-            }
+        const auto packet_qpsk_symbols = downlink_packet_symbols(_payload_encoder.mapping, payload_len,
+                                                                 _data_resource_layout.payload_re_count);
+        if (!packet_qpsk_symbols)
             return true;
-        }
-
-        const size_t packet_qpsk_symbols = _payload_encoder.mapping.packet_symbols(payload_len);
-        // Capacity is after per-frame Identity SIB reservation.
-        const size_t effective_re = _effective_payload_re_count();
-        if (packet_qpsk_symbols > effective_re) {
-            static std::atomic<uint64_t> dropped_capacity_count{0};
-            const uint64_t dropped = dropped_capacity_count.fetch_add(1, std::memory_order_relaxed) + 1;
-            if (dropped <= 20 || (dropped % 100) == 0) {
-                LOG_G_WARN_M(Mod) << "Dropping UDP payload because one unified LDPC packet exceeds effective "
-                                     "payload RE capacity: "
-                                  << "payload_bytes=" << payload_len << ", qpsk_syms=" << packet_qpsk_symbols
-                                  << ", effective_capacity=" << effective_re
-                                  << " (raw_payload_re=" << _data_resource_layout.payload_re_count
-                                  << ", identity_sib=" << LdpcPacketFraming::kIdentityControlSymbols << ")"
-                                  << ", dropped_packets=" << dropped;
-            }
-            return true;
-        }
 
         AlignedIntVector packet = _data_packet_pool.acquire();
-        packet.clear();
-        packet.resize(LdpcPacketFraming::kControlSymbols);
         const uint16_t frame_seq =
             is_feedback
                 ? static_cast<uint16_t>(_arq_feedback_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu)
                 : static_cast<uint16_t>(_ldpc_packet_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu);
         const uint8_t header_flags =
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback : packet_flags);
-        const LdpcMiniHeader mini_header{
-            _cfg.ldpc.profile.version(),
-            header_flags,
-            static_cast<uint16_t>(payload_len),
-            _cfg.ldpc.profile.block_field(payload_len),
-            frame_seq,
-        };
-        LdpcPacketFraming::write_control_qpsk(mini_header, packet.data());
-        prof_step_end = ProfileClock::now();
-        profile.header_encode_us =
-            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
-
-        prof_step_start = ProfileClock::now();
-        packet.reserve(packet_qpsk_symbols);
-        _payload_encoder.append(payload_data, payload_len, packet);
-        prof_step_end = ProfileClock::now();
-        profile.payload_encode_us =
-            std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
+        encode_downlink_packet(_payload_encoder, payload_data, payload_len, frame_seq, header_flags,
+                               packet_qpsk_symbols, packet, profile, prof_step_start);
 
         if (packet.size() != packet_qpsk_symbols) {
             _data_packet_pool.release(std::move(packet));
@@ -1809,7 +1659,7 @@ private:
         }
 
         const bool should_track_arq = _arq_enabled && track_arq && !is_feedback;
-        const uint16_t arq_seq = mini_header.seq;
+        const uint16_t arq_seq = frame_seq;
         AlignedIntVector arq_copy;
         if (should_track_arq) {
             arq_copy = packet; // copy before moving into the encoded queue
@@ -1899,6 +1749,7 @@ private:
                     _log_arq_profile_if_due("dl_ack_direction_bad", now);
                 } else {
                     released = _dl_arq_tx.process_ack(ack, now);
+                    LOG_G_DEBUG_M(ArqDl) << "[ARQ ACK] base=" << ack.ack_base << " released=" << released;
                 }
                 _arq_dl_acks_received.fetch_add(1, std::memory_order_relaxed);
                 _arq_dl_ack_released_total.fetch_add(released, std::memory_order_relaxed);
@@ -2682,33 +2533,22 @@ private:
                                  << " Hz using tx_rate=" << tx_sample_rate
                                  << " Hz (error=" << frame_tick_error << " ticks)" << std::defaultfloat;
         }
+        TimedTddTx burst(_cfg, TimedTddTx::Role::Downlink, tick_rate, tx_sample_rate);
+        BurstErrorWindow short_sends;
+        if (burst.enabled) {
+            LOG_G_INFO_M(Config) << "[TX] UHD timed TDD: DL samples=" << burst.active_samples()
+                                 << ", ahead_frames=" << _cfg.radio.tx_ahead_frames
+                                 << ", advance_samples=" << _cfg.radio.tx_advance_samples;
+        }
         long long next_frame_ticks = _start_time.to_ticks(tick_rate);
         long long last_scheduled_burst_ticks = next_frame_ticks;
         bool next_frame_starts_burst = true;
         // Held when queue head is for a future air slot (cannot put back on SPSC).
         QueuedTxFrame held_frame;
         bool held_frame_valid = false;
-        constexpr double kTxSubmitLeadSec = 0.25;
-        const long long tx_submit_lead_ticks =
-            std::max<long long>(frame_ticks, static_cast<long long>(std::ceil(kTxSubmitLeadSec * tick_rate)));
+        const downlink_tx::Timing tx_timing{tick_rate, frame_ticks};
         int64_t active_recovery_restart_time_ns = -1;
-
-        auto wait_for_tx_submit_window = [&](long long burst_start_ticks) {
-            if (!_tx_dev->supports(radio::Capability::TimedTx) ||
-                !_tx_dev->supports(radio::Capability::FreeRunningClock)) {
-                return;
-            }
-            while (_running.load(std::memory_order_relaxed)) {
-                const radio::TimeSpec burst_start_time =
-                    radio::TimeSpec::from_ticks(burst_start_ticks, tick_rate);
-                const double wait_s =
-                    (burst_start_time - _tx_dev->time_now()).get_real_secs() - kTxSubmitLeadSec;
-                if (wait_s <= 0.0)
-                    break;
-                std::this_thread::sleep_for(std::chrono::duration<double>(std::min(wait_s, 0.05)));
-            }
-        };
-        wait_for_tx_submit_window(next_frame_ticks);
+        tx_timing.wait_for_submit(_tx_dev.get(), _running, next_frame_ticks);
         tx_profiler.reset_interval();
 
         auto drop_one_queued_frame = [&]() -> bool {
@@ -2719,6 +2559,13 @@ private:
             _frame_pool.release(std::move(dropped_frame.samples));
             return true;
         };
+
+        auto rx_ticks = [&] { return TimedTddTx::rx_ticks(_sensing_channels, _air_clock); };
+        auto joint_clock = [&](bool force_device) {
+            const auto rx = force_device ? -1LL : rx_ticks();
+            return rx >= 0 ? rx : _tx_dev->time_now().to_ticks(tick_rate);
+        };
+        auto cancelled = [&] { return !_running.load(std::memory_order_relaxed); };
 
         auto restart_tx_burst = [&](const char* reason) {
             if (!_tx_dev->supports(radio::Capability::TimedTx) || !_tx_stream || next_frame_ticks <= 0 ||
@@ -2734,14 +2581,33 @@ private:
             eob_md.end_of_burst = true;
             eob_md.has_time_spec = false;
             try {
-                _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, eob_md, 0.1);
+                if (!burst.enabled)
+                    _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, eob_md, 0.1);
             } catch (const std::exception& e) {
                 LOG_RT_WARN_M(Mod) << "[TX] Failed to terminate burst after " << reason << ": " << e.what();
             }
 
-            constexpr double kRestartLeadSec = 1.0;
-            const long long restart_lead_ticks = std::max<long long>(
-                frame_ticks, static_cast<long long>(std::ceil(kRestartLeadSec * tick_rate)));
+            if (burst.follow_rx) {
+                // Leave RX, pairing generations and the air epoch running. Keep
+                // queued future frames. The existing TX gate drops stale slots.
+                const auto rx = burst.recovery_rx(next_frame_ticks, rx_ticks, cancelled);
+                if (cancelled())
+                    return;
+                next_frame_ticks =
+                    burst.restart_from_rx(next_frame_ticks, rx, _tx_dev->time_now().to_ticks(tick_rate));
+                const uint64_t seq = _air_clock.seq_from_ticks(next_frame_ticks);
+                if (seq)
+                    _air_clock.advance_next_seq_past(seq - 1);
+                next_frame_starts_burst = true;
+                active_recovery_restart_time_ns = time_spec_to_ns(
+                    radio::TimeSpec::from_ticks(burst.first_tx_tick(next_frame_ticks), tick_rate));
+                _tx_restart_gate.set_recovery_target_time_ns(active_recovery_restart_time_ns);
+                LOG_RT_WARN_M(Mod) << "[TX] " << reason << " TX-only restart, rx_ticks=" << rx
+                                   << ", target_seq=" << seq
+                                   << ", coalesced=" << _tx_restart_gate.consume_coalesced_count();
+                return;
+            }
+
             size_t dropped_frames = 0;
             uint64_t total_frames_to_skip = 0;
             uint64_t restart_frame_seq = 0;
@@ -2752,14 +2618,9 @@ private:
 
             while (_running.load(std::memory_order_relaxed) && !receivers_armed) {
                 ++arm_attempt;
-                const long long now_ticks = _tx_dev->time_now().to_ticks(tick_rate);
-                const long long target_ticks = serialized_tx_restart_target_ticks(
-                    now_ticks, restart_lead_ticks, last_scheduled_burst_ticks);
-                uint64_t frames_to_skip = 0;
-                if (next_frame_ticks < target_ticks) {
-                    const long long late_ticks = target_ticks - next_frame_ticks;
-                    frames_to_skip = static_cast<uint64_t>((late_ticks + frame_ticks - 1) / frame_ticks);
-                }
+                const auto restart = tx_timing.restart(_tx_dev->time_now().to_ticks(tick_rate),
+                                                       next_frame_ticks, last_scheduled_burst_ticks);
+                const uint64_t frames_to_skip = restart.skipped;
                 total_frames_to_skip += frames_to_skip;
                 for (uint64_t i = 0; i < frames_to_skip; ++i) {
                     if (drop_one_queued_frame()) {
@@ -2767,7 +2628,7 @@ private:
                     }
                 }
 
-                next_frame_ticks += static_cast<long long>(frames_to_skip) * frame_ticks;
+                next_frame_ticks = restart.start;
                 last_scheduled_burst_ticks = next_frame_ticks;
                 restart_frame_seq = _air_clock.seq_from_ticks(next_frame_ticks);
                 new_gen = _air_clock.cancel_and_force_next_seq(restart_frame_seq);
@@ -2794,35 +2655,11 @@ private:
                 }
                 held_frame = QueuedTxFrame{};
 
-                const uint64_t uplink_request_id =
-                    _uplink_rx ? _uplink_rx->request_reacquire(restart_time, restart_frame_seq) : 0;
-                std::vector<uint64_t> sensing_request_ids;
-                sensing_request_ids.reserve(_sensing_channels.size());
-                for (auto& ch : _sensing_channels) {
-                    sensing_request_ids.push_back(ch->request_reacquire(restart_time, restart_frame_seq));
-                }
-
-                const long long arm_deadline_ticks = next_frame_ticks - tx_submit_lead_ticks;
-                bool receiver_failed = false;
-                while (_running.load(std::memory_order_relaxed)) {
-                    receivers_armed = true;
-                    receiver_failed = false;
-                    if (_uplink_rx) {
-                        const auto status = _uplink_rx->reacquire_status(uplink_request_id);
-                        receivers_armed &= status == TimedStreamRestartStatus::Armed;
-                        receiver_failed |= status == TimedStreamRestartStatus::Failed;
-                    }
-                    for (size_t i = 0; i < _sensing_channels.size(); ++i) {
-                        const auto status = _sensing_channels[i]->reacquire_status(sensing_request_ids[i]);
-                        receivers_armed &= status == TimedStreamRestartStatus::Armed;
-                        receiver_failed |= status == TimedStreamRestartStatus::Failed;
-                    }
-                    if (receivers_armed || receiver_failed ||
-                        _tx_dev->time_now().to_ticks(tick_rate) >= arm_deadline_ticks) {
-                        break;
-                    }
-                    std::this_thread::sleep_for(std::chrono::microseconds(100));
-                }
+                const auto status = downlink_tx::arm_receivers(
+                    _uplink_rx.get(), _sensing_channels, restart_time, restart_frame_seq, _running,
+                    [&] { return _tx_dev->time_now().to_ticks(tick_rate) >= restart.arm_deadline; });
+                receivers_armed = status == TimedStreamRestartStatus::Armed;
+                const bool receiver_failed = status == TimedStreamRestartStatus::Failed;
                 if (!receivers_armed && _running.load(std::memory_order_relaxed)) {
                     LOG_RT_WARN_M(Mod)
                         << "[TX] receiver restart arm " << (receiver_failed ? "failed" : "timed out")
@@ -2836,7 +2673,7 @@ private:
             }
             // Match startup behavior: give the new modulation generation time to
             // refill, then submit the timed SOB only inside UHD's lead window.
-            wait_for_tx_submit_window(next_frame_ticks);
+            tx_timing.wait_for_submit(_tx_dev.get(), _running, next_frame_ticks);
             const size_t recovery_prefilled_frames = _circular_buffer.size();
             tx_profiler.reset_interval();
 
@@ -2859,6 +2696,22 @@ private:
                 restart_tx_burst("TIME_ERROR");
             }
 
+            if (burst.follow_rx) {
+                if (!burst.wait_clock(next_frame_ticks, cancelled, joint_clock))
+                    break;
+                // RX may have advanced by several slots during the wait. Retire
+                // even a pending SOB if it missed its slot before submission.
+                if (burst.missed_start(next_frame_ticks)) {
+                    if (active_recovery_restart_time_ns >= 0) {
+                        _tx_restart_gate.finish_recovery(active_recovery_restart_time_ns);
+                        active_recovery_restart_time_ns = -1;
+                    }
+                    _tx_restart_gate.request(TxRestartReason::TimeError);
+                    continue;
+                }
+            } else if (burst.enabled && !burst.wait(*_tx_stream, next_frame_ticks, cancelled)) {
+                break;
+            }
             tx_profiler.observe_queue(_circular_buffer.size());
 
             // Tick schedule is the sole air-frame authority.
@@ -2985,21 +2838,27 @@ private:
                     _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                 }
                 const auto send_token = tx_profiler.begin_send();
-                const size_t sent =
-                    _send_frame_once(frame_to_send.samples.data(), frame_to_send.samples.size(), md);
-                tx_profiler.complete_send(send_token, true, false, frame_to_send.samples.size(), sent,
-                                          air_frame_seq);
+                const auto& samples = frame_to_send.samples;
+                const size_t expected = burst.enabled ? burst.active_samples() : samples.size();
+                size_t sent;
+                if (burst.enabled) {
+                    sent =
+                        burst.send(*_tx_stream, samples.data(), samples.size(), next_frame_ticks, 0, md, 2.0);
+                } else {
+                    sent = _send_frame_once(samples.data(), samples.size(), md);
+                }
+                tx_profiler.complete_send(send_token, true, false, expected, sent, air_frame_seq);
                 if (md.start_of_burst && active_recovery_restart_time_ns >= 0) {
                     _tx_restart_gate.finish_recovery(active_recovery_restart_time_ns);
                     active_recovery_restart_time_ns = -1;
                 }
-                if (sent < frame_to_send.samples.size()) {
+                if (sent < expected) {
                     const bool backend_shutting_down = !_tx_dev->running();
                     if (!backend_shutting_down) {
-                        _tx_restart_gate.request(TxRestartReason::Underflow);
-                        LOG_RT_WARN_M(Mod)
-                            << "TX Underflow: " << (frame_to_send.samples.size() - sent) << " samples"
-                            << ", air_seq=" << air_frame_seq;
+                        if (burst.follow_rx || !burst.enabled || short_sends.restart())
+                            _tx_restart_gate.request(TxRestartReason::Underflow);
+                        LOG_RT_WARN_M(Mod) << "TX Underflow: " << (expected - sent) << " samples"
+                                           << ", air_seq=" << air_frame_seq;
                     }
                 } else if (frame_to_send.symbols) {
                     for (auto& ch : _sensing_channels) {
@@ -3010,14 +2869,17 @@ private:
             } else {
                 const bool blank_for_future = held_frame_valid;
                 const auto send_token = tx_profiler.begin_send();
-                const size_t sent = _send_frame_once(_blank_frame.data(), _blank_frame.size(), md);
-                tx_profiler.complete_send(send_token, false, blank_for_future, _blank_frame.size(), sent,
-                                          air_frame_seq);
+                const size_t sent =
+                    burst.enabled ? 0 : _send_frame_once(_blank_frame.data(), _blank_frame.size(), md);
+                tx_profiler.complete_send(send_token, false, blank_for_future,
+                                          burst.enabled ? 0 : _blank_frame.size(), sent, air_frame_seq);
                 if (md.start_of_burst && active_recovery_restart_time_ns >= 0) {
                     _tx_restart_gate.finish_recovery(active_recovery_restart_time_ns);
                     active_recovery_restart_time_ns = -1;
                 }
-                if (sent < _blank_frame.size() && _tx_dev->running()) {
+                if (!burst.enabled && sent < _blank_frame.size() && _tx_dev->running()) {
+                    if (burst.follow_rx)
+                        _tx_restart_gate.request(TxRestartReason::Underflow);
                     LOG_RT_WARN_HZ_M(Mod, 5) << "[TX profile] blank short send: sent=" << sent << "/"
                                              << _blank_frame.size() << ", air_seq=" << air_frame_seq;
                 }
@@ -3048,7 +2910,8 @@ private:
         md.start_of_burst = false;
         md.end_of_burst = true;
         md.has_time_spec = false;
-        _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, md, 0.1);
+        if (!burst.enabled)
+            _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, md, 0.1);
     }
 };
 

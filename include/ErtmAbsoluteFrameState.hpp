@@ -16,7 +16,9 @@
 #include <utility>
 #include <vector>
 
-#include "OFDMCore.hpp"
+#include "dsp/Ofdm.hpp"
+#include "link/ErtmTimingPayload.hpp"
+#include "BufferPool.hpp"
 
 /**
  * @brief Own eRTM report queue/cache, clear generations and TO publication.

@@ -18,10 +18,15 @@ description: UE 运行配置参数、取值和作用说明。
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `radio.radio_backend` | `string` | `uhd` | 真实 USRP 选 `uhd`，OmniCore SDR USB 选 `omnisdr`，共享内存仿真器选 `sim`，XR1710G 纯接收选 `xr1710g`。 |
+| `radio.timed_burst` | `bool` | `false` | 在 UHD 上启用定时 TDD 突发发送。需要 `uplink.enabled: true` 和 `uplink.duplex_mode: tdd`。接收保持连续。 |
+| `radio.tx_ahead_frames` | `int` / 帧 | `2` | 根据本机接收进度提前 1–32 帧提交发送数据。启动或接收暂停时使用设备时钟。 |
+| `radio.tx_advance_samples` | `int` / 采样点 | `0` | 本机发射链路的固定提前量。从 0 到一帧采样点数减 1，可超过循环前缀长度。 |
 | `radio.xr1710g_shm` | `string` | `/xr1710g-live` | 外部单路主机接收程序的 POSIX 共享内存名称。 |
 | `radio.xr1710g_center_freq` | `float` / Hz | `2442000000` | 必填：从 XR1710G 控制器读取的实际源 LO；此字段不执行射频调谐。 |
 | `radio.xr1710g_attach_timeout_s` | `float` / s | `5` | 等待主机接收服务的时间，范围 0–3600 秒。 |
 | `radio.xr1710g_pll_command` | `string` | `""` | 可选的常驻 PLL 控制命令，在接收电脑执行。留空使用软件 NCO；配置后通过硬件 LO 微调校正 ±100 kHz 内的频偏，见下方接入说明。 |
+
+使用 `BS_X310_Duplex.yaml` 和 `UE_X310_Duplex.yaml` 时，在两端的 `radio` 下设置 `timed_burst: true` 并重启。50 MS/s 下每帧 115200 点，时长 2.304 ms。UE 在第 104832 点（从 0 计数）开始发送 10368 点，失锁静音期间不发送。每次突发的起点同时扣除固定提前量、`TADV` 和接收对齐偏移。调整固定提前量后，重新标定 eRTM 的上下行剩余链路时延，避免重复扣除。
 
 OmniCore SDR 的 USB 驱动安装、通道选择和启动步骤见[配置指南](../../tools-workflows/omnisdr/)。
 
@@ -301,6 +306,10 @@ clock、清空 eRTM 状态或重新建立 TO。若旧 AP 仍处于 Queued/InFlig
 | `sensing.output_mode` | `string` | `dense` | `dense` 完整输出，或 `compact_mask` 选中 RE 输出。 |
 | `sensing.on_wire_format` | `string` | `complex_float32` | 感知负载的网络传输格式。 |
 | `sensing.backend_processing_enabled` | `bool` | `false` | 在支持时额外输出后端距离-多普勒、CFAR 和微多普勒处理结果。 |
+| `sensing.enable_mti` | `bool` | `true` | 启动时启用双站主图 MTI。 |
+| `sensing.mti.mode` | `string` | `tunable` | 主图 MTI。选 `tunable` 在线调节截止频率，选 `custom` 从 YAML 加载固定系数。 |
+| `sensing.mti.cutoff_hz` | `float` | `0.0` | `tunable` 的单边截止频率，单位 Hz，步进 0.1。0 保留原有滤波响应。正值须低于慢时间采样率的一半，最高 52428.5 Hz。 |
+| `sensing.mti.sos` | `list` | — | `custom` 必填 1 至 8 行稳定的实系数二阶节，每行顺序为 `[b0, b1, b2, a0, a1, a2]`，`a0` 非零。 |
 | `sensing.symbol_stride` | `int` | `20` | dense 模式启动时默认 STRD。 |
 | `sensing.frame_decimation` | `int` | `1` | 每 N 个完整感知帧处理并输出 1 帧，范围 `1..1000`；不改变帧内 STRD。上位机 `Frame every N` 可在线设置。 |
 

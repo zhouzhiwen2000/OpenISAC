@@ -8,6 +8,13 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-29 - 独立微多普勒、在线 MTI 和多点 IQ 录制
+
+- 单站微多普勒支持滚动和突发采集、距离门跟踪、主体多普勒补偿和跨窗口连续滤波。前端处理默认接收距离门 IQ。
+- 单站和双站的主图 MTI 支持在线调整截止频率，也可在 YAML 中配置自定义 SOS 系数。输入框和下拉框按 Enter、Tab 或点击别处后提交修改。
+- 支持按通道选择 IQ 录制点并同步触发，独立线程负责写盘。更新 BS、UE 后请同时更新感知查看器。
+- 支持 UHD 定时 TDD 发射、联合接收和接收中断恢复。改进单向业务的 ARQ 确认处理和短码译码校验，新增下行资源规划与接收监视工具。
+
 ## 2026-12-23 - Sionna RT 信道仿真与 NR BG2 载荷编码
 
 - 新增 Sionna RT 在线射线追踪、运动控制及 HDF5 信道录制与回放。可在同一台电脑上运行 BS、UE 和信道仿真器，同步观察通信、单站与双站感知结果。支持仅编译 SIM 后端。

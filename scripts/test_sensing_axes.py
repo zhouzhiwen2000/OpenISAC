@@ -15,7 +15,6 @@ from sensing_physical_axes import (
     doppler_display_units,
     format_doppler_readout,
 )
-from sensing_micro_history import TimestampedSensingHistory
 from sensing_runtime_protocol import (
     FLAG_AGGREGATED_STREAM,
     sensing_history_discontinuous,
@@ -142,39 +141,6 @@ class PhysicalAxesTest(unittest.TestCase):
             for version in (7, 8, 9, 11):
                 invalid = packet[:8] + struct.pack("!I", version) + packet[12:]
                 self.assertIsNone(parse_params_packet(invalid))
-
-    def test_micro_history_survives_decimated_and_dropped_frames(self):
-        p = replace(self.params, sensing_symbol_stride=4, frame_decimation=2)
-        history = TimestampedSensingHistory(32)
-        history.append_frame(np.array([1j, 2j, 3j, 4j]), 100, p)
-        self.assertEqual(history.append_frame(np.array([5j, 6j, 7j, 8j]), 132, p), 4)
-        self.assertEqual(list(history), [1j, 2j, 3j, 4j, 0j, 0j, 0j, 0j, 5j, 6j, 7j, 8j])
-        # Changing decimation alone does not invalidate old observations.
-        history.append_frame([9j], 148, replace(p, frame_decimation=1))
-        self.assertEqual(history[0], 1j)
-        history.append_frame([10j], 156, p)
-        self.assertEqual(list(history)[-3:], [9j, 0j, 10j])
-        history.append_frame([11j], 10**12, p)
-        self.assertEqual(len(history), 32)
-        self.assertEqual(list(history), [0j] * 31 + [11j])
-        history.append_frame([12j], 0, p)
-        self.assertEqual(list(history), [12j])
-        history.append_frame([13j], 4, replace(p, sensing_symbol_stride=8))
-        self.assertEqual(list(history), [13j])
-        history.clear()
-        history.append_frame([14j], 999999, p)
-        self.assertEqual(list(history), [14j])
-
-    def test_gapped_tone_keeps_doppler_frequency(self):
-        p = replace(self.params, sensing_symbol_stride=4)
-        history = TimestampedSensingHistory(1024)
-        # Keep alternate 64-sample CPIs of a bin-centred complex tone.
-        for start in range(0, 1024, 128):
-            t = np.arange(start, start + 64)
-            history.append_frame(np.exp(2j * np.pi * 80 * t / 1024), start * 4, p)
-        spectrum = np.abs(np.fft.fft(np.asarray(history), n=1024))
-        self.assertEqual(int(np.argmax(spectrum)), 80)
-        self.assertEqual(len(history), 960)
 
     def test_optional_monostatic_velocity_carrier(self):
         self.assertIsNone(parse_velocity_carrier_ghz("  "))

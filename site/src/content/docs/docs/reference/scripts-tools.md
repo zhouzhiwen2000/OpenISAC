@@ -17,6 +17,10 @@ python3 scripts/plot_sensing_fast.py
 
 # UE bistatic sensing
 python3 scripts/plot_bi_sensing_fast.py
+
+# sensing.backend_processing_enabled: true
+python3 scripts/plot_backend_sensing.py
+python3 scripts/plot_backend_bi_sensing.py
 ```
 
 If a window opens without data, check the sensing-output switch, IP/port settings, and backend logs before restarting the viewer.

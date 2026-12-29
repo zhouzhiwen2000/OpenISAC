@@ -9,6 +9,7 @@
 #include <string>
 
 #include "LDPCCodec.hpp"
+#include "config/ConfigLoader.hpp"
 #include "LDPC5041008SIMD.hpp"
 
 namespace {

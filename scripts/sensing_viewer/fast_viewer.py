@@ -10,7 +10,6 @@ from pathlib import Path
 import struct
 import datetime
 import scipy.io as sio
-from scipy import fft as cpu_fft
 
 # PyQt6 + PyQtGraph Imports
 from PyQt6 import QtWidgets, QtCore, QtGui
@@ -24,6 +23,9 @@ from sensing_runtime_protocol import (
     AGGREGATE_MAGIC_VERSION,
     CALIBRATE_SYSTEM_RESPONSE_COMMAND,
     CTRL_HEADER,
+    FLAG_BISTATIC,
+    FLAG_ENABLE_MTI,
+    FLAG_RD_WINDOWS,
     PARAMS_COMMAND,
     READY_COMMAND,
     ViewerRuntimeParams,
@@ -50,7 +52,7 @@ from viewer_panel_utils import (
 )
 from viewer_endpoint_store import load_endpoint, save_endpoint, save_settings
 from sensing_plot_axes import SensingPlotAxes
-from sensing_micro_history import TimestampedSensingHistory
+from collections import deque
 from sensing_phase_calibration import estimate_phase_bias_from_samples, normalize_channel_bias_vector
 from sensing_physical_axes import (
     image_bounds_from_centers,
@@ -73,30 +75,38 @@ from sensing_targets import (
     cluster_detected_targets as shared_cluster_detected_targets,
     run_os_cfar_2d as shared_run_os_cfar_2d,
 )
+from sensing_viewer.parameter_wheel import ParameterWheel
+from sensing_viewer.parameter_edit import is_editing, on_blur
+from sensing_viewer.session import ViewerSession
+from sensing_viewer.windows import WINDOWS
+from sensing_viewer.processing import (
+    ProcessingOptions,
+    backend_stream_unsupported,
+    get_rd_window_coherent_gain,
+    hamming_coherent_gain,
+    process_doppler_frequency_input,
+    process_range_doppler_batch,
+)
+from sensing_viewer import backend_frames
 from sensing_viewer.config import default_config, simulation_defaults
 from sensing_viewer.estimation import estimate_bearing, fit_rd_peak
 
 # ====== Backend Detection ======
 from sensing_viewer.array_backend import (
-    HAVE_NUMBA,
-    USE_APPLE_GPU,
-    USE_INTEL_GPU,
     USE_NVIDIA_GPU,
     cp,
-    mx,
-    njit,
-    prange,
     to_cpu_array,
 )
 
-
-_MD_RESULT_UNSET = object()
 
 VIEWER_MODE = os.environ.get("OPENISAC_FAST_VIEWER_MODE", "mono").strip().lower()
 if VIEWER_MODE not in {"mono", "bi"}:
     VIEWER_MODE = "mono"
 VIEWER_CONFIG = default_config(VIEWER_MODE)
 IS_BI_MODE = VIEWER_CONFIG.mode == "bi"
+BACKEND_ROLE = "UE" if IS_BI_MODE else "BS"
+BACKEND_SCRIPT = "plot_backend_bi_sensing.py" if IS_BI_MODE else "plot_backend_sensing.py"
+RAW_SCRIPT = "plot_bi_sensing_fast.py" if IS_BI_MODE else "plot_sensing_fast.py"
 SETTINGS_KEY = VIEWER_CONFIG.settings_key
 DEFAULT_DATA_PORT = VIEWER_CONFIG.default_port
 DEFAULT_CONTROL_PORT = VIEWER_CONFIG.default_control_port
@@ -157,6 +167,7 @@ PENDING_VIEWER_PARAMS = ViewerRuntimeParams(
 )
 
 enable_mti = True
+range_window_kind = doppler_window_kind = "auto"
 enable_range_window = True
 enable_doppler_window = True
 cfar_enabled = False
@@ -225,10 +236,9 @@ ANTENNA_SPACING_M = 42.83e-3
 AGGREGATE_FRAME_QUEUE_SIZE = 20
 
 selected_range_bin = 0
-show_micro_doppler = True
+show_micro_doppler = IS_BI_MODE
 display_channel = 0
 
-running = True
 processing_generation = 0
 
 
@@ -268,49 +278,13 @@ def get_micro_doppler_display_db_range():
     return sanitize_display_db_range(DISPLAY_MD_DB_MIN, DISPLAY_MD_DB_MAX)
 
 
-def _hamming_coherent_gain(length):
-    length = max(1, int(length))
-    cached = _hamming_coherent_gain_cache.get(length)
-    if cached is not None:
-        return cached
-    cached = float(np.mean(np.hamming(length).astype(np.float64, copy=False)))
-    _hamming_coherent_gain_cache[length] = cached
-    return cached
-
-
-def _rd_window(length):
-    # Simulated specular returns can be >40 dB above diffuse echoes.
-    if args.sim_config and length > 3:
-        return np.blackman(length)
-    return np.hamming(length)
-
-
-def get_rd_window_coherent_gain(length, enabled):
-    if not enabled:
-        return 1.0
-    return float(np.mean(_rd_window(length))) if args.sim_config else _hamming_coherent_gain(length)
-
-
-def get_rd_display_amplitude_norm(raw_rows, raw_cols, range_window_active, doppler_window_active):
-    raw_rows = max(1, int(raw_rows))
-    raw_cols = max(1, int(raw_cols))
-    range_window_gain = get_rd_window_coherent_gain(raw_cols, range_window_active)
-    doppler_window_gain = get_rd_window_coherent_gain(raw_rows, doppler_window_active)
-    periodogram_norm = np.sqrt(float(raw_rows) * float(raw_cols))
-    processing_gain_norm = np.sqrt(float(raw_rows) * float(raw_cols))
-    window_gain_norm = range_window_gain * doppler_window_gain
-    # Divide by sqrt(M*K): standard periodogram normalization so the noise power stays unchanged.
-    # Divide by another sqrt(M*K): remove the coherent processing gain from integrating M symbols and K subcarriers.
-    # Finally divide by G_r * G_d: compensate the coherent gain introduced by the range and Doppler windows.
-    norm = periodogram_norm * processing_gain_norm * window_gain_norm
-    return max(float(norm), 1e-12)
-
-
 def get_micro_doppler_display_amplitude_norm(viewer_params, nperseg):
     raw_cols = max(1, int(viewer_params.active_cols))
     range_window_active = enable_range_window and not local_clean_disables_windows()
-    md_window_gain = _hamming_coherent_gain(nperseg)
-    rd_range_window_gain = get_rd_window_coherent_gain(raw_cols, range_window_active)
+    md_window_gain = hamming_coherent_gain(nperseg)
+    rd_range_window_gain = get_rd_window_coherent_gain(
+        raw_cols, range_window_active, bool(args.sim_config), range_window_kind
+    )
 
     # Match the MD STFT amplitude scale to the calibrated RD convention by
     # removing the range coherent gain before the slow-time STFT coherent gain.
@@ -437,19 +411,18 @@ def reset_processing_state():
     global latest_phase_bundle_frame_id, latest_phase_bundle_rd_complex
     next_processing_generation()
     for ch in CHANNELS:
-        with ch.range_time_lock:
-            ch.range_time_data = None
-        with ch.micro_lock:
-            ch.micro_doppler_buffer.clear()
+        if IS_BI_MODE:
+            with ch.micro_lock:
+                ch.micro_doppler_buffer.clear()
         _clear_queue(ch.display_queue, f"CH{ch.ch_id + 1} display queue during processing reset")
         ch.current_display_data = {}
-    _clear_queue(aggregate_frame_queue, "aggregate sensing queue during processing reset")
+    _clear_queue(session.aggregate_frame_queue, "aggregate sensing queue during processing reset")
     with phase_bundle_lock:
         latest_phase_bundle_frame_id = None
         latest_phase_bundle_rd_complex = None
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=f"{VIEWER_CONFIG.mode} sensing viewer (fast)")
     parser.add_argument(
         "--host",
@@ -531,7 +504,17 @@ def parse_args():
         type=Path,
         help="Connect to this local BS/UE simulation YAML with independent viewer settings",
     )
-    return parser.parse_args()
+    parser.add_argument("--title")
+    parser.add_argument("--display-range-bins", type=int)
+    parser.add_argument("--display-doppler-bins", type=int)
+    if not IS_BI_MODE:
+        parser.add_argument(
+            "--capture-port", type=int, help="Base port for independent micro-Doppler and IQ controls"
+        )
+    parser.add_argument(
+        "--backend", action="store_true", help=f"Display {BACKEND_ROLE}-computed RD and metadata"
+    )
+    return parser.parse_args(argv)
 
 
 class ChannelRuntime:
@@ -545,11 +528,9 @@ class ChannelRuntime:
         self.sender_ip = None
         self.sender_lock = threading.Lock()
 
-        self.range_time_data = None
-        self.range_time_lock = threading.Lock()
-
-        self.micro_doppler_buffer = TimestampedSensingHistory(maxlen=BUFFER_LENGTH)
-        self.micro_lock = threading.Lock()
+        if IS_BI_MODE:
+            self.micro_doppler_buffer = deque(maxlen=BUFFER_LENGTH)
+            self.micro_lock = threading.Lock()
 
         self.current_display_data = {}
         self.last_frame_id = None
@@ -559,74 +540,85 @@ class ChannelRuntime:
         self.last_param_error = None
 
 
-args = parse_args()
-sim_settings = {}
-if args.sim_config:
-    import yaml
-
-    config = yaml.safe_load(args.sim_config.read_text())
-    sim_settings = simulation_defaults(config, IS_BI_MODE)
-    SETTINGS_KEY += "_sim"
-    DISPLAY_DOWNSAMPLE = 1
-    DISPLAY_TIMER_INTERVAL_MS = 100
-    network = config["network_output"]
-    args.host = "127.0.0.1"
-    args.port = network["bi_sensing_port" if IS_BI_MODE else "mono_sensing_port"]
-    args.control_port = network["control_port"]
-    args.channels = 1 if IS_BI_MODE else config["sensing"]["rx_channel_count"]
-    args.antenna_spacing_m = config["simulation"].get("array_spacing_m")
-_saved_host, _saved_port = load_endpoint(SETTINGS_KEY, "127.0.0.1", DEFAULT_DATA_PORT)
-_saved_control_port = load_viewer_setting(SETTINGS_KEY, "control_port", DEFAULT_CONTROL_PORT)
-args.port = int(args.port if args.port is not None else _saved_port)
-args.control_port = int(args.control_port if args.control_port is not None else _saved_control_port)
-UDP_PORT = int(args.port)
-LOCAL_CONTROL_PORT = max(0, int(args.local_control_port))
-if args.antenna_spacing_m is not None and args.antenna_spacing_m > 0.0:
-    ANTENNA_SPACING_M = float(args.antenna_spacing_m)
-shared_display_db_min, shared_display_db_max = sanitize_display_db_range(
-    args.display_db_min,
-    args.display_db_max,
-)
-DISPLAY_RD_DB_MIN, DISPLAY_RD_DB_MAX = sanitize_display_db_range(
-    args.delay_doppler_db_min if args.delay_doppler_db_min is not None else shared_display_db_min,
-    args.delay_doppler_db_max if args.delay_doppler_db_max is not None else shared_display_db_max,
-)
-DISPLAY_MD_DB_MIN, DISPLAY_MD_DB_MAX = sanitize_display_db_range(
-    args.micro_doppler_db_min if args.micro_doppler_db_min is not None else shared_display_db_min,
-    args.micro_doppler_db_max if args.micro_doppler_db_max is not None else shared_display_db_max,
-)
-HOST = str(getattr(args, "host", None) or _saved_host or "127.0.0.1").strip() or "127.0.0.1"
-save_endpoint(SETTINGS_KEY, HOST, UDP_PORT)
-save_settings(SETTINGS_KEY, {"control_port": int(args.control_port)})
-initial_channel_count = max(1, int(args.channels))
-CHANNELS = [ChannelRuntime(idx, UDP_PORT, args.control_port) for idx in range(initial_channel_count)]
-if not CHANNELS:
-    CHANNELS = [ChannelRuntime(0, DEFAULT_DATA_PORT, args.control_port)]
-# The backend host is a fixed connect target under ZeroMQ, so every channel's
-# control sender is known up front instead of being discovered from packets.
-for _ch in CHANNELS:
-    _ch.sender_ip = HOST
-
-# ZeroMQ DEALER for the bidirectional control/params channel (commands out,
-# PARM/RDY replies in). Shared across logical channels (one control port).
-CONTROL_ENDPOINT = make_tcp_endpoint(HOST, args.control_port)
-control_socket = make_control_dealer(CONTROL_ENDPOINT, identity=f"{CONTROL_IDENTITY_PREFIX}-{os.getpid()}")
+args = argparse.Namespace(sim_config=None)
+CHANNELS = []
 LOCAL_CONTROL_PORT = 0
-control_socket_lock = threading.Lock()
-control_tx_queue = Queue(maxsize=256)
-connection_generation = 0
-backend_session_generation = 0
-
-aggregate_frame_queue = Queue(maxsize=AGGREGATE_FRAME_QUEUE_SIZE)
-startup_sync_queue = Queue(maxsize=8)
-startup_sync_lock = threading.Lock()
-startup_sync_queued_generation = None
-# Small queue for radio params received in the PARM packet.
-# The receiver thread pushes dicts; the Qt timer drains them on the main thread.
-radio_params_queue = Queue(maxsize=8)
 phase_bundle_lock = threading.Lock()
 latest_phase_bundle_frame_id = None
 latest_phase_bundle_rd_complex = None
+session: ViewerSession | None = None
+
+
+def configure_session(argv=None, *, persist=True) -> ViewerSession:
+    """Resolve CLI and preferences on explicit launch, before opening sockets."""
+    global args, sim_settings, SETTINGS_KEY, DISPLAY_DOWNSAMPLE, DISPLAY_TIMER_INTERVAL_MS
+    global HOST, UDP_PORT, ANTENNA_SPACING_M, CHANNELS, session
+    global DISPLAY_RD_DB_MIN, DISPLAY_RD_DB_MAX, DISPLAY_MD_DB_MIN, DISPLAY_MD_DB_MAX
+    global latest_phase_bundle_frame_id, latest_phase_bundle_rd_complex, display_channel
+    if session is not None and session.running:
+        raise RuntimeError("Close the active viewer session before reconfiguring")
+    SETTINGS_KEY = VIEWER_CONFIG.settings_key
+    DISPLAY_DOWNSAMPLE = VIEWER_CONFIG.display_downsample
+    DISPLAY_TIMER_INTERVAL_MS = 5
+    ANTENNA_SPACING_M = 42.83e-3
+    latest_phase_bundle_frame_id = latest_phase_bundle_rd_complex = None
+    display_channel = 0
+    args = parse_args(argv)
+    if args.backend:
+        SETTINGS_KEY = BACKEND_SCRIPT.removesuffix(".py")
+        DISPLAY_TIMER_INTERVAL_MS = 20
+    sim_settings = {}
+    if args.sim_config:
+        import yaml
+
+        config = yaml.safe_load(args.sim_config.read_text())
+        sim_settings = simulation_defaults(config, IS_BI_MODE)
+        SETTINGS_KEY += "_sim"
+        DISPLAY_DOWNSAMPLE = 1
+        DISPLAY_TIMER_INTERVAL_MS = 100
+        if not IS_BI_MODE and args.capture_port is None:
+            args.capture_port = config["sensing"].get("capture_port", 19640)
+        network = config["network_output"]
+        args.host = "127.0.0.1"
+        args.port = network["bi_sensing_port" if IS_BI_MODE else "mono_sensing_port"]
+        args.control_port = network["control_port"]
+        args.channels = 1 if IS_BI_MODE else config["sensing"]["rx_channel_count"]
+        args.antenna_spacing_m = config["simulation"].get("array_spacing_m")
+    _saved_host, _saved_port = load_endpoint(SETTINGS_KEY, "127.0.0.1", DEFAULT_DATA_PORT)
+    _saved_control_port = load_viewer_setting(SETTINGS_KEY, "control_port", DEFAULT_CONTROL_PORT)
+    args.port = int(args.port if args.port is not None else _saved_port)
+    args.control_port = int(args.control_port if args.control_port is not None else _saved_control_port)
+    UDP_PORT = int(args.port)
+    if args.antenna_spacing_m is not None and args.antenna_spacing_m > 0.0:
+        ANTENNA_SPACING_M = float(args.antenna_spacing_m)
+    shared_display_db_min, shared_display_db_max = sanitize_display_db_range(
+        args.display_db_min,
+        args.display_db_max,
+    )
+    DISPLAY_RD_DB_MIN, DISPLAY_RD_DB_MAX = sanitize_display_db_range(
+        args.delay_doppler_db_min if args.delay_doppler_db_min is not None else shared_display_db_min,
+        args.delay_doppler_db_max if args.delay_doppler_db_max is not None else shared_display_db_max,
+    )
+    DISPLAY_MD_DB_MIN, DISPLAY_MD_DB_MAX = sanitize_display_db_range(
+        args.micro_doppler_db_min if args.micro_doppler_db_min is not None else shared_display_db_min,
+        args.micro_doppler_db_max if args.micro_doppler_db_max is not None else shared_display_db_max,
+    )
+    HOST = str(getattr(args, "host", None) or _saved_host or "127.0.0.1").strip() or "127.0.0.1"
+    if persist:
+        save_endpoint(SETTINGS_KEY, HOST, UDP_PORT)
+        save_settings(SETTINGS_KEY, {"control_port": int(args.control_port)})
+    initial_channel_count = 1 if IS_BI_MODE else max(1, int(args.channels))
+    CHANNELS = [ChannelRuntime(idx, UDP_PORT, args.control_port) for idx in range(initial_channel_count)]
+    if not CHANNELS:
+        CHANNELS = [ChannelRuntime(0, DEFAULT_DATA_PORT, args.control_port)]
+    # The backend host is a fixed connect target under ZeroMQ, so every channel's
+    # control sender is known up front instead of being discovered from packets.
+    for _ch in CHANNELS:
+        _ch.sender_ip = HOST
+    session = ViewerSession(
+        make_tcp_endpoint(HOST, args.control_port), CONTROL_IDENTITY_PREFIX, AGGREGATE_FRAME_QUEUE_SIZE
+    )
+    return session
 
 
 def get_viewer_params(ch):
@@ -641,21 +633,16 @@ def set_viewer_params(ch, viewer_params):
         ch.last_param_error = None
 
 
-def backend_stream_unsupported(viewer_params):
-    return viewer_params.backend_processing() or viewer_params.metadata_sidecar()
-
-
-def warn_unsupported_backend_params(prefix, viewer_params):
-    LOGGER.warning(
-        "%s fast sensing viewer does not support backend sensing output; ignoring stream: %s",
-        prefix,
-        viewer_params.describe(),
-    )
-    print(
-        f"{prefix} Warning: fast sensing viewer does not support backend sensing output; "
-        f"ignoring backend stream until sender returns to local/raw mode. "
-        f"Use plot_backend_sensing.py instead. Params: {viewer_params.describe()}"
-    )
+def stream_mismatch(params):
+    """Explain how to open the advertised stream without changing radio settings."""
+    if args.backend:
+        if not params.is_dense_range_doppler():
+            return f"Raw stream · use {RAW_SCRIPT} or set sensing.backend_processing_enabled: true on {BACKEND_ROLE}"
+        if bool(params.flags & FLAG_BISTATIC) != IS_BI_MODE:
+            return f"Expected {BACKEND_ROLE} data · check the host and ports"
+    elif backend_stream_unsupported(params):
+        return f"Backend RD stream · use {BACKEND_SCRIPT}"
+    return None
 
 
 def warn_unsupported_backend_payload(prefix, kind, frame_id=None):
@@ -663,14 +650,11 @@ def warn_unsupported_backend_payload(prefix, kind, frame_id=None):
     _warn_drop(
         f"unsupported_backend_payload:{kind}",
         1,
-        "%s fast sensing viewer does not support backend output; dropping %s%s",
+        "%s unexpected backend %s%s · use %s",
         prefix,
         kind,
         frame_text,
-    )
-    print(
-        f"{prefix} Warning: fast sensing viewer does not support backend sensing output; "
-        f"dropping backend {kind}{frame_text}. Use plot_backend_sensing.py instead."
+        BACKEND_SCRIPT,
     )
 
 
@@ -690,18 +674,17 @@ def _clear_queue(queue_obj, queue_name="viewer queue"):
 
 
 def _clear_control_tx_queue():
-    _clear_queue(control_tx_queue, "control TX queue")
+    _clear_queue(session.control_tx_queue, "control TX queue")
 
 
 def queue_startup_backend_sync():
-    global startup_sync_queued_generation
-    with startup_sync_lock:
-        generation = (connection_generation, backend_session_generation)
-        if startup_sync_queued_generation == generation:
+    with session.startup_sync_lock:
+        generation = (session.connection_generation, session.backend_session_generation)
+        if session.startup_sync_queued_generation == generation:
             return
         try:
-            startup_sync_queue.put_nowait(generation)
-            startup_sync_queued_generation = generation
+            session.startup_sync_queue.put_nowait(generation)
+            session.startup_sync_queued_generation = generation
         except Full:
             LOGGER.warning("Startup sync queue full; dropping sync request for generation %s", generation)
 
@@ -713,39 +696,37 @@ def _reset_backend_viewer_state():
         ch.current_display_data = {}
         ch.last_param_error = None
         _clear_queue(ch.display_queue)
-        with ch.range_time_lock:
-            ch.range_time_data = None
-        with ch.micro_lock:
-            ch.micro_doppler_buffer.clear()
-    _clear_queue(aggregate_frame_queue)
-    _clear_queue(radio_params_queue)
+        if IS_BI_MODE:
+            with ch.micro_lock:
+                ch.micro_doppler_buffer.clear()
+    _clear_queue(session.aggregate_frame_queue)
+    _clear_queue(session.radio_params_queue)
 
 
 def _invalidate_backend_session():
-    global backend_session_generation, startup_sync_queued_generation
-    with startup_sync_lock:
-        backend_session_generation += 1
-        startup_sync_queued_generation = None
-        _clear_queue(startup_sync_queue, "startup sync queue")
+    with session.startup_sync_lock:
+        session.backend_session_generation += 1
+        session.startup_sync_queued_generation = None
+        _clear_queue(session.startup_sync_queue, "startup sync queue")
     _clear_control_tx_queue()
     _reset_backend_viewer_state()
     LOGGER.info("Backend control connection lost; waiting for fresh parameters and controls")
 
 
 def reconnect_backend(host):
-    global HOST, CONTROL_ENDPOINT, control_socket, connection_generation
+    global HOST
     host = (host or "").strip() or "127.0.0.1"
     new_endpoint = make_tcp_endpoint(host, args.control_port)
     new_socket = make_control_dealer(
         new_endpoint,
         identity=f"{CONTROL_IDENTITY_PREFIX}-{os.getpid()}-{int(time.time() * 1000)}",
     )
-    with control_socket_lock:
-        old_socket = control_socket
+    with session.control_socket_lock:
+        old_socket = session.control_socket
         HOST = host
-        CONTROL_ENDPOINT = new_endpoint
-        control_socket = new_socket
-        connection_generation += 1
+        session.endpoint = new_endpoint
+        session.control_socket = new_socket
+        session.connection_generation += 1
         _clear_control_tx_queue()
         try:
             old_socket.close()
@@ -790,14 +771,13 @@ def _ensure_channel_count(expected_count, reason="auto-detect"):
         _clear_queue(ch.display_queue)
         ch.current_display_data = {}
         ch.last_frame_id = None
-        with ch.range_time_lock:
-            ch.range_time_data = None
-        with ch.micro_lock:
-            ch.micro_doppler_buffer.clear()
+        if IS_BI_MODE:
+            with ch.micro_lock:
+                ch.micro_doppler_buffer.clear()
 
     CHANNELS = new_channels
     display_channel = max(0, min(display_channel, len(CHANNELS) - 1))
-    _clear_queue(aggregate_frame_queue)
+    _clear_queue(session.aggregate_frame_queue)
     with phase_bundle_lock:
         latest_phase_bundle_frame_id = None
         latest_phase_bundle_rd_complex = None
@@ -836,16 +816,16 @@ def _send_control_packet(packet, endpoint, error_prefix):
         LOGGER.warning("%s; no endpoint is available, dropping control packet", error_prefix)
         return False
     try:
-        control_tx_queue.put_nowait((packet, endpoint, error_prefix))
+        session.control_tx_queue.put_nowait((packet, endpoint, error_prefix))
         return True
     except Full:
         try:
-            control_tx_queue.get_nowait()
+            session.control_tx_queue.get_nowait()
             LOGGER.warning("Control TX queue full; dropping oldest queued control packet")
         except Empty:
             pass
         try:
-            control_tx_queue.put_nowait((packet, endpoint, error_prefix))
+            session.control_tx_queue.put_nowait((packet, endpoint, error_prefix))
             return True
         except Exception as e:
             LOGGER.warning("%s; dropping control packet: %s", error_prefix, e)
@@ -860,7 +840,7 @@ def _send_control_packet(packet, endpoint, error_prefix):
 def _flush_control_tx_queue(local_socket):
     while True:
         try:
-            packet, _endpoint, error_prefix = control_tx_queue.get_nowait()
+            packet, _endpoint, error_prefix = session.control_tx_queue.get_nowait()
         except Empty:
             break
         except Exception:
@@ -869,23 +849,23 @@ def _flush_control_tx_queue(local_socket):
             local_socket.send(packet, flags=zmq.NOBLOCK)
         except zmq.Again:
             try:
-                control_tx_queue.put_nowait((packet, _endpoint, error_prefix))
+                session.control_tx_queue.put_nowait((packet, _endpoint, error_prefix))
             except Exception:
                 LOGGER.warning(
                     "%s via %s: send would block and retry queue is full; dropping control packet",
                     error_prefix,
-                    CONTROL_ENDPOINT,
+                    session.endpoint,
                 )
-                print(f"{error_prefix} via {CONTROL_ENDPOINT}: send would block")
+                print(f"{error_prefix} via {session.endpoint}: send would block")
             break
         except Exception as e:
             LOGGER.warning(
                 "%s via %s failed; dropping control packet: %s",
                 error_prefix,
-                CONTROL_ENDPOINT,
+                session.endpoint,
                 e,
             )
-            print(f"{error_prefix} via {CONTROL_ENDPOINT}: {e}")
+            print(f"{error_prefix} via {session.endpoint}: {e}")
 
 
 def send_control_command(cmd_id, value, target_ch_id=None):
@@ -954,28 +934,13 @@ def send_skip_command():
     request_shared_viewer_params()
 
 
-def send_startup_backend_sync(strd_value, mti_enabled, tx_gain_value, rx_gain_value):
-    if IS_BI_MODE:
-        print(
-            f"[CTRL] Syncing startup backend controls: SKIP=1 MTI={1 if mti_enabled else 0} STRD={strd_value}"
-        )
-    else:
-        print(
-            f"[CTRL] Syncing startup backend controls: "
-            f"SKIP=1 MTI={1 if mti_enabled else 0} STRD={strd_value} "
-            f"TXGN={tx_gain_value}dB RXGN={rx_gain_value}dB"
-        )
+def send_startup_backend_sync(strd_value, mti_enabled):
+    """Apply the bistatic viewer's initial UE processing settings."""
     send_skip_command()
     time.sleep(0.02)
     send_mti_command(mti_enabled)
     time.sleep(0.02)
     send_strd_command(strd_value)
-    if IS_BI_MODE or args.sim_config:
-        return
-    time.sleep(0.02)
-    send_tx_gain_command(tx_gain_value)
-    time.sleep(0.02)
-    send_rx_gain_command(rx_gain_value)
 
 
 def _queue_display_frame(ch, frame_item):
@@ -1002,9 +967,9 @@ def _queue_display_frame(ch, frame_item):
 
 
 def _queue_aggregate_frame(frame_id, channel_frames):
-    if aggregate_frame_queue.full():
+    if session.aggregate_frame_queue.full():
         try:
-            aggregate_frame_queue.get_nowait()
+            session.aggregate_frame_queue.get_nowait()
             _warn_drop(
                 "aggregate_queue_oldest",
                 1,
@@ -1014,7 +979,7 @@ def _queue_aggregate_frame(frame_id, channel_frames):
         except Empty:
             pass
     try:
-        aggregate_frame_queue.put_nowait((int(frame_id), channel_frames))
+        session.aggregate_frame_queue.put_nowait((int(frame_id), channel_frames))
     except Full:
         _warn_drop(
             "aggregate_queue_newest",
@@ -1025,17 +990,24 @@ def _queue_aggregate_frame(frame_id, channel_frames):
 
 
 def _handle_viewer_params(target_channels, params, prefix):
-    if params.aggregated_stream():
+    if params.aggregated_stream() and not IS_BI_MODE:
         _ensure_channel_count(params.stream_channel_count, reason="viewer params")
         target_channels = CHANNELS
     for ch in target_channels:
         set_viewer_params(ch, params)
     print(f"{prefix} Viewer params: {params.describe()}")
-    if backend_stream_unsupported(params):
-        warn_unsupported_backend_params(prefix, params)
+    mismatch = stream_mismatch(params)
+    if mismatch:
+        LOGGER.warning("%s %s", prefix, mismatch)
     # Push any radio params the backend provided so the Qt timer can apply them
     # on the main thread (center_freq, sample_rate, antenna_spacing).
-    radio = {"frame_decimation": params.frame_decimation}
+    radio = {"frame_decimation": params.frame_decimation, "stream_mismatch": mismatch}
+    radio["rd_mti_cutoff"] = params.rd_mti_cutoff()
+    radio["rd_mti_custom"] = params.rd_mti_custom()
+    if args.backend:
+        radio["backend_params"] = params
+    elif not IS_BI_MODE:
+        radio["frontend_params"] = params
     if params.center_freq_hz > 0.0:
         radio["center_freq_hz"] = params.center_freq_hz
     if params.sample_rate_hz > 0.0:
@@ -1044,7 +1016,7 @@ def _handle_viewer_params(target_channels, params, prefix):
         radio["antenna_spacing_m"] = params.antenna_spacing_m
     if radio:
         try:
-            radio_params_queue.put_nowait(radio)
+            session.radio_params_queue.put_nowait(radio)
         except Full:
             LOGGER.warning("Radio-parameter queue full; dropping newest parameter update")
 
@@ -1094,22 +1066,22 @@ def _dispatch_aggregate_payload(frame_id_hint, aggregate_payload, viewer_params,
 
 
 def control_receiver():
-    print(f"[CTRL] DEALER connected to {CONTROL_ENDPOINT} for viewer params/control replies")
+    print(f"[CTRL] DEALER connected to {session.endpoint} for viewer params/control replies")
     poller = None
     local_socket = None
     monitor_socket = None
     local_generation = -1
     reconnect_pending = False
-    while running:
+    while session.running:
         try:
             # The DEALER socket is not thread-safe, so this thread owns actual
             # send/recv. UI callbacks enqueue packets instead of touching it.
-            with control_socket_lock:
-                if local_generation != connection_generation:
+            with session.control_socket_lock:
+                if local_generation != session.connection_generation:
                     if monitor_socket is not None:
                         monitor_socket.close(0)
-                    local_socket = control_socket
-                    local_generation = connection_generation
+                    local_socket = session.control_socket
+                    local_generation = session.connection_generation
                     monitor_socket = local_socket.get_monitor_socket(
                         events=zmq.EVENT_CONNECTED | zmq.EVENT_DISCONNECTED,
                     )
@@ -1117,7 +1089,7 @@ def control_receiver():
                     poller = zmq.Poller()
                     poller.register(local_socket, zmq.POLLIN)
                     poller.register(monitor_socket, zmq.POLLIN)
-                    print(f"[CTRL] DEALER connected to {CONTROL_ENDPOINT} for viewer params/control replies")
+                    print(f"[CTRL] DEALER connected to {session.endpoint} for viewer params/control replies")
                 _flush_control_tx_queue(local_socket)
                 events = dict(poller.poll(timeout=20))
                 if monitor_socket in events:
@@ -1137,7 +1109,7 @@ def control_receiver():
         except zmq.Again:
             continue
         except Exception as e:
-            if running:
+            if session.running:
                 LOGGER.warning("Fast viewer control receive failed: %s", e)
                 print(f"[CTRL] Socket error: {e}")
             continue
@@ -1158,7 +1130,8 @@ def control_receiver():
                 params = parse_params_packet(data)
                 if params is not None:
                     _handle_viewer_params(CHANNELS, params, "[CTRL]")
-                    queue_startup_backend_sync()
+                    if IS_BI_MODE and not args.backend and not backend_stream_unsupported(params):
+                        queue_startup_backend_sync()
                 else:
                     _warn_drop(
                         "invalid_params_packet",
@@ -1178,7 +1151,6 @@ def control_receiver():
     try:
         if monitor_socket is not None:
             monitor_socket.close(0)
-        control_socket.close()
     except Exception:
         pass
 
@@ -1211,8 +1183,8 @@ def udp_receiver(port):
         _last_param_retry_t = now
         return True
 
-    while running:
-        if local_generation != connection_generation:
+    while session.running:
+        if local_generation != session.connection_generation:
             if sock is not None:
                 try:
                     sock.close(0)
@@ -1227,14 +1199,14 @@ def udp_receiver(port):
                 continue
             poller = zmq.Poller()
             poller.register(sock, zmq.POLLIN)
-            local_generation = connection_generation
+            local_generation = session.connection_generation
             logged_waiting_for_params = False
             print(f"{STREAM_PREFIX} Subscribed to {STREAM_DESCRIPTION} stream at {endpoint}")
 
         try:
             events = dict(poller.poll(timeout=500))
         except Exception as e:
-            if running:
+            if session.running:
                 LOGGER.warning("%s sensing poll failed: %s", STREAM_PREFIX, e)
                 print(f"{STREAM_PREFIX} Socket error: {e}")
             continue
@@ -1258,6 +1230,17 @@ def udp_receiver(port):
 
             viewer_params = get_viewer_params(CHANNELS[0]) if CHANNELS else PENDING_VIEWER_PARAMS
 
+            if viewer_params.version and stream_mismatch(viewer_params):
+                continue
+            if args.backend and viewer_params.version:
+                frame_counter += 1
+                _queue_aggregate_frame(
+                    *backend_frames.decode_bundle(
+                        data_payload, metadata_payload, viewer_params, frame_id_hint=frame_counter
+                    )
+                )
+                continue
+
             if IS_BI_MODE:
                 if viewer_params.version == 0:
                     _request_params_if_needed(
@@ -1270,7 +1253,7 @@ def udp_receiver(port):
                         STREAM_PREFIX,
                     )
                     continue
-                if metadata_payload is not None or backend_stream_unsupported(viewer_params):
+                if metadata_payload is not None:
                     warn_unsupported_backend_payload(STREAM_PREFIX, "sensing frame")
                     continue
                 if not data_payload:
@@ -1296,8 +1279,7 @@ def udp_receiver(port):
                 )
                 continue
 
-            # This fast viewer does not support backend-side processing output.
-            if metadata_payload is not None or backend_stream_unsupported(viewer_params):
+            if metadata_payload is not None:
                 warn_unsupported_backend_payload(STREAM_PREFIX, "aggregate sensing frame")
                 continue
             if not data_payload:
@@ -1324,377 +1306,22 @@ def udp_receiver(port):
         sock.close(0)
 
 
-receiver_threads = []
-_ctrl_t = threading.Thread(target=control_receiver, daemon=True)
-_ctrl_t.start()
-receiver_threads.append(_ctrl_t)
-_t = threading.Thread(target=udp_receiver, args=(UDP_PORT,), daemon=True)
-_t.start()
-receiver_threads.append(_t)
-
-
-# ====== FFT Processing ======
-_range_window_cache = {}
-_doppler_window_cache = {}
-_hamming_coherent_gain_cache = {}
-
-
-def get_range_window(length):
-    length = max(1, int(length))
-    cached = _range_window_cache.get(length)
-    if cached is not None:
-        return cached
-    base = _rd_window(length).reshape(1, length).astype(np.float32)
-    if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        cached = cp.array(base, dtype=cp.float32)
-    elif USE_APPLE_GPU:
-        cached = mx.array(base)
-    else:
-        cached = base
-    _range_window_cache[length] = cached
-    return cached
-
-
-def get_doppler_window(length):
-    length = max(1, int(length))
-    cached = _doppler_window_cache.get(length)
-    if cached is not None:
-        return cached
-    base = _rd_window(length).reshape(length, 1).astype(np.float32)
-    if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        cached = cp.array(base, dtype=cp.float32)
-    elif USE_APPLE_GPU:
-        cached = mx.array(base)
-    else:
-        cached = base
-    _doppler_window_cache[length] = cached
-    return cached
-
-
-if HAVE_NUMBA:
-
-    @njit(parallel=True, fastmath=True)
-    def cpu_prep_range_fft(frame_data, window, fft_size, range_fft_size):
-        num_symbols = frame_data.shape[0]
-        out = np.zeros((num_symbols, range_fft_size), dtype=np.complex64)
-        for i in prange(num_symbols):
-            for j in range(fft_size):
-                out[i, j] = frame_data[i, j] * window[0, j]
-        return out
-
-    @njit(parallel=True, fastmath=True)
-    def cpu_prep_doppler_fft(range_time, window, num_symbols, doppler_fft_size, range_fft_size):
-        out = np.zeros((doppler_fft_size, range_fft_size), dtype=np.complex64)
-        for i in prange(num_symbols):
-            for j in range(range_fft_size):
-                out[i, j] = range_time[i, j] * window[i, 0]
-        return out
-
-
-def process_range_doppler(frame_data, viewer_params, max_view_range_bins=None):
-    if backend_stream_unsupported(viewer_params):
-        raise ValueError("Backend sensing output is not supported in fast sensing viewers")
-
-    if viewer_params.is_dense_range_doppler():
-        rd_complex = np.asarray(
-            frame_data[: viewer_params.wire_rows, : viewer_params.wire_cols],
-            dtype=np.complex64,
-        )
-        rd_shifted = np.fft.fftshift(rd_complex, axes=0)
-        magnitude_db = 20.0 * np.log10(np.abs(rd_shifted) + 1e-12)
-        return magnitude_db.astype(np.float32, copy=False), None, rd_shifted.astype(np.complex64, copy=False)
-
-    if not viewer_params.raw_fft_locally_supported():
-        raise ValueError(f"Unsupported sensing frame format: {viewer_params.describe()}")
-
-    raw_rows = max(1, int(viewer_params.active_rows))
-    raw_cols = max(1, int(viewer_params.active_cols))
-    range_fft_size = max(raw_cols, get_processing_range_fft_size())
-    doppler_fft_size = max(raw_rows, get_processing_doppler_fft_size())
-    raw_frame = np.asarray(frame_data[:raw_rows, :raw_cols], dtype=np.complex64)
-
-    if max_view_range_bins is None:
-        max_view_range_bins = get_display_range_bin_limit()
-    max_view_range_bins = min(max_view_range_bins, range_fft_size)
-    range_window_active = enable_range_window and not local_clean_disables_windows()
-    doppler_window_active = enable_doppler_window and not local_clean_disables_windows()
-    rd_display_norm = get_rd_display_amplitude_norm(
-        raw_rows,
-        raw_cols,
-        range_window_active,
-        doppler_window_active,
+def processing_options() -> ProcessingOptions:
+    """Snapshot display and detector settings for the next transform."""
+    windows = not local_clean_disables_windows()
+    return ProcessingOptions(
+        range_fft_size=get_processing_range_fft_size(),
+        doppler_fft_size=get_processing_doppler_fft_size(),
+        display_range_bins=get_display_range_bin_limit(),
+        micro_bin=selected_range_bin if IS_BI_MODE else None,
+        return_range_time=IS_BI_MODE,
+        display_doppler_bins=get_display_doppler_bin_limit(),
+        enable_range_window=enable_range_window and windows,
+        enable_doppler_window=enable_doppler_window and windows,
+        simulation=bool(args.sim_config),
+        range_window=range_window_kind,
+        doppler_window=doppler_window_kind,
     )
-
-    if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else cp.ones((raw_rows, 1), dtype=cp.float32)
-        )
-        frame_data_gpu = cp.asarray(raw_frame, dtype=cp.complex64)
-        windowed_data = frame_data_gpu * range_win
-
-        padded_data = cp.zeros((raw_rows, range_fft_size), dtype=cp.complex64)
-        padded_data[:, :raw_cols] = windowed_data
-        range_time = cp.fft.ifft(padded_data, axis=1) * range_fft_size
-
-        range_time_view = (
-            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-        )
-        doppler_windowed = range_time_view * doppler_win
-        view_width = range_time_view.shape[1]
-
-        padded_doppler = cp.zeros((doppler_fft_size, view_width), dtype=cp.complex64)
-        padded_doppler[:raw_rows, :] = doppler_windowed
-        doppler_fft = cp.fft.fft(padded_doppler, axis=0)
-        doppler_shifted = cp.fft.fftshift(doppler_fft, axes=0)
-
-        magnitude = cp.abs(doppler_shifted) / rd_display_norm
-        magnitude_db = 20.0 * cp.log10(magnitude + 1e-12)
-        return (
-            magnitude_db.astype(cp.float32, copy=False),
-            range_time_view.astype(cp.complex64, copy=False),
-            doppler_shifted.astype(cp.complex64, copy=False),
-        )
-
-    if USE_APPLE_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else mx.ones((raw_rows, 1), dtype=mx.float32)
-        )
-        frame_data_gpu = mx.array(raw_frame, dtype=mx.complex64)
-        windowed_data = frame_data_gpu * range_win
-        range_time = mx.fft.ifft(windowed_data, n=range_fft_size, axis=1) * range_fft_size
-
-        range_time_view = (
-            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-        )
-        doppler_windowed = range_time_view * doppler_win
-        doppler_fft = mx.fft.fft(doppler_windowed, n=doppler_fft_size, axis=0)
-        doppler_shifted = mx.fft.fftshift(doppler_fft, axes=(0,))
-
-        magnitude = mx.abs(doppler_shifted) / rd_display_norm
-        magnitude_db = 20.0 * mx.log10(magnitude + 1e-12)
-        return (
-            np.array(magnitude_db, copy=False).astype(np.float32, copy=False),
-            np.array(range_time_view, copy=False),
-            np.array(doppler_shifted, copy=False).astype(np.complex64, copy=False),
-        )
-
-    range_win = (
-        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    )
-    doppler_win = (
-        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
-    )
-
-    if HAVE_NUMBA:
-        padded_data = cpu_prep_range_fft(raw_frame, range_win, raw_cols, range_fft_size)
-        range_time = cpu_fft.ifft(padded_data, axis=1, norm="forward", overwrite_x=True, workers=2)
-        range_time_view = (
-            range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-        )
-        view_width = range_time_view.shape[1]
-
-        padded_doppler = cpu_prep_doppler_fft(
-            range_time_view, doppler_win, raw_rows, doppler_fft_size, view_width
-        )
-        doppler_fft = cpu_fft.fft(padded_doppler, axis=0, overwrite_x=True, workers=2)
-        doppler_shifted = np.fft.fftshift(doppler_fft, axes=0)
-        magnitude_db = 20.0 * np.log10(np.abs(doppler_shifted) / rd_display_norm + 1e-12)
-        return (
-            magnitude_db.astype(np.float32, copy=False),
-            range_time_view,
-            doppler_shifted.astype(np.complex64, copy=False),
-        )
-
-    windowed_data = raw_frame * range_win
-    padded_data = np.zeros((raw_rows, range_fft_size), dtype=np.complex64)
-    padded_data[:, :raw_cols] = windowed_data
-    range_time = cpu_fft.ifft(padded_data, axis=1, norm="forward", overwrite_x=True, workers=2)
-
-    range_time_view = (
-        range_time[:, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-    )
-    view_width = range_time_view.shape[1]
-
-    doppler_windowed = range_time_view * doppler_win
-    padded_doppler = np.zeros((doppler_fft_size, view_width), dtype=np.complex64)
-    padded_doppler[:raw_rows, :] = doppler_windowed
-    doppler_fft = cpu_fft.fft(padded_doppler, axis=0, overwrite_x=True, workers=2)
-    doppler_shifted = np.fft.fftshift(doppler_fft, axes=0)
-
-    magnitude_db = 20.0 * np.log10(np.abs(doppler_shifted) / rd_display_norm + 1e-12)
-    return (
-        magnitude_db.astype(np.float32, copy=False),
-        range_time_view,
-        doppler_shifted.astype(np.complex64, copy=False),
-    )
-
-
-def process_range_doppler_batch(channel_frames, viewer_params, max_view_range_bins=None):
-    if backend_stream_unsupported(viewer_params):
-        raise ValueError("Backend sensing output is not supported in fast sensing viewers")
-
-    active_items = [(ch_idx, frame) for ch_idx, frame in channel_frames if frame is not None]
-    if not active_items:
-        return {}
-    if len(active_items) == 1:
-        ch_idx, frame = active_items[0]
-        rd_spectrum, range_time_view, rd_complex = process_range_doppler(
-            frame,
-            viewer_params,
-            max_view_range_bins=max_view_range_bins,
-        )
-        return {ch_idx: (rd_spectrum, range_time_view, rd_complex)}
-
-    results = {}
-
-    if viewer_params.is_dense_range_doppler():
-        wire_rows = max(1, int(viewer_params.wire_rows))
-        wire_cols = max(1, int(viewer_params.wire_cols))
-        raw_batch = np.stack(
-            [np.asarray(frame[:wire_rows, :wire_cols], dtype=np.complex64) for _, frame in active_items],
-            axis=0,
-        )
-        rd_shifted = np.fft.fftshift(raw_batch, axes=1)
-        magnitude_db = 20.0 * np.log10(np.abs(rd_shifted) + 1e-12)
-        for batch_idx, (ch_idx, _) in enumerate(active_items):
-            results[ch_idx] = (
-                magnitude_db[batch_idx].astype(np.float32, copy=False),
-                None,
-                rd_shifted[batch_idx].astype(np.complex64, copy=False),
-            )
-        return results
-
-    if not viewer_params.raw_fft_locally_supported():
-        raise ValueError(f"Unsupported sensing frame format: {viewer_params.describe()}")
-
-    raw_rows = max(1, int(viewer_params.active_rows))
-    raw_cols = max(1, int(viewer_params.active_cols))
-    range_fft_size = max(raw_cols, get_processing_range_fft_size())
-    doppler_fft_size = max(raw_rows, get_processing_doppler_fft_size())
-
-    if max_view_range_bins is None:
-        max_view_range_bins = get_display_range_bin_limit()
-    max_view_range_bins = min(max_view_range_bins, range_fft_size)
-    range_window_active = enable_range_window and not local_clean_disables_windows()
-    doppler_window_active = enable_doppler_window and not local_clean_disables_windows()
-    rd_display_norm = get_rd_display_amplitude_norm(
-        raw_rows,
-        raw_cols,
-        range_window_active,
-        doppler_window_active,
-    )
-
-    raw_batch = np.stack(
-        [np.asarray(frame[:raw_rows, :raw_cols], dtype=np.complex64) for _, frame in active_items],
-        axis=0,
-    )
-
-    if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else cp.ones((raw_rows, 1), dtype=cp.float32)
-        )
-        range_win_3d = cp.reshape(range_win, (1, 1, raw_cols))
-        doppler_win_3d = cp.reshape(doppler_win, (1, raw_rows, 1))
-        batch_gpu = cp.asarray(raw_batch, dtype=cp.complex64)
-        windowed_batch = batch_gpu * range_win_3d
-
-        padded_data = cp.zeros((batch_gpu.shape[0], raw_rows, range_fft_size), dtype=cp.complex64)
-        padded_data[:, :, :raw_cols] = windowed_batch
-        range_time = cp.fft.ifft(padded_data, axis=2) * range_fft_size
-        range_time_view = (
-            range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-        )
-
-        padded_doppler = cp.zeros(
-            (batch_gpu.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=cp.complex64
-        )
-        padded_doppler[:, :raw_rows, :] = range_time_view * doppler_win_3d
-        doppler_fft = cp.fft.fft(padded_doppler, axis=1)
-        doppler_shifted = cp.fft.fftshift(doppler_fft, axes=1)
-
-        magnitude_db = 20.0 * cp.log10(cp.abs(doppler_shifted) / rd_display_norm + 1e-12)
-        for batch_idx, (ch_idx, _) in enumerate(active_items):
-            results[ch_idx] = (
-                magnitude_db[batch_idx].astype(cp.float32, copy=False),
-                range_time_view[batch_idx].astype(cp.complex64, copy=False),
-                doppler_shifted[batch_idx].astype(cp.complex64, copy=False),
-            )
-        return results
-
-    if USE_APPLE_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else mx.ones((raw_rows, 1), dtype=mx.float32)
-        )
-        range_win_3d = mx.reshape(range_win, (1, 1, raw_cols))
-        doppler_win_3d = mx.reshape(doppler_win, (1, raw_rows, 1))
-        batch_gpu = mx.array(raw_batch, dtype=mx.complex64)
-        windowed_batch = batch_gpu * range_win_3d
-        range_time = mx.fft.ifft(windowed_batch, n=range_fft_size, axis=2) * range_fft_size
-        range_time_view = (
-            range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-        )
-        doppler_windowed = range_time_view * doppler_win_3d
-        doppler_fft = mx.fft.fft(doppler_windowed, n=doppler_fft_size, axis=1)
-        doppler_shifted = mx.fft.fftshift(doppler_fft, axes=(1,))
-        magnitude_db = 20.0 * mx.log10(mx.abs(doppler_shifted) / rd_display_norm + 1e-12)
-        magnitude_db_cpu = np.asarray(magnitude_db, dtype=np.float32)
-        range_time_cpu = np.asarray(range_time_view, dtype=np.complex64)
-        doppler_shifted_cpu = np.asarray(doppler_shifted, dtype=np.complex64)
-        for batch_idx, (ch_idx, _) in enumerate(active_items):
-            results[ch_idx] = (
-                magnitude_db_cpu[batch_idx],
-                range_time_cpu[batch_idx],
-                doppler_shifted_cpu[batch_idx],
-            )
-        return results
-
-    range_win = (
-        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    )
-    doppler_win = (
-        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
-    )
-    windowed_batch = raw_batch * range_win.reshape(1, 1, raw_cols)
-    padded_data = np.zeros((raw_batch.shape[0], raw_rows, range_fft_size), dtype=np.complex64)
-    padded_data[:, :, :raw_cols] = windowed_batch
-    range_time = cpu_fft.ifft(padded_data, axis=2, norm="forward", overwrite_x=True, workers=2)
-    range_time_view = (
-        range_time[:, :, :max_view_range_bins] if max_view_range_bins < range_fft_size else range_time
-    )
-    padded_doppler = np.zeros(
-        (raw_batch.shape[0], doppler_fft_size, range_time_view.shape[2]), dtype=np.complex64
-    )
-    padded_doppler[:, :raw_rows, :] = range_time_view * doppler_win.reshape(1, raw_rows, 1)
-    doppler_fft = cpu_fft.fft(padded_doppler, axis=1, overwrite_x=True, workers=2)
-    doppler_shifted = np.fft.fftshift(doppler_fft, axes=1)
-    magnitude_db = 20.0 * np.log10(np.abs(doppler_shifted) / rd_display_norm + 1e-12)
-    for batch_idx, (ch_idx, _) in enumerate(active_items):
-        results[ch_idx] = (
-            magnitude_db[batch_idx].astype(np.float32, copy=False),
-            range_time_view[batch_idx].astype(np.complex64, copy=False),
-            doppler_shifted[batch_idx].astype(np.complex64, copy=False),
-        )
-    return results
 
 
 def _display_doppler_row_bounds(total_rows, display_doppler_bins, downsample=1):
@@ -1707,65 +1334,6 @@ def _display_doppler_row_bounds(total_rows, display_doppler_bins, downsample=1):
     row_start = max(0, center_idx - visible_rows // 2)
     row_stop = min(total_rows, row_start + visible_rows)
     return row_start, row_stop, ds
-
-
-def process_doppler_frequency_input(frame_data, viewer_params):
-    if backend_stream_unsupported(viewer_params):
-        raise ValueError("Backend sensing output is not supported in fast sensing viewers")
-    if viewer_params.is_dense_range_doppler():
-        return None
-    if not viewer_params.raw_fft_locally_supported():
-        raise ValueError(f"Unsupported sensing frame format: {viewer_params.describe()}")
-
-    raw_rows = max(1, int(viewer_params.active_rows))
-    raw_cols = max(1, int(viewer_params.active_cols))
-    doppler_fft_size = max(raw_rows, get_processing_doppler_fft_size())
-    raw_frame = np.asarray(frame_data[:raw_rows, :raw_cols], dtype=np.complex64)
-    range_window_active = enable_range_window and not local_clean_disables_windows()
-    doppler_window_active = enable_doppler_window and not local_clean_disables_windows()
-
-    if USE_NVIDIA_GPU or USE_INTEL_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else cp.ones((1, raw_cols), dtype=cp.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else cp.ones((raw_rows, 1), dtype=cp.float32)
-        )
-        frame_gpu = cp.asarray(raw_frame, dtype=cp.complex64)
-        freq_windowed = frame_gpu * range_win
-        doppler_input = freq_windowed * doppler_win
-        doppler_shifted = cp.fft.fftshift(cp.fft.fft(doppler_input, n=doppler_fft_size, axis=0), axes=0)
-        if USE_NVIDIA_GPU:
-            return doppler_shifted.astype(cp.complex64, copy=False)
-        return to_cpu_array(doppler_shifted, dtype=np.complex64)
-
-    if USE_APPLE_GPU:
-        range_win = (
-            get_range_window(raw_cols) if range_window_active else mx.ones((1, raw_cols), dtype=mx.float32)
-        )
-        doppler_win = (
-            get_doppler_window(raw_rows)
-            if doppler_window_active
-            else mx.ones((raw_rows, 1), dtype=mx.float32)
-        )
-        frame_gpu = mx.array(raw_frame, dtype=mx.complex64)
-        freq_windowed = frame_gpu * range_win
-        doppler_input = freq_windowed * doppler_win
-        doppler_shifted = mx.fft.fftshift(mx.fft.fft(doppler_input, n=doppler_fft_size, axis=0), axes=(0,))
-        return np.asarray(doppler_shifted, dtype=np.complex64)
-
-    range_win = (
-        get_range_window(raw_cols) if range_window_active else np.ones((1, raw_cols), dtype=np.float32)
-    )
-    doppler_win = (
-        get_doppler_window(raw_rows) if doppler_window_active else np.ones((raw_rows, 1), dtype=np.float32)
-    )
-    freq_windowed = raw_frame * range_win
-    doppler_input = freq_windowed * doppler_win
-    doppler_shifted = np.fft.fftshift(np.fft.fft(doppler_input, n=doppler_fft_size, axis=0), axes=0)
-    return doppler_shifted.astype(np.complex64, copy=False)
 
 
 def _build_local_max_mask_2d(values):
@@ -2723,7 +2291,7 @@ def run_delay_superresolution(
     }
 
 
-def accumulate_range_time_data_batch(channel_range_time_views, frame_id=None, viewer_params=None):
+def accumulate_bistatic_gates(channel_range_time_views, micro_bin):
     updated_channels = []
     for ch_idx, range_time_view in channel_range_time_views:
         if range_time_view is None or getattr(range_time_view, "size", 0) == 0:
@@ -2731,11 +2299,9 @@ def accumulate_range_time_data_batch(channel_range_time_views, frame_id=None, vi
         range_idx = min(selected_range_bin, range_time_view.shape[1] - 1)
         signal_slice = to_cpu_array(range_time_view[:, range_idx], dtype=np.complex64)
         with CHANNELS[ch_idx].micro_lock:
-            history = CHANNELS[ch_idx].micro_doppler_buffer
-            if not IS_BI_MODE and frame_id is not None and viewer_params is not None:
-                history.append_frame(signal_slice, frame_id, viewer_params)
-            else:
-                history.extend(signal_slice)
+            if micro_bin is not None and micro_bin != selected_range_bin:
+                continue
+            CHANNELS[ch_idx].micro_doppler_buffer.extend(signal_slice)
         updated_channels.append(ch_idx)
     return updated_channels
 
@@ -2831,7 +2397,7 @@ def calculate_micro_doppler_batch(channel_indices):
         np.stack(signal_batch, axis=0),
         nperseg=MICRO_DOPPLER_STFT_NPERSEG,
         noverlap=MICRO_DOPPLER_STFT_NOVERLAP,
-        nfft=MICRO_DOPPLER_STFT_NFFT,
+        nfft=session.md_fft_size,
         display_norms=np.asarray(display_norms, dtype=np.float64),
     )
     if Pxx_batch is None:
@@ -2849,31 +2415,14 @@ def calculate_micro_doppler_batch(channel_indices):
     return outputs
 
 
-def accumulate_range_time_data(ch):
-    with ch.range_time_lock:
-        data = ch.range_time_data
-    updated = accumulate_range_time_data_batch([(ch.ch_id, data)])
-    return bool(updated)
-
-
-def calculate_micro_doppler(ch):
-    outputs = calculate_micro_doppler_batch([ch.ch_id])
-    if ch.ch_id not in outputs:
-        return None, None, None
-    f, t, Pxx, _ = outputs[ch.ch_id]
-    return f, t, Pxx
-
-
 def _finalize_channel_result(
     ch,
     frame_id,
     raw_frame,
     viewer_params,
     rd_spectrum,
-    range_time_view,
     rd_complex,
     t_start,
-    md_result=_MD_RESULT_UNSET,
 ):
     display_range_bins = get_display_range_bin_limit()
     display_doppler_bins = get_display_doppler_bin_limit()
@@ -2910,7 +2459,9 @@ def _finalize_channel_result(
         detector_mode = f"delay_superres_{delay_estimator_mode}"
         processing_generation_snapshot = get_processing_generation()
         try:
-            doppler_frequency_matrix = process_doppler_frequency_input(raw_frame, viewer_params)
+            doppler_frequency_matrix = process_doppler_frequency_input(
+                raw_frame, viewer_params, processing_options()
+            )
             superres_result = run_delay_superresolution(
                 doppler_frequency_matrix,
                 range_fft_size,
@@ -3067,13 +2618,6 @@ def _finalize_channel_result(
         cfar_shown_hits = int(cfar_points.shape[0])
 
     rd_complex_plot_cpu = to_cpu_array(rd_complex_plot, dtype=np.complex64)
-    range_time_view_cpu = None
-    if range_time_view is not None:
-        range_time_view_cpu = to_cpu_array(range_time_view, dtype=np.complex64)
-
-    with ch.range_time_lock:
-        ch.range_time_data = range_time_view_cpu
-
     if detector_mode == "local_os_cfar":
         if cfar_points.size > 0:
             target_clusters = cluster_detected_targets(cfar_points, rd_spectrum_plot_cpu)
@@ -3087,23 +2631,6 @@ def _finalize_channel_result(
         target_clusters = detected_targets
 
     cluster_points = shared_cluster_peak_points(target_clusters)
-    md_spectrum = None
-    md_extent = None
-    if show_micro_doppler:
-        if md_result is _MD_RESULT_UNSET:
-            accumulate_range_time_data(ch)
-            f, t, Pxx = calculate_micro_doppler(ch)
-            if Pxx is not None:
-                md_spectrum = Pxx
-                x0 = float(t[0]) if len(t) > 0 else 0.0
-                x1 = float(t[-1]) if len(t) > 1 else (x0 + 1.0)
-                y0 = float(f[0]) if len(f) > 0 else -0.5
-                y1 = float(f[-1]) if len(f) > 1 else (y0 + 1.0)
-                md_extent = [x0, x1, y0, y1]
-        elif md_result is not None:
-            _, _, Pxx, md_extent = md_result
-            md_spectrum = Pxx
-
     if not delay_estimator_uses_superres():
         detected_points = np.asarray(cfar_points, dtype=np.int32)
         detected_targets = list(target_clusters)
@@ -3140,8 +2667,6 @@ def _finalize_channel_result(
         "cfar_stats": cfar_stats,
         "detector_mode": detector_mode,
         "target_clusters": target_clusters,
-        "md": md_spectrum,
-        "md_extent": md_extent,
         "dsp_time": dsp_time,
         "viewer_params": viewer_params,
         "range_fft_size": (
@@ -3160,11 +2685,10 @@ def _finalize_channel_result(
 
 
 def dsp_worker():
-    global latest_phase_bundle_frame_id, latest_phase_bundle_rd_complex
     print("DSP Worker started (aggregate-frame synchronized)")
 
     next_plot = 0.0
-    while running:
+    while session.running:
         # The simulator runs independently. Avoid transforming frames the
         # display cannot draw. Micro-Doppler needs every slow-time sample.
         pace = bool(args.sim_config and not show_micro_doppler)
@@ -3174,7 +2698,7 @@ def dsp_worker():
         superseded_bundles = 0
         while True:
             try:
-                incoming = aggregate_frame_queue.get_nowait()
+                incoming = session.aggregate_frame_queue.get_nowait()
                 if latest_bundle is not None:
                     superseded_bundles += 1
                 latest_bundle = incoming
@@ -3200,6 +2724,27 @@ def dsp_worker():
         frame_id, raw_frames = latest_bundle
         bundle_results = [None] * len(CHANNELS)
         bundle_rd_complex = [None] * len(CHANNELS)
+        if isinstance(raw_frames, backend_frames.BackendBundle):
+            grid = session.backend_grid
+            view = (get_display_range_bin_limit(), get_display_doppler_bin_limit())
+            try:
+                for idx in raw_frames.frames:
+                    if idx >= len(bundle_results):
+                        continue
+                    result = backend_frames.display_frame(
+                        raw_frames,
+                        frame_id,
+                        idx,
+                        *view,
+                        requested=grid,
+                    )
+                    bundle_results[idx] = result
+                    bundle_rd_complex[idx] = result["rd_complex"]
+            except (ValueError, IndexError, KeyError) as exc:
+                LOGGER.warning("Dropped backend frame %s: %s", frame_id, exc)
+                continue
+            _publish_results(frame_id, bundle_results, bundle_rd_complex)
+            continue
         viewer_params = get_viewer_params(CHANNELS[0]) if CHANNELS else PENDING_VIEWER_PARAMS
         active_frames = [
             (ch_idx, raw_frame)
@@ -3213,10 +2758,11 @@ def dsp_worker():
             continue
 
         try:
+            options = processing_options()
             batch_outputs = process_range_doppler_batch(
                 active_frames,
                 viewer_params,
-                max_view_range_bins=get_display_range_bin_limit(),
+                options,
             )
         except Exception as e:
             print(f"[DSP] Batched range-doppler processing error: {e}")
@@ -3234,17 +2780,18 @@ def dsp_worker():
                 )
                 continue
             ch = CHANNELS[ch_idx]
-            previous = getattr(ch, "last_micro_frame_symbol", None)
-            if IS_BI_MODE and sensing_history_discontinuous(
-                viewer_params,
-                previous,
-                int(frame_id),
-                getattr(ch, "last_micro_frame_decimation", 1),
-            ):
-                ch.micro_doppler_buffer.clear()
-            ch.last_micro_frame_symbol = int(frame_id)
-            ch.last_micro_frame_decimation = viewer_params.frame_decimation
-            rd_spectrum, range_time_view, rd_complex = batch_outputs[ch_idx]
+            if IS_BI_MODE:
+                previous = getattr(ch, "last_micro_frame_symbol", None)
+                if sensing_history_discontinuous(
+                    viewer_params,
+                    previous,
+                    int(frame_id),
+                    getattr(ch, "last_micro_frame_decimation", 1),
+                ):
+                    ch.micro_doppler_buffer.clear()
+                ch.last_micro_frame_symbol = int(frame_id)
+                ch.last_micro_frame_decimation = viewer_params.frame_decimation
+            rd_spectrum, _, rd_complex = batch_outputs[ch_idx]
             try:
                 result = _finalize_channel_result(
                     ch,
@@ -3252,10 +2799,8 @@ def dsp_worker():
                     raw_frame,
                     viewer_params,
                     rd_spectrum,
-                    range_time_view,
                     rd_complex,
                     batch_t_start,
-                    md_result=None,
                 )
                 bundle_results[ch_idx] = result
                 bundle_rd_complex[ch_idx] = result.get("rd_complex")
@@ -3271,15 +2816,14 @@ def dsp_worker():
 
                 traceback.print_exc()
 
-        if show_micro_doppler and batch_outputs:
-            updated_channels = accumulate_range_time_data_batch(
+        if IS_BI_MODE and show_micro_doppler and batch_outputs:
+            updated_channels = accumulate_bistatic_gates(
                 [
-                    (ch_idx, CHANNELS[ch_idx].range_time_data)
+                    (ch_idx, batch_outputs[ch_idx].range_time)
                     for ch_idx, _ in active_frames
                     if ch_idx in batch_outputs and bundle_results[ch_idx] is not None
                 ],
-                frame_id=frame_id,
-                viewer_params=viewer_params,
+                micro_bin=options.micro_bin,
             )
             md_outputs = calculate_micro_doppler_batch(updated_channels)
             for ch_idx, md_result in md_outputs.items():
@@ -3289,19 +2833,20 @@ def dsp_worker():
                 bundle_results[ch_idx]["md"] = Pxx
                 bundle_results[ch_idx]["md_extent"] = md_extent
 
-        if all(rd is not None for rd in bundle_rd_complex[: len(CHANNELS)]):
-            with phase_bundle_lock:
-                latest_phase_bundle_frame_id = int(frame_id)
-                latest_phase_bundle_rd_complex = bundle_rd_complex
-
-        for ch_idx, result in enumerate(bundle_results):
-            if result is None or ch_idx >= len(CHANNELS):
-                continue
-            _queue_display_frame(CHANNELS[ch_idx], result)
+        _publish_results(frame_id, bundle_results, bundle_rd_complex)
 
 
-dsp_thread = threading.Thread(target=dsp_worker, daemon=True)
-dsp_thread.start()
+def _publish_results(frame_id, bundle_results, bundle_rd_complex):
+    global latest_phase_bundle_frame_id, latest_phase_bundle_rd_complex
+    if all(rd is not None for rd in bundle_rd_complex[: len(CHANNELS)]):
+        with phase_bundle_lock:
+            latest_phase_bundle_frame_id = int(frame_id)
+            latest_phase_bundle_rd_complex = bundle_rd_complex
+
+    for ch_idx, result in enumerate(bundle_results):
+        if result is None or ch_idx >= len(CHANNELS):
+            continue
+        _queue_display_frame(CHANNELS[ch_idx], result)
 
 
 # ====== Command Functions ======
@@ -3384,7 +2929,11 @@ def send_system_response_calibration_command():
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(VIEWER_CONFIG.title)
+        self.setWindowTitle(
+            args.title
+            or (f"OpenISAC · {BACKEND_ROLE} Backend sensing" if args.backend else VIEWER_CONFIG.title)
+        )
+        self.md_controls = None
         if args.sim_config:
             self.resize(1140, self._fit_height_to_screen(735))
         else:
@@ -3481,6 +3030,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.target_sector_plot.addItem(self.target_sector_sensor_item)
 
         self.target_sector_controls = QtWidgets.QWidget()
+        self.target_sector_controls.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)
         sector_range_layout = QtWidgets.QHBoxLayout(self.target_sector_controls)
         sector_range_layout.setContentsMargins(0, 0, 0, 0)
         sector_range_layout.addWidget(QtWidgets.QLabel("Sector Min (bin):"))
@@ -3491,9 +3041,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_sector_max_bin = QtWidgets.QLineEdit(str(self.target_sector_max_range_bins))
         self.txt_sector_max_bin.setToolTip("Maximum relative range shown in the target sector view.")
         sector_range_layout.addWidget(self.txt_sector_max_bin)
-        btn_sector_range = QtWidgets.QPushButton("Apply Sector Range")
-        btn_sector_range.clicked.connect(self.set_target_sector_range)
-        sector_range_layout.addWidget(btn_sector_range)
+        on_blur(self.txt_sector_min_bin, self.set_target_sector_range)
+        on_blur(self.txt_sector_max_bin, self.set_target_sector_range)
         sector_range_layout.addStretch(1)
         self.aoa_method = QtWidgets.QComboBox()
         self.aoa_method.addItem("AoA · Auto", "auto")
@@ -3617,6 +3166,7 @@ class MainWindow(QtWidgets.QMainWindow):
         control_panel = QtWidgets.QWidget()
         control_panel.setFixedWidth(self._control_panel_width)
         self.control_panel = control_panel
+        control_panel.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)
         control_layout = QtWidgets.QVBoxLayout(control_panel)
         control_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
         control_scroll = QtWidgets.QScrollArea()
@@ -3631,7 +3181,23 @@ class MainWindow(QtWidgets.QMainWindow):
         main_layout.addWidget(control_scroll, stretch=0)
 
         self._settings = ViewerSettings(SETTINGS_KEY)
+        self._md_db_key = "md" if IS_BI_MODE else "independent_md"
+        if args.backend:
+            saved = self._settings.get("viewer_fft", [0, 0])
+            if (
+                isinstance(saved, list)
+                and len(saved) == 2
+                and all(isinstance(n, int) and n >= 0 for n in saved)
+            ):
+                session.backend_grid = tuple(saved)
+        elif IS_BI_MODE:
+            saved = self._settings.get("md_fft_size", 256)
+            if saved in (256, 512, 1024, 2048):
+                session.md_fft_size = saved
 
+        self.section_connection = CollapsibleSection("Connection")
+        control_layout.addWidget(self.section_connection)
+        connection = self.section_connection.content_layout()
         connection_row = QtWidgets.QHBoxLayout()
         connection_row.addWidget(QtWidgets.QLabel("Backend IP:"))
         self.txt_backend_host = QtWidgets.QLineEdit(HOST or "127.0.0.1")
@@ -3641,8 +3207,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_connect_backend.clicked.connect(self.connect_backend)
         connection_row.addWidget(self.txt_backend_host)
         connection_row.addWidget(self.btn_connect_backend)
-        control_layout.addLayout(connection_row)
-        control_layout.addSpacing(12)
+        connection.addLayout(connection_row)
+        connection.addWidget(QtWidgets.QLabel(f"Data {UDP_PORT} · Control {args.control_port}"))
+        self.section_diagnostics = CollapsibleSection("Diagnostics", collapsed=True)
+        diagnostics = self.section_diagnostics.content_layout()
 
         # Status Labels
         self.lbl_display = QtWidgets.QLabel("Display: CH1")
@@ -3676,7 +3244,10 @@ class MainWindow(QtWidgets.QMainWindow):
             lbl.setWordWrap(False)
             lbl.setTextFormat(QtCore.Qt.TextFormat.PlainText)
             lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
-            control_layout.addWidget(lbl)
+            if lbl in (self.lbl_status, self.lbl_fps):
+                control_layout.addWidget(lbl)
+            else:
+                diagnostics.addWidget(lbl)
 
         fixed_font = QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.SystemFont.FixedFont)
         for lbl in self._status_labels:
@@ -3700,9 +3271,13 @@ class MainWindow(QtWidgets.QMainWindow):
         ch_select_layout.setContentsMargins(0, 0, 0, 0)
         ch_select_layout.addWidget(QtWidgets.QLabel("Display CH:"))
         self.combo_display_channel = QtWidgets.QComboBox()
-        self.combo_display_channel.currentIndexChanged.connect(self.on_display_channel_changed)
+        on_blur(
+            self.combo_display_channel,
+            lambda: self.on_display_channel_changed(self.combo_display_channel.currentIndex()),
+        )
         ch_select_layout.addWidget(self.combo_display_channel)
-        disp.addWidget(self.display_channel_selector)
+        control_layout.addWidget(self.display_channel_selector)
+        control_layout.addWidget(self.section_diagnostics)
         self.refresh_display_button_text()
 
         self.velocity_carrier_controls = QtWidgets.QWidget()
@@ -3717,10 +3292,7 @@ class MainWindow(QtWidgets.QMainWindow):
             "This display setting does not tune the USRP. Clear to return to Hz."
         )
         velocity_layout.addWidget(self.txt_velocity_carrier_ghz)
-        btn_velocity_carrier = QtWidgets.QPushButton("Set")
-        btn_velocity_carrier.clicked.connect(self.set_velocity_carrier)
-        self.txt_velocity_carrier_ghz.returnPressed.connect(self.set_velocity_carrier)
-        velocity_layout.addWidget(btn_velocity_carrier)
+        on_blur(self.txt_velocity_carrier_ghz, self.set_velocity_carrier)
         disp.addWidget(self.velocity_carrier_controls)
         self.lbl_velocity_carrier_error = QtWidgets.QLabel()
         self.lbl_velocity_carrier_error.setWordWrap(True)
@@ -3728,53 +3300,55 @@ class MainWindow(QtWidgets.QMainWindow):
         self.velocity_carrier_controls.setVisible(not IS_BI_MODE)
         self.lbl_velocity_carrier_error.setVisible(not IS_BI_MODE)
 
-        disp.addSpacing(8)
+        self.section_dd = CollapsibleSection("Delay-Doppler (DD)", collapsed=False)
+        dd = self.section_dd.content_layout()
+        self.section_md = CollapsibleSection("Micro-Doppler", collapsed=False)
+        md = self.section_md.content_layout()
 
-        # Range Bin
-        rb_layout = QtWidgets.QHBoxLayout()
-        rb_layout.addWidget(QtWidgets.QLabel("Range Bin:"))
-        self.txt_range_bin = QtWidgets.QLineEdit(str(selected_range_bin))
-        btn_set_rb = QtWidgets.QPushButton("Set")
-        btn_set_rb.clicked.connect(self.set_range_bin)
-        rb_layout.addWidget(self.txt_range_bin)
-        rb_layout.addWidget(btn_set_rb)
-        disp.addLayout(rb_layout)
+        if IS_BI_MODE:
+            # Range Bin
+            rb_layout = QtWidgets.QHBoxLayout()
+            rb_layout.addWidget(QtWidgets.QLabel("UE MD Range Bin:" if args.backend else "Range Bin:"))
+            self.txt_range_bin = QtWidgets.QLineEdit(str(selected_range_bin))
+            on_blur(self.txt_range_bin, self.set_range_bin)
+            rb_layout.addWidget(self.txt_range_bin)
+            md.addLayout(rb_layout)
 
         fft_layout = QtWidgets.QHBoxLayout()
         fft_layout.addWidget(QtWidgets.QLabel("Delay FFT:"))
         self.txt_delay_fft = QtWidgets.QLineEdit(str(get_processing_range_fft_size()))
-        btn_delay_fft = QtWidgets.QPushButton("Set")
-        btn_delay_fft.clicked.connect(self.set_delay_fft_size)
+        on_blur(self.txt_delay_fft, self.set_delay_fft_size)
         fft_layout.addWidget(self.txt_delay_fft)
-        fft_layout.addWidget(btn_delay_fft)
-        disp.addLayout(fft_layout)
+        dd.addLayout(fft_layout)
+        if args.backend:
+            presets = QtWidgets.QHBoxLayout()
+            presets.addWidget(QtWidgets.QLabel("Delay zero-padding"))
+            for factor in (1, 2, 4, 8, 16):
+                button = QtWidgets.QPushButton(f"{factor}×")
+                button.clicked.connect(lambda _, multiplier=factor: self.set_delay_padding(multiplier))
+                presets.addWidget(button)
+            dd.addLayout(presets)
 
         doppler_fft_layout = QtWidgets.QHBoxLayout()
         doppler_fft_layout.addWidget(QtWidgets.QLabel("Doppler FFT:"))
         self.txt_doppler_fft = QtWidgets.QLineEdit(str(get_processing_doppler_fft_size()))
-        btn_doppler_fft = QtWidgets.QPushButton("Set")
-        btn_doppler_fft.clicked.connect(self.set_doppler_fft_size)
+        on_blur(self.txt_doppler_fft, self.set_doppler_fft_size)
         doppler_fft_layout.addWidget(self.txt_doppler_fft)
-        doppler_fft_layout.addWidget(btn_doppler_fft)
-        disp.addLayout(doppler_fft_layout)
+        dd.addLayout(doppler_fft_layout)
 
         delay_view_layout = QtWidgets.QHBoxLayout()
         delay_view_layout.addWidget(QtWidgets.QLabel("Delay View:"))
         self.txt_delay_view = QtWidgets.QLineEdit(str(get_display_range_bin_limit()))
-        btn_delay_view = QtWidgets.QPushButton("Set")
-        btn_delay_view.clicked.connect(self.set_delay_view_bins)
+        on_blur(self.txt_delay_view, self.set_delay_view_bins)
         delay_view_layout.addWidget(self.txt_delay_view)
-        delay_view_layout.addWidget(btn_delay_view)
-        disp.addLayout(delay_view_layout)
+        dd.addLayout(delay_view_layout)
 
         doppler_view_layout = QtWidgets.QHBoxLayout()
         doppler_view_layout.addWidget(QtWidgets.QLabel("Doppler View:"))
         self.txt_doppler_view = QtWidgets.QLineEdit(str(get_display_doppler_bin_limit()))
-        btn_doppler_view = QtWidgets.QPushButton("Set")
-        btn_doppler_view.clicked.connect(self.set_doppler_view_bins)
+        on_blur(self.txt_doppler_view, self.set_doppler_view_bins)
         doppler_view_layout.addWidget(self.txt_doppler_view)
-        doppler_view_layout.addWidget(btn_doppler_view)
-        disp.addLayout(doppler_view_layout)
+        dd.addLayout(doppler_view_layout)
 
         delay_doppler_db_layout = QtWidgets.QHBoxLayout()
         delay_doppler_db_layout.addWidget(QtWidgets.QLabel("Delay Doppler dB:"))
@@ -3782,12 +3356,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_delay_doppler_db_min.setPlaceholderText("Min")
         self.txt_delay_doppler_db_max = QtWidgets.QLineEdit(f"{DISPLAY_RD_DB_MAX:.1f}")
         self.txt_delay_doppler_db_max.setPlaceholderText("Max")
-        btn_delay_doppler_db = QtWidgets.QPushButton("Apply")
-        btn_delay_doppler_db.clicked.connect(self.apply_delay_doppler_display_db_range)
+        on_blur(self.txt_delay_doppler_db_min, self.apply_delay_doppler_display_db_range)
+        on_blur(self.txt_delay_doppler_db_max, self.apply_delay_doppler_display_db_range)
         delay_doppler_db_layout.addWidget(self.txt_delay_doppler_db_min)
         delay_doppler_db_layout.addWidget(self.txt_delay_doppler_db_max)
-        delay_doppler_db_layout.addWidget(btn_delay_doppler_db)
-        disp.addLayout(delay_doppler_db_layout)
+        dd.addLayout(delay_doppler_db_layout)
 
         micro_doppler_db_layout = QtWidgets.QHBoxLayout()
         micro_doppler_db_layout.addWidget(QtWidgets.QLabel("MicroDoppler dB:"))
@@ -3795,14 +3368,88 @@ class MainWindow(QtWidgets.QMainWindow):
         self.txt_micro_doppler_db_min.setPlaceholderText("Min")
         self.txt_micro_doppler_db_max = QtWidgets.QLineEdit(f"{DISPLAY_MD_DB_MAX:.1f}")
         self.txt_micro_doppler_db_max.setPlaceholderText("Max")
-        btn_micro_doppler_db = QtWidgets.QPushButton("Apply")
-        btn_micro_doppler_db.clicked.connect(self.apply_micro_doppler_display_db_range)
+        on_blur(self.txt_micro_doppler_db_min, self.apply_micro_doppler_display_db_range)
+        on_blur(self.txt_micro_doppler_db_max, self.apply_micro_doppler_display_db_range)
         micro_doppler_db_layout.addWidget(self.txt_micro_doppler_db_min)
         micro_doppler_db_layout.addWidget(self.txt_micro_doppler_db_max)
-        micro_doppler_db_layout.addWidget(btn_micro_doppler_db)
-        disp.addLayout(micro_doppler_db_layout)
+        md.addLayout(micro_doppler_db_layout)
 
+        if IS_BI_MODE:
+            md_fft_row = QtWidgets.QHBoxLayout()
+            md_fft_row.addWidget(QtWidgets.QLabel("STFT FFT points:"))
+            self.md_fft = QtWidgets.QComboBox()
+            self.md_fft.addItems(["256", "512", "1024", "2048"])
+            self.md_fft.setCurrentText(str(session.md_fft_size))
+            md_fft_row.addWidget(self.md_fft)
+            on_blur(self.md_fft, self.set_md_fft_size)
+            md.addLayout(md_fft_row)
+            self.md_fft_status = QtWidgets.QLabel("Main spectrum · 256-sample window · 64-sample hop")
+            md.addWidget(self.md_fft_status)
+        self._fit_pending = set()
+        for key, layout, title, low, high in (
+            ("rd", dd, "Fit DD levels", args.delay_doppler_db_min, args.delay_doppler_db_max),
+            ("md", md, "Fit micro-Doppler levels", args.micro_doppler_db_min, args.micro_doppler_db_max),
+        ):
+            if not args.backend and (key == "rd" or IS_BI_MODE):
+                continue
+            prefix = "rd" if key == "rd" else self._md_db_key
+            if (
+                args.display_db_min == DEFAULT_DISPLAY_DB_MIN
+                and args.display_db_max == DEFAULT_DISPLAY_DB_MAX
+                and low is None
+                and high is None
+                and self._settings.get(prefix + "_db_min") is None
+                and self._settings.get(prefix + "_db_max") is None
+            ):
+                self._fit_pending.add(key)
+            button = QtWidgets.QPushButton(title)
+            button.clicked.connect(lambda _, target=key: self.fit_spectrum_levels(target=target))
+            layout.addWidget(button)
+        if args.backend:
+            self.dd_fft_status = QtWidgets.QLabel(f"Viewer FFT · 0 uses native {BACKEND_ROLE} points")
+            self.dd_fft_status.setWordWrap(True)
+            dd.addWidget(self.dd_fft_status)
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(QtWidgets.QLabel("Refresh limit"))
+            self.refresh_limit = QtWidgets.QSpinBox()
+            self.refresh_limit.setRange(1, 100)
+            self.refresh_limit.setSuffix(" fps")
+            self.refresh_limit.setValue(int(self._settings.get("refresh_limit", 50)))
+            on_blur(self.refresh_limit, lambda: self.set_refresh_limit(self.refresh_limit.value()))
+            row.addWidget(self.refresh_limit)
+            disp.addLayout(row)
         control_layout.addWidget(self.section_display)
+        control_layout.addWidget(self.section_dd)
+        control_layout.addWidget(self.section_md)
+        self.sections = {
+            "connection": self.section_connection,
+            "diagnostics": self.section_diagnostics,
+            "display": self.section_display,
+            "dd": self.section_dd,
+            "md": self.section_md,
+        }
+        if not IS_BI_MODE:
+            from sensing_viewer.dd_panel import MicroDopplerControls
+
+            self.md_controls = MicroDopplerControls(
+                self.md_plot, self.md_img, self.physical_plot_axes, HOST, display_channel
+            )
+            md.addWidget(self.md_controls)
+            panel = self.md_controls.panel
+            connection.addWidget(panel.connection)
+            control_layout.insertWidget(
+                control_layout.indexOf(self.section_diagnostics), panel.recorder.recording_indicator
+            )
+            panel.recorder.set_channel_count(len(CHANNELS))
+            control_layout.addWidget(panel.recorder)
+            self.sections.update(
+                capture=panel.connection, iq=panel.recorder, iq_group=panel.recorder.group_section
+            )
+            if args.capture_port is not None:
+                panel.port.setValue(args.capture_port)
+            self.md_controls.picture_changed.connect(self._capture_updated)
+            self.md_controls.span.setValue(float(self._settings.get("md_span_hz", 0)))
+            self.md_controls.span_committed.connect(lambda value: self._settings.set("md_span_hz", value))
 
         # ── Collapsible Section: Delay Estimation ──
         self.section_superres = CollapsibleSection("Delay Estimation", collapsed=True)
@@ -3821,17 +3468,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combo_delay_estimator.addItem("CAPON", DELAY_ESTIMATOR_CAPON)
         self.combo_delay_estimator.addItem("ROOTMUSIC", DELAY_ESTIMATOR_ROOTMUSIC)
         self.combo_delay_estimator.addItem("ESPRIT", DELAY_ESTIMATOR_ESPRIT)
-        self.combo_delay_estimator.currentIndexChanged.connect(self.on_delay_estimator_changed)
+        on_blur(
+            self.combo_delay_estimator,
+            lambda: self.on_delay_estimator_changed(self.combo_delay_estimator.currentIndex()),
+        )
         superres_mode_layout.addWidget(self.combo_delay_estimator)
         superres_layout.addLayout(superres_mode_layout)
 
         superres_threshold_layout = QtWidgets.QHBoxLayout()
         superres_threshold_layout.addWidget(QtWidgets.QLabel("Peak Rel(dB):"))
         self.txt_superres_peak_rel = QtWidgets.QLineEdit(f"{superres_peak_rel_threshold_db:.1f}")
-        btn_superres_apply = QtWidgets.QPushButton("Apply")
-        btn_superres_apply.clicked.connect(self.apply_superres_settings)
+        on_blur(self.txt_superres_peak_rel, self.apply_superres_settings)
         superres_threshold_layout.addWidget(self.txt_superres_peak_rel)
-        superres_threshold_layout.addWidget(btn_superres_apply)
         superres_layout.addLayout(superres_threshold_layout)
         superres_sec.addWidget(self.superres_controls)
         control_layout.addWidget(self.section_superres)
@@ -3847,7 +3495,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combo_local_detector = QtWidgets.QComboBox()
         self.combo_local_detector.addItem("OS-CFAR", LOCAL_DETECTOR_OS_CFAR)
         self.combo_local_detector.addItem("CLEAN", LOCAL_DETECTOR_CLEAN)
-        self.combo_local_detector.currentIndexChanged.connect(self.on_local_detector_changed)
+        on_blur(
+            self.combo_local_detector,
+            lambda: self.on_local_detector_changed(self.combo_local_detector.currentIndex()),
+        )
         local_detector_select_layout.addWidget(self.combo_local_detector)
         det_sec.addWidget(self.local_detector_selector)
 
@@ -3856,8 +3507,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.btn_cfar.setChecked(False)
         self.btn_cfar.clicked.connect(self.toggle_cfar)
         det_sec.addWidget(self.btn_cfar)
+        if args.backend:
+            self.overlay_mode = QtWidgets.QComboBox()
+            self.overlay_mode.addItems(["Target peaks", "All CFAR hits", "No markers"])
+            self.overlay_mode.setCurrentIndex(int(self._settings.get("overlay_mode", 0)))
+            self._overlay_index = self.overlay_mode.currentIndex()
+            on_blur(self.overlay_mode, lambda: self.change_backend_overlay(self.overlay_mode.currentIndex()))
+            det_sec.addWidget(self.overlay_mode)
 
-        self.fit_peak = QtWidgets.QCheckBox("Peak interpolation")
+        self.fit_peak = QtWidgets.QPushButton("Peak interpolation", checkable=True)
         self.fit_peak.setToolTip(
             "Refine range and Doppler for FFT peaks detected by OS-CFAR. "
             "In Spectrum peak mode, also refine the angle estimate."
@@ -3922,11 +3580,16 @@ class MainWindow(QtWidgets.QMainWindow):
         local_os_dc_layout = QtWidgets.QHBoxLayout()
         local_os_dc_layout.addWidget(QtWidgets.QLabel("DC Excl:"))
         self.txt_local_cfar_dc_excl = QtWidgets.QLineEdit(str(cfar_dc_exclusion_bins))
-        btn_local_cfar_apply = QtWidgets.QPushButton("Apply OS-CFAR")
-        btn_local_cfar_apply.clicked.connect(self.apply_local_cfar_settings)
+        if args.backend:
+            self.backend_feedback = QtWidgets.QLabel(
+                f"Changes are sent to the {BACKEND_ROLE} when you leave a field."
+            )
+            self.backend_feedback.setWordWrap(True)
+            local_os_cfar_layout.addWidget(self.backend_feedback)
         local_os_dc_layout.addWidget(self.txt_local_cfar_dc_excl)
-        local_os_dc_layout.addWidget(btn_local_cfar_apply)
         local_os_cfar_layout.addLayout(local_os_dc_layout)
+        for field in self.local_os_cfar_controls.findChildren(QtWidgets.QLineEdit):
+            on_blur(field, self.apply_backend_cfar if args.backend else self.apply_local_cfar_settings)
         local_detector_layout.addWidget(self.local_os_cfar_controls)
 
         self.local_clean_controls = QtWidgets.QWidget()
@@ -3955,10 +3618,12 @@ class MainWindow(QtWidgets.QMainWindow):
         clean_dc_layout = QtWidgets.QHBoxLayout()
         clean_dc_layout.addWidget(QtWidgets.QLabel("DC Excl:"))
         self.txt_clean_dc_excl = QtWidgets.QLineEdit(str(cfar_dc_exclusion_bins))
-        btn_clean_apply = QtWidgets.QPushButton("Apply CLEAN")
-        btn_clean_apply.clicked.connect(self.apply_clean_settings)
+        on_blur(self.txt_clean_loop_gain, self.apply_clean_settings)
+        on_blur(self.txt_clean_max_targets, self.apply_clean_settings)
+        on_blur(self.txt_clean_min_range, self.apply_clean_settings)
+        on_blur(self.txt_clean_min_power, self.apply_clean_settings)
+        on_blur(self.txt_clean_dc_excl, self.apply_clean_settings)
         clean_dc_layout.addWidget(self.txt_clean_dc_excl)
-        clean_dc_layout.addWidget(btn_clean_apply)
         local_clean_layout.addLayout(clean_dc_layout)
         local_detector_layout.addWidget(self.local_clean_controls)
         det_sec.addWidget(self.local_detector_controls)
@@ -3977,9 +3642,7 @@ class MainWindow(QtWidgets.QMainWindow):
         cluster_gap_layout.addWidget(QtWidgets.QLabel("MinPts:"))
         self.txt_cluster_min_samples = QtWidgets.QLineEdit(str(target_dbscan_min_samples))
         cluster_gap_layout.addWidget(self.txt_cluster_min_samples)
-        btn_cluster_apply = QtWidgets.QPushButton("Apply DBSCAN")
-        btn_cluster_apply.clicked.connect(self.apply_target_cluster_settings)
-        cluster_gap_layout.addWidget(btn_cluster_apply)
+        on_blur(self.txt_cluster_min_samples, self.apply_target_cluster_settings)
         clust_sec.addWidget(self.cluster_controls)
         control_layout.addWidget(self.section_cluster)
 
@@ -3990,10 +3653,8 @@ class MainWindow(QtWidgets.QMainWindow):
         align_layout = QtWidgets.QHBoxLayout()
         align_layout.addWidget(QtWidgets.QLabel("Delay:"))
         self.txt_delay = QtWidgets.QLineEdit("0")
-        btn_apply = QtWidgets.QPushButton("Apply")
-        btn_apply.clicked.connect(self.apply_alignment)
+        on_blur(self.txt_delay, self.apply_alignment)
         align_layout.addWidget(self.txt_delay)
-        align_layout.addWidget(btn_apply)
         align_sec.addLayout(align_layout)
 
         quick_layout = QtWidgets.QHBoxLayout()
@@ -4014,15 +3675,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # ── Collapsible Section: Hardware & RF ──
         self.section_hw = CollapsibleSection("Hardware && RF", collapsed=True)
         hw_sec = self.section_hw.content_layout()
-
         strd_layout = QtWidgets.QHBoxLayout()
         strd_layout.addWidget(QtWidgets.QLabel("STRD:"))
         self.txt_strd = QtWidgets.QLineEdit("20")
-        btn_strd = QtWidgets.QPushButton("Set")
-        btn_strd.clicked.connect(self.set_strd)
+        on_blur(self.txt_strd, self.set_strd)
         strd_layout.addWidget(self.txt_strd)
-        strd_layout.addWidget(btn_strd)
-        hw_sec.addLayout(strd_layout)
+        dd.addLayout(strd_layout)
 
         decimation_layout = QtWidgets.QHBoxLayout()
         decimation_layout.addWidget(QtWidgets.QLabel("Frame every N:"))
@@ -4034,20 +3692,16 @@ class MainWindow(QtWidgets.QMainWindow):
             "1 keeps all frames; STRD and within-frame Doppler sampling stay unchanged."
         )
         decimation_layout.addWidget(self.spin_frame_decimation)
-        btn_decimation = QtWidgets.QPushButton("Set")
-        btn_decimation.clicked.connect(self.set_frame_decimation)
-        decimation_layout.addWidget(btn_decimation)
-        hw_sec.addLayout(decimation_layout)
+        on_blur(self.spin_frame_decimation, self.set_frame_decimation)
+        dd.addLayout(decimation_layout)
 
         self.tx_gain_controls = QtWidgets.QWidget()
         tx_gain_layout = QtWidgets.QHBoxLayout(self.tx_gain_controls)
         tx_gain_layout.setContentsMargins(0, 0, 0, 0)
         tx_gain_layout.addWidget(QtWidgets.QLabel("TX Gain(dB):"))
         self.txt_tx_gain = QtWidgets.QLineEdit("20.0")
-        btn_tx_gain = QtWidgets.QPushButton("Set")
-        btn_tx_gain.clicked.connect(self.set_tx_gain)
+        on_blur(self.txt_tx_gain, self.set_tx_gain)
         tx_gain_layout.addWidget(self.txt_tx_gain)
-        tx_gain_layout.addWidget(btn_tx_gain)
         hw_sec.addWidget(self.tx_gain_controls)
 
         self.rx_gain_controls = QtWidgets.QWidget()
@@ -4055,10 +3709,8 @@ class MainWindow(QtWidgets.QMainWindow):
         rx_gain_layout.setContentsMargins(0, 0, 0, 0)
         rx_gain_layout.addWidget(QtWidgets.QLabel("RX Gain(dB):"))
         self.txt_rx_gain = QtWidgets.QLineEdit("30.0")
-        btn_rx_gain = QtWidgets.QPushButton("Set")
-        btn_rx_gain.clicked.connect(self.set_rx_gain)
+        on_blur(self.txt_rx_gain, self.set_rx_gain)
         rx_gain_layout.addWidget(self.txt_rx_gain)
-        rx_gain_layout.addWidget(btn_rx_gain)
         hw_sec.addWidget(self.rx_gain_controls)
 
         btn_hsys_cal = QtWidgets.QPushButton("Calibrate Hsys")
@@ -4070,10 +3722,8 @@ class MainWindow(QtWidgets.QMainWindow):
         aoa_freq_layout.setContentsMargins(0, 0, 0, 0)
         aoa_freq_layout.addWidget(QtWidgets.QLabel("Center Freq(GHz):"))
         self.txt_center_freq_ghz = QtWidgets.QLineEdit("2.4")
-        btn_center_freq = QtWidgets.QPushButton("Set")
-        btn_center_freq.clicked.connect(self.set_center_freq)
+        on_blur(self.txt_center_freq_ghz, self.set_center_freq)
         aoa_freq_layout.addWidget(self.txt_center_freq_ghz)
-        aoa_freq_layout.addWidget(btn_center_freq)
         hw_sec.addWidget(self.aoa_freq_controls)
 
         self.aoa_spacing_controls = QtWidgets.QWidget()
@@ -4081,10 +3731,8 @@ class MainWindow(QtWidgets.QMainWindow):
         aoa_spacing_layout.setContentsMargins(0, 0, 0, 0)
         aoa_spacing_layout.addWidget(QtWidgets.QLabel("Ant Spacing(mm):"))
         self.txt_antenna_spacing_mm = QtWidgets.QLineEdit(f"{self.antenna_spacing_m * 1e3:.3f}")
-        btn_antenna_spacing = QtWidgets.QPushButton("Set")
-        btn_antenna_spacing.clicked.connect(self.set_antenna_spacing)
+        on_blur(self.txt_antenna_spacing_mm, self.set_antenna_spacing)
         aoa_spacing_layout.addWidget(self.txt_antenna_spacing_mm)
-        aoa_spacing_layout.addWidget(btn_antenna_spacing)
         hw_sec.addWidget(self.aoa_spacing_controls)
 
         self.btn_calibrate = QtWidgets.QPushButton("Calibrate Phase")
@@ -4093,32 +3741,40 @@ class MainWindow(QtWidgets.QMainWindow):
         self._refresh_phase_calibration_button()
         control_layout.addWidget(self.section_hw)
 
-        # ── Collapsible Section: Processing Toggles ──
-        self.section_toggles = CollapsibleSection("Processing Toggles", collapsed=False)
-        toggles_sec = self.section_toggles.content_layout()
-
         # Micro-Doppler Toggle
-        self.btn_md = QtWidgets.QPushButton("Micro-Doppler: ON")
-        self.btn_md.setCheckable(True)
-        self.btn_md.setChecked(True)
-        self.btn_md.clicked.connect(self.toggle_micro_doppler)
-        toggles_sec.addWidget(self.btn_md)
-
+        if IS_BI_MODE:
+            self.btn_md = QtWidgets.QPushButton("Micro-Doppler: ON")
+            self.btn_md.setCheckable(True)
+            self.btn_md.setChecked(True)
+            self.btn_md.clicked.connect(self.toggle_micro_doppler)
+            md.insertWidget(0, self.btn_md)
         self.btn_mti = QtWidgets.QPushButton("MTI")
         self.update_toggle_style(self.btn_mti, enable_mti)
         self.btn_mti.clicked.connect(self.toggle_mti)
-        toggles_sec.addWidget(self.btn_mti)
+        dd.addWidget(self.btn_mti)
+        self.rd_cutoff = QtWidgets.QDoubleSpinBox()
+        self.rd_cutoff.setDecimals(1)
+        self.rd_cutoff.setRange(0, 52428.5)
+        self.rd_cutoff.setSpecialValueText("Auto")
+        self.rd_cutoff.setToolTip(
+            "One-sided −3 dB cutoff in Hz. Set 0 for the original fixed filter. "
+            "MTI must be on to suppress clutter."
+        )
+        self.rd_cutoff.setEnabled(False)
+        on_blur(self.rd_cutoff, self.set_rd_cutoff)
+        cutoff_row = QtWidgets.QFormLayout()
+        cutoff_row.addRow("MTI Cutoff (Hz)", self.rd_cutoff)
+        dd.addLayout(cutoff_row)
 
         self.btn_range_win = QtWidgets.QPushButton("Range Window")
         self.update_toggle_style(self.btn_range_win, enable_range_window)
         self.btn_range_win.clicked.connect(self.toggle_range_win)
-        toggles_sec.addWidget(self.btn_range_win)
+        self.range_window_combo = self._add_window_selector(dd, self.btn_range_win)
 
         self.btn_doppler_win = QtWidgets.QPushButton("Doppler Window")
         self.update_toggle_style(self.btn_doppler_win, enable_doppler_window)
         self.btn_doppler_win.clicked.connect(self.toggle_doppler_win)
-        toggles_sec.addWidget(self.btn_doppler_win)
-        control_layout.addWidget(self.section_toggles)
+        self.doppler_window_combo = self._add_window_selector(dd, self.btn_doppler_win)
 
         # Save
         save_layout = QtWidgets.QHBoxLayout()
@@ -4126,14 +3782,49 @@ class MainWindow(QtWidgets.QMainWindow):
             btn = QtWidgets.QPushButton(name)
             btn.clicked.connect(fn)
             save_layout.addWidget(btn)
-        control_layout.addLayout(save_layout)
+        disp.addLayout(save_layout)
         control_layout.addStretch()
+        self.sections.update(
+            superres=self.section_superres,
+            detection=self.section_detection,
+            cluster=self.section_cluster,
+            align=self.section_align,
+            hw=self.section_hw,
+        )
 
         # ── Load saved settings, then connect persistence ──
         self._load_and_apply_settings()
+        if args.display_range_bins is not None:
+            self.txt_delay_view.setText(str(args.display_range_bins))
+            self.set_delay_view_bins()
+        if args.display_doppler_bins is not None:
+            self.txt_doppler_view.setText(str(args.display_doppler_bins))
+            self.set_doppler_view_bins()
+        if args.backend:
+            self.txt_tx_gain.setToolTip("Requested TX gain in dB. Leave the field to send.")
+            self.txt_rx_gain.setToolTip(
+                "Requested RX gain in dB. Leave the field to send for the displayed channel."
+            )
+            for field, points in zip((self.txt_delay_fft, self.txt_doppler_fft), session.backend_grid):
+                field.setText(str(points))
+                field.setToolTip(
+                    f"Viewer zero-padding of the complex {BACKEND_ROLE} grid. Use 0 for native points."
+                )
+            self.section_cluster.hide()
+
+            if IS_BI_MODE:
+                self.btn_md.clicked.connect(
+                    lambda checked: send_shared_control_command(b"MDEN", int(checked))
+                )
+            self.btn_cfar.clicked.connect(lambda checked: send_shared_control_command(b"CFEN", int(checked)))
+            self._last_backend_params = None
+            self.btn_cfar.setToolTip(f"Enable OS-CFAR at the {BACKEND_ROLE} for all sensing channels.")
         self._connect_settings_persistence()
+        self._parameter_wheel = ParameterWheel(control_scroll)
         self._set_spectrum_titles()
 
+        if self.md_controls:
+            self.md_controls.follow(HOST, display_channel, reconnect=True)
         self._auto_load_latest_phase_calibration()
 
         # Timer
@@ -4141,6 +3832,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.timeout.connect(self.update_plots)
         # Keep the high polling cadence, but skip the body when no new frame arrived.
         self.timer.start(DISPLAY_TIMER_INTERVAL_MS)
+        if args.backend:
+            self.set_refresh_limit(self.refresh_limit.value())
 
         self.last_update_time = time.time()
         self.frame_count = 0
@@ -4194,7 +3887,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ("aoa_method", angle_ui),
             ("target_sector_controls", angle_ui),
             ("target_sector_plot", angle_ui),
-            ("section_superres", VIEWER_CONFIG.supports_superresolution),
+            ("section_superres", VIEWER_CONFIG.supports_superresolution and not args.backend),
             ("tx_gain_controls", VIEWER_CONFIG.supports_gain_control),
             ("rx_gain_controls", VIEWER_CONFIG.supports_gain_control),
             ("aoa_freq_controls", angle_ui),
@@ -4216,7 +3909,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # ── Settings Persistence ──────────────────────────────────────────
 
     def _estimator_changed(self, *_):
-        self._settings.set("aoa_method", self.aoa_method.currentData())
+        self._aoa_method = self.aoa_method.currentData()
+        self._settings.set("aoa_method", self._aoa_method)
         self._settings.set("peak_interpolation", self.fit_peak.isChecked())
         self._last_top_targets_key = None
         self._force_ui_refresh = True
@@ -4225,6 +3919,7 @@ class MainWindow(QtWidgets.QMainWindow):
         """Load saved viewer settings and apply them to UI widgets."""
         global show_micro_doppler, cfar_enabled
         global enable_mti, enable_range_window, enable_doppler_window
+        global range_window_kind, doppler_window_kind
         global delay_estimator_mode, local_detector_mode
         s = self._settings
         if sim_settings:
@@ -4239,7 +3934,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fit_peak.setChecked(bool(s.get("peak_interpolation", True)))
         self.fit_peak.toggled.connect(self._estimator_changed)
         self.aoa_method.setCurrentIndex(max(0, self.aoa_method.findData(s.get("aoa_method", "auto"))))
-        self.aoa_method.currentIndexChanged.connect(self._estimator_changed)
+        self._aoa_method = self.aoa_method.currentData()
+        on_blur(self.aoa_method, self._estimator_changed)
 
         def _restore_text(key, widget):
             value = s.get(key)
@@ -4262,15 +3958,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.txt_backend_host.setText(str(saved_host))
         # Display
         for key, widget in [
-            ("range_bin", self.txt_range_bin),
             ("delay_fft", self.txt_delay_fft),
             ("doppler_fft", self.txt_doppler_fft),
             ("delay_view", self.txt_delay_view),
             ("doppler_view", self.txt_doppler_view),
             ("rd_db_min", self.txt_delay_doppler_db_min),
             ("rd_db_max", self.txt_delay_doppler_db_max),
-            ("md_db_min", self.txt_micro_doppler_db_min),
-            ("md_db_max", self.txt_micro_doppler_db_max),
+            (self._md_db_key + "_db_min", self.txt_micro_doppler_db_min),
+            (self._md_db_key + "_db_max", self.txt_micro_doppler_db_max),
             ("superres_peak_rel", self.txt_superres_peak_rel),
             ("cfar_rank", self.txt_local_cfar_rank),
             ("cfar_train_d", self.txt_local_cfar_train_d),
@@ -4292,6 +3987,8 @@ class MainWindow(QtWidgets.QMainWindow):
             ("sector_max_bin", self.txt_sector_max_bin),
         ]:
             _restore_text(key, widget)
+        if IS_BI_MODE:
+            _restore_text("range_bin", self.txt_range_bin)
         sector_min_saved = self._settings.get("sector_min_bin", self._settings.get("sector_zero_bin", None))
         if sector_min_saved is not None:
             self.txt_sector_min_bin.setText(str(sector_min_saved))
@@ -4321,6 +4018,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if saved_display_channel is not None:
             try:
                 self.combo_display_channel.setCurrentIndex(int(saved_display_channel))
+                self.on_display_channel_changed(self.combo_display_channel.currentIndex())
             except (TypeError, ValueError):
                 pass
         # Alignment
@@ -4344,13 +4042,25 @@ class MainWindow(QtWidgets.QMainWindow):
         if saved_as is not None:
             self.txt_antenna_spacing_mm.setText(str(saved_as))
 
-        show_micro_doppler = bool(s.get("show_micro_doppler", show_micro_doppler))
+        show_micro_doppler = IS_BI_MODE and bool(s.get("show_micro_doppler", show_micro_doppler))
         cfar_enabled = bool(s.get("cfar_enabled", cfar_enabled))
         enable_mti = bool(s.get("enable_mti", enable_mti))
-        enable_range_window = bool(s.get("enable_range_window", enable_range_window))
-        enable_doppler_window = bool(s.get("enable_doppler_window", enable_doppler_window))
-        self.btn_md.setChecked(show_micro_doppler)
-        self.toggle_micro_doppler()
+        if not args.backend:
+            enable_range_window = bool(s.get("enable_range_window", True))
+            enable_doppler_window = bool(s.get("enable_doppler_window", True))
+
+            def restore_window(key, combo):
+                saved = s.get(key)
+                if saved in WINDOWS[:3]:
+                    combo.setCurrentIndex(WINDOWS.index(saved))
+                combo._parameter_edit.committed.connect(lambda: s.set(key, WINDOWS[combo.currentIndex()]))
+                return WINDOWS[combo.currentIndex()]
+
+            range_window_kind = restore_window("range_window_kind", self.range_window_combo)
+            doppler_window_kind = restore_window("doppler_window_kind", self.doppler_window_combo)
+        if IS_BI_MODE:
+            self.btn_md.setChecked(show_micro_doppler)
+            self.toggle_micro_doppler()
         self.btn_cfar.setChecked(cfar_enabled)
         self.update_toggle_style(self.btn_mti, enable_mti)
         self.update_toggle_style(self.btn_range_win, enable_range_window)
@@ -4360,61 +4070,72 @@ class MainWindow(QtWidgets.QMainWindow):
             self.txt_velocity_carrier_ghz.setText(str(s.get("velocity_carrier_ghz", "") or ""))
             self.set_velocity_carrier()
 
+        if args.backend:
+            self.combo_delay_estimator.setCurrentIndex(
+                self.combo_delay_estimator.findData(DELAY_ESTIMATOR_FFT)
+            )
+            self.combo_local_detector.setCurrentIndex(
+                self.combo_local_detector.findData(LOCAL_DETECTOR_OS_CFAR)
+            )
         # Apply restored processing/display values after all widgets are populated.
-        self.set_range_bin()
-        self.set_delay_fft_size()
-        self.set_doppler_fft_size()
+        if not args.backend:
+            if IS_BI_MODE:
+                self.set_range_bin()
+            self.set_delay_fft_size()
+            self.set_doppler_fft_size()
         self.set_delay_view_bins()
         self.set_doppler_view_bins()
         self.apply_delay_doppler_display_db_range()
         self.apply_micro_doppler_display_db_range()
-        self.apply_superres_settings()
-        if self.combo_local_detector.currentData() == LOCAL_DETECTOR_CLEAN:
-            self.apply_local_cfar_settings()
-            self.apply_clean_settings()
-        else:
-            self.apply_clean_settings()
-            self.apply_local_cfar_settings()
-        self.apply_target_cluster_settings()
+        if not args.backend:
+            self.apply_superres_settings()
+            if self.combo_local_detector.currentData() == LOCAL_DETECTOR_CLEAN:
+                self.apply_local_cfar_settings()
+                self.apply_clean_settings()
+            else:
+                self.apply_clean_settings()
+                self.apply_local_cfar_settings()
+            self.apply_target_cluster_settings()
         self.set_target_sector_range()
         self.refresh_detector_controls(force=True)
         self._apply_mode_visibility()
         # Section collapsed states
-        for sec_name, sec_attr in [
-            ("display", "section_display"),
-            ("superres", "section_superres"),
-            ("detection", "section_detection"),
-            ("cluster", "section_cluster"),
-            ("align", "section_align"),
-            ("hw", "section_hw"),
-            ("toggles", "section_toggles"),
-        ]:
-            collapsed = s.get(f"section_{sec_name}_collapsed")
-            if collapsed is not None and hasattr(self, sec_attr):
-                getattr(self, sec_attr).set_collapsed(bool(collapsed))
+        for name, section in self.sections.items():
+            collapsed = s.get(f"section_{name}_collapsed")
+            if collapsed is not None:
+                section.set_collapsed(bool(collapsed))
 
     def _connect_settings_persistence(self):
         """Wire widget changes to auto-save settings."""
         s = self._settings
 
         def _sv(key, widget, coerce=None):
-            widget.textChanged.connect(lambda v: s.set(key, coerce(v) if coerce else v))
+            def save():
+                value = widget.text()
+                s.set(key, coerce(value) if coerce else value)
 
-        def _save_detector_choice(_idx):
+            widget.textChanged.connect(lambda: None if is_editing(widget) else save())
+            if hasattr(widget, "_parameter_edit"):
+                widget._parameter_edit.committed.connect(save)
+            else:
+                widget.editingFinished.connect(save)
+
+        def _save_detector_choice():
             s.set("local_detector", self.combo_local_detector.currentData())
             s.set("enable_range_window", enable_range_window)
             s.set("enable_doppler_window", enable_doppler_window)
 
         _sv("host", self.txt_backend_host)
-        _sv("range_bin", self.txt_range_bin)
+        if IS_BI_MODE:
+            _sv("range_bin", self.txt_range_bin)
         _sv("delay_fft", self.txt_delay_fft)
         _sv("doppler_fft", self.txt_doppler_fft)
         _sv("delay_view", self.txt_delay_view)
         _sv("doppler_view", self.txt_doppler_view)
         _sv("rd_db_min", self.txt_delay_doppler_db_min)
         _sv("rd_db_max", self.txt_delay_doppler_db_max)
-        _sv("md_db_min", self.txt_micro_doppler_db_min)
-        _sv("md_db_max", self.txt_micro_doppler_db_max)
+        _sv(self._md_db_key + "_db_min", self.txt_micro_doppler_db_min)
+        _sv(self._md_db_key + "_db_max", self.txt_micro_doppler_db_max)
         _sv("superres_peak_rel", self.txt_superres_peak_rel)
         _sv("cfar_rank", self.txt_local_cfar_rank)
         _sv("cfar_train_d", self.txt_local_cfar_train_d)
@@ -4442,27 +4163,25 @@ class MainWindow(QtWidgets.QMainWindow):
         _sv("center_freq_ghz", self.txt_center_freq_ghz)
         _sv("ant_spacing_mm", self.txt_antenna_spacing_mm)
 
-        self.combo_delay_estimator.currentIndexChanged.connect(
-            lambda _idx: s.set("delay_estimator", self.combo_delay_estimator.currentData())
+        self.combo_delay_estimator._parameter_edit.committed.connect(
+            lambda: s.set("delay_estimator", self.combo_delay_estimator.currentData())
         )
-        self.combo_local_detector.currentIndexChanged.connect(_save_detector_choice)
-        self.combo_display_channel.currentIndexChanged.connect(lambda idx: s.set("display_channel", int(idx)))
-        self.btn_md.clicked.connect(lambda: s.set("show_micro_doppler", self.btn_md.isChecked()))
+        self.combo_local_detector._parameter_edit.committed.connect(_save_detector_choice)
+        self.combo_display_channel._parameter_edit.committed.connect(
+            lambda: s.set("display_channel", self.combo_display_channel.currentIndex())
+        )
+        if IS_BI_MODE:
+            self.btn_md.clicked.connect(lambda: s.set("show_micro_doppler", self.btn_md.isChecked()))
         self.btn_cfar.clicked.connect(lambda: s.set("cfar_enabled", self.btn_cfar.isChecked()))
         self.btn_mti.clicked.connect(lambda: s.set("enable_mti", enable_mti))
-        self.btn_range_win.clicked.connect(lambda: s.set("enable_range_window", enable_range_window))
-        self.btn_doppler_win.clicked.connect(lambda: s.set("enable_doppler_window", enable_doppler_window))
+        if not args.backend:
+            self.btn_range_win.clicked.connect(lambda: s.set("enable_range_window", enable_range_window))
+            self.btn_doppler_win.clicked.connect(
+                lambda: s.set("enable_doppler_window", enable_doppler_window)
+            )
 
         # Persist section collapsed states on toggle
-        for sec_name, sec_attr in [
-            ("display", self.section_display),
-            ("superres", self.section_superres),
-            ("detection", self.section_detection),
-            ("cluster", self.section_cluster),
-            ("align", self.section_align),
-            ("hw", self.section_hw),
-            ("toggles", self.section_toggles),
-        ]:
+        for sec_name, sec_attr in self.sections.items():
             sec_attr.header_button().clicked.connect(
                 lambda _checked, n=sec_name, sec=sec_attr: s.set(f"section_{n}_collapsed", sec.is_collapsed())
             )
@@ -4505,7 +4224,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.btn_connect_backend.setEnabled(False)
         try:
+            self.rd_cutoff.setEnabled(False)
             reconnect_backend(host)
+            if self.md_controls:
+                self.md_controls.follow(HOST, display_channel, reconnect=True)
             self._set_status_label_text(self.lbl_sender, f"Sender: {host}:{args.control_port}")
             self._set_status_label_text(self.lbl_params, "Params: waiting...")
             self._set_status_label_text(self.lbl_status, f"Status: Connecting to {host}...")
@@ -4524,6 +4246,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _enforce_clean_window_policy(self, announce=False):
         global enable_range_window, enable_doppler_window
+        if args.backend:
+            return False
+        for combo in (self.range_window_combo, self.doppler_window_combo):
+            combo.setEnabled(not local_clean_disables_windows())
         if not local_clean_disables_windows():
             self.btn_range_win.setEnabled(True)
             self.btn_doppler_win.setEnabled(True)
@@ -4584,6 +4310,17 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def refresh_detector_controls(self, force=False):
         global delay_estimator_mode, local_detector_mode
+        if args.backend:
+            if not force:
+                return
+            delay_estimator_mode = DELAY_ESTIMATOR_FFT
+            local_detector_mode = LOCAL_DETECTOR_OS_CFAR
+            self.local_detector_selector.hide()
+            self.local_clean_controls.hide()
+            self.local_os_cfar_controls.show()
+            self.btn_cfar.setText(f"Backend OS-CFAR: {'ON' if cfar_enabled else 'OFF'}")
+            set_button_active(self.btn_cfar, cfar_enabled)
+            return
         if not VIEWER_CONFIG.supports_superresolution:
             delay_estimator_mode = DELAY_ESTIMATOR_FFT
         if not VIEWER_CONFIG.supports_os_cfar:
@@ -4680,7 +4417,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.combo_display_channel.addItems([f"CH{i + 1}" for i in range(n_ch)])
             self.combo_display_channel.blockSignals(False)
 
-        if self.combo_display_channel.currentIndex() != display_channel:
+        if (
+            not is_editing(self.combo_display_channel)
+            and self.combo_display_channel.currentIndex() != display_channel
+        ):
             self.combo_display_channel.blockSignals(True)
             self.combo_display_channel.setCurrentIndex(display_channel)
             self.combo_display_channel.blockSignals(False)
@@ -4702,6 +4442,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if idx < 0 or idx >= len(CHANNELS):
             return
         display_channel = idx
+        if self.md_controls and self.md_controls.panel.client:
+            self.md_controls.follow(HOST, display_channel)
         self._force_ui_refresh = True
         self.refresh_display_button_text()
         print(f"Display channel switched to CH{display_channel + 1}")
@@ -4711,11 +4453,19 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             ch = self._get_display_channel_runtime()
             if ch is not None:
-                max_range_bin = min(get_display_range_bin_limit(), get_viewer_params(ch).max_range_bin()) - 1
+                max_range_bin = get_viewer_params(ch).max_range_bin() - 1
+                if not args.backend:
+                    max_range_bin = (
+                        max(get_processing_range_fft_size(), get_viewer_params(ch).active_cols) - 1
+                    )
             else:
                 max_range_bin = get_display_range_bin_limit() - 1
             val = max(0, min(max_range_bin, int(self.txt_range_bin.text())))
             selected_range_bin = val
+            self.txt_range_bin.setText(str(val))
+            if args.backend:
+                send_shared_control_command(b"MDRB", val)
+                return
             for ch in CHANNELS:
                 with ch.micro_lock:
                     ch.micro_doppler_buffer.clear()
@@ -4723,8 +4473,50 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError:
             print("Invalid range bin")
 
+    def set_md_fft_size(self):
+        points = int(self.md_fft.currentText())
+        if args.backend:
+            send_shared_control_command(b"MDFT", points)
+        else:
+            session.md_fft_size = points
+            self._settings.set("md_fft_size", points)
+
+    def set_delay_padding(self, multiplier):
+        ch = self._get_display_channel_runtime()
+        if ch is None or not get_viewer_params(ch).is_dense_range_doppler():
+            self.dd_fft_status.setText(f"Waiting for the {BACKEND_ROLE} grid")
+            return
+        points = get_viewer_params(ch).range_fft_size * multiplier
+        self.txt_delay_fft.setText(str(points if multiplier > 1 else 0))
+        self.set_backend_grid(0)
+
+    def describe_backend_grid(self, params, grid):
+        r, d = backend_frames.fft_geometry(params, grid)
+        self.dd_fft_status.setText(
+            f"Viewer FFT {r} × {d} · {BACKEND_ROLE} {params.range_fft_size} × {params.doppler_fft_size} · 0 = native"
+            f"\n{r / params.range_fft_size:g} DD range bins per {BACKEND_ROLE} MD bin"
+        )
+
+    def set_backend_grid(self, axis):
+        ch = self._get_display_channel_runtime()
+        if ch is None or not get_viewer_params(ch).is_dense_range_doppler():
+            self.dd_fft_status.setText(f"Waiting for the {BACKEND_ROLE} grid")
+            return
+        grid = list(session.backend_grid)
+        try:
+            grid[axis] = int((self.txt_delay_fft, self.txt_doppler_fft)[axis].text())
+            self.describe_backend_grid(get_viewer_params(ch), grid)
+        except ValueError as exc:
+            self.dd_fft_status.setText(str(exc))
+            return
+        session.backend_grid = tuple(grid)
+        self._settings.set("viewer_fft", grid)
+
     def set_delay_fft_size(self):
         global PROCESS_RANGE_FFT_SIZE
+        if args.backend:
+            self.set_backend_grid(0)
+            return
         try:
             PROCESS_RANGE_FFT_SIZE = max(1, int(self.txt_delay_fft.text()))
             self.txt_delay_fft.setText(str(PROCESS_RANGE_FFT_SIZE))
@@ -4735,22 +4527,23 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def set_doppler_fft_size(self):
         global PROCESS_DOPPLER_FFT_SIZE
+        if args.backend:
+            self.set_backend_grid(1)
+            return
         try:
             PROCESS_DOPPLER_FFT_SIZE = max(1, int(self.txt_doppler_fft.text()))
             self.txt_doppler_fft.setText(str(PROCESS_DOPPLER_FFT_SIZE))
-            reset_processing_state()
+            next_processing_generation()
             print(f"Doppler FFT size set to: {PROCESS_DOPPLER_FFT_SIZE}")
         except ValueError:
             print("Invalid doppler FFT size")
 
     def set_delay_view_bins(self):
-        global DISPLAY_RANGE_BIN_LIMIT, selected_range_bin
+        global DISPLAY_RANGE_BIN_LIMIT
         try:
             DISPLAY_RANGE_BIN_LIMIT = max(1, int(self.txt_delay_view.text()))
             self.txt_delay_view.setText(str(DISPLAY_RANGE_BIN_LIMIT))
-            selected_range_bin = min(selected_range_bin, DISPLAY_RANGE_BIN_LIMIT - 1)
-            self.txt_range_bin.setText(str(selected_range_bin))
-            reset_processing_state()
+            next_processing_generation()
             print(f"Delay display bins set to: {DISPLAY_RANGE_BIN_LIMIT}")
         except ValueError:
             print("Invalid delay display bins")
@@ -4760,7 +4553,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             DISPLAY_DOPPLER_BIN_LIMIT = max(1, int(self.txt_doppler_view.text()))
             self.txt_doppler_view.setText(str(DISPLAY_DOPPLER_BIN_LIMIT))
-            reset_processing_state()
+            next_processing_generation()
             print(f"Doppler display bins set to: {DISPLAY_DOPPLER_BIN_LIMIT}")
         except ValueError:
             print("Invalid doppler display bins")
@@ -4801,10 +4594,22 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError:
             print("Invalid MicroDoppler dB range")
 
+    def _capture_updated(self):
+        pic = self.md_controls.panel.picture
+        self._set_status_label_text(
+            self.lbl_buffer,
+            f"Micro-Doppler · CH{display_channel + 1} · waiting"
+            if pic is None
+            else f"Independent MD · CH{display_channel + 1} · Capture {pic.capture} · Bin {pic.bin} · {pic.db.shape[0]} × {pic.db.shape[1]}"
+            + (f" · Doppler reference {pic.shift_hz:+.1f} Hz" if pic.cancel_center else ""),
+        )
+        if pic is not None and "md" in self._fit_pending:
+            self.fit_spectrum_levels(initial=True, target="md")
+
     def toggle_micro_doppler(self):
         global show_micro_doppler
         show_micro_doppler = self.btn_md.isChecked()
-        if args.sim_config:
+        if args.sim_config or args.backend:
             self.md_plot.setVisible(show_micro_doppler)
             self.lbl_buffer.setVisible(show_micro_doppler)
         self.btn_md.setText(f"Micro-Doppler: {'ON' if show_micro_doppler else 'OFF'}")
@@ -4852,6 +4657,72 @@ class MainWindow(QtWidgets.QMainWindow):
             )
         except ValueError:
             print("Invalid local CLEAN settings")
+
+    def set_refresh_limit(self, fps):
+        self.timer.setInterval((1000 + fps - 1) // fps)
+        if self.md_controls:
+            self.md_controls.panel.display_timer.setInterval(self.timer.interval())
+        self._settings.set("refresh_limit", fps)
+
+    def change_backend_overlay(self, index):
+        self._overlay_index = index
+        self._settings.set("overlay_mode", index)
+        self._last_rendered_display_key = None
+        self._force_ui_refresh = True
+
+    def fit_spectrum_levels(self, *, initial=False, target=None):
+        ch = self._get_display_channel_runtime()
+        if ch is None:
+            return
+        for key, low, high, apply in (
+            (
+                "rd",
+                self.txt_delay_doppler_db_min,
+                self.txt_delay_doppler_db_max,
+                self.apply_delay_doppler_display_db_range,
+            ),
+            (
+                "md",
+                self.txt_micro_doppler_db_min,
+                self.txt_micro_doppler_db_max,
+                self.apply_micro_doppler_display_db_range,
+            ),
+        ):
+            if target is not None and key != target:
+                continue
+            if initial and key not in self._fit_pending:
+                continue
+            if initial and (low.isModified() or high.isModified()):
+                self._fit_pending.discard(key)
+                continue
+            data = (
+                self.md_controls.data if key == "md" and not IS_BI_MODE else ch.current_display_data.get(key)
+            )
+            if data is None:
+                continue
+            finite = data[np.isfinite(data)]
+            if finite.size and np.ptp(finite) > 0:
+                self._fit_pending.discard(key)
+                floor, peak = np.percentile(finite, [5, 99.99])
+                low.setText(f"{floor:.1f}")
+                high.setText(f"{max(peak, floor + 1):.1f}")
+                apply()
+
+    def apply_backend_cfar(self):
+        fields = {
+            key: getattr(self, "txt_local_cfar_" + key).text() for key, _, _ in backend_frames.CFAR_FIELDS
+        }
+        try:
+            commands = backend_frames.cfar_commands(fields)
+        except ValueError as exc:
+            self.backend_feedback.setText(f"Invalid OS-CFAR settings: {exc}")
+            return
+        for command, value in commands:
+            send_shared_control_command(command, value)
+        for key, _, _ in backend_frames.CFAR_FIELDS:
+            getattr(self, "txt_local_cfar_" + key).setModified(False)
+        self.backend_feedback.setText("OS-CFAR update requested")
+        request_shared_viewer_params()
 
     def apply_local_cfar_settings(self):
         global cfar_train_doppler, cfar_train_range
@@ -4931,6 +4802,7 @@ class MainWindow(QtWidgets.QMainWindow):
         request_shared_viewer_params()
 
     def set_strd(self):
+        self.txt_strd.setModified(False)
         send_strd_command(self.txt_strd.text())
 
     def set_tx_gain(self):
@@ -5197,7 +5069,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 and float(center_freq_arr[0]) > 0.0
             ):
                 self.center_freq_hz = float(center_freq_arr[0])
-                if hasattr(self, "txt_center_freq_ghz"):
+                if hasattr(self, "txt_center_freq_ghz") and not self.txt_center_freq_ghz.hasFocus():
                     self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
 
         print(
@@ -5419,7 +5291,9 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
         header = f"Top Targets CH{ch.ch_id + 1} F{frame_id} [{scale_text}]"
-        if detector_mode == "local_clean":
+        if detector_mode == "backend_os_cfar":
+            detector_config_text = f"Backend OS-CFAR · {BACKEND_ROLE} target clusters"
+        elif detector_mode == "local_clean":
             detector_config_text = (
                 f"Detector={detector_label} | "
                 f"Mode=direct targets | "
@@ -5450,7 +5324,7 @@ class MainWindow(QtWidgets.QMainWindow):
             r_idx = int(cluster["peak_range_idx"])
             strength_db = float(cluster["peak_strength_db"])
             fit_d, fit_r = d_idx, r_idx
-            if self.fit_peak.isChecked() and detector_mode == "local_os_cfar":
+            if self.fit_peak.isChecked() and detector_mode in ("local_os_cfar", "backend_os_cfar"):
                 fit_d, fit_r = fit_rd_peak(latest_disp["rd"], d_idx, r_idx)
             centroid_d = float(cluster["centroid_doppler_idx"])
             centroid_r = float(cluster["centroid_range_idx"])
@@ -5524,6 +5398,8 @@ class MainWindow(QtWidgets.QMainWindow):
         current_count = len(CHANNELS)
         previous_count = self._last_known_channel_count
         self._last_known_channel_count = current_count
+        if self.md_controls:
+            self.md_controls.panel.recorder.set_channel_count(current_count)
 
         if self.phase_calibration_active:
             self._cancel_phase_calibration(f"channel count changed to {current_count}")
@@ -5820,7 +5696,7 @@ class MainWindow(QtWidgets.QMainWindow):
             snapshot,
             self.center_freq_hz,
             self.antenna_spacing_m,
-            self.aoa_method.currentData(),
+            self._aoa_method,
             self.fit_peak.isChecked(),
         )
 
@@ -5846,6 +5722,21 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def update_top_targets_text(self, ch, latest_disp):
         entries, text, axis_unit, scale_text, range_scale = self._build_top_target_entries(ch, latest_disp)
+        if (
+            self.md_controls
+            and latest_disp
+            and latest_disp.get("rd") is not None
+            and self.md_controls.panel.channel == display_channel
+        ):
+            self.md_controls.panel.track_target(
+                latest_disp["rd"],
+                self._get_target_clusters(latest_disp),
+                self.btn_cfar.isChecked(),
+                latest_disp["viewer_params"],
+                latest_disp["range_fft_size"],
+                latest_disp["display_range_downsample"],
+                lambda row: self._target_doppler_hz(latest_disp, row),
+            )
         self.targets_text.setPlainText(text)
         self._set_spectrum_titles(entries[0] if entries else None, range_scale, axis_unit)
         if entries is None:
@@ -5856,29 +5747,79 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._angle_ui_available():
             self._update_target_sector_plot(entries, axis_unit, scale_text, range_scale)
 
+    def set_rd_cutoff(self):
+        send_shared_control_command(b"MTFC", round(10 * self.rd_cutoff.value()))
+        request_shared_viewer_params()
+
     def toggle_mti(self):
         global enable_mti
         enable_mti = not enable_mti
         self.update_toggle_style(self.btn_mti, enable_mti)
         send_mti_command(enable_mti)
+        if args.backend:
+            request_shared_viewer_params()
+
+    def _add_window_selector(self, layout, button):
+        row = QtWidgets.QHBoxLayout()
+        combo = QtWidgets.QComboBox()
+        combo.addItems(["Hamming", "Hann (Hanning)", "Blackman"])
+        combo.setCurrentIndex(2 if args.sim_config and not args.backend else 0)
+        on_blur(combo, self._apply_windows)
+        row.addWidget(button)
+        row.addWidget(combo)
+        layout.addLayout(row)
+        if args.backend:
+            button.setEnabled(False)
+            combo.setEnabled(False)
+            if IS_BI_MODE:
+                button.hide()
+                combo.hide()
+        return combo
+
+    def _apply_windows(self):
+        global range_window_kind, doppler_window_kind
+        r, d = self.range_window_combo.currentIndex(), self.doppler_window_combo.currentIndex()
+        if args.backend:
+            send_shared_control_command(
+                b"WIND", (r if enable_range_window else 3) | ((d if enable_doppler_window else 3) << 2)
+            )
+            request_shared_viewer_params()
+        else:
+            range_window_kind, doppler_window_kind = WINDOWS[r], WINDOWS[d]
+            reset_processing_state()
+
+    def _sync_windows(self, flags):
+        global enable_range_window, enable_doppler_window
+        supported = bool(flags & FLAG_RD_WINDOWS)
+        r, d = (flags >> 8) & 3, (flags >> 10) & 3
+        enable_range_window, enable_doppler_window = r != 3, d != 3
+        for button, combo, index in (
+            (self.btn_range_win, self.range_window_combo, r),
+            (self.btn_doppler_win, self.doppler_window_combo, d),
+        ):
+            button.setEnabled(supported)
+            combo.setEnabled(supported)
+            if index != 3 and not is_editing(combo):
+                combo.setCurrentIndex(index)
+            self.update_toggle_style(button, index != 3)
 
     def toggle_range_win(self):
         global enable_range_window
-        if local_clean_disables_windows():
+        if not args.backend and local_clean_disables_windows():
             self._enforce_clean_window_policy(announce=True)
             return
         enable_range_window = not enable_range_window
         self.update_toggle_style(self.btn_range_win, enable_range_window)
-        reset_processing_state()
+        self._apply_windows()
 
     def toggle_doppler_win(self):
         global enable_doppler_window
-        if local_clean_disables_windows():
+        if not args.backend and local_clean_disables_windows():
             self._enforce_clean_window_policy(announce=True)
             return
         enable_doppler_window = not enable_doppler_window
         self.update_toggle_style(self.btn_doppler_win, enable_doppler_window)
-        reset_processing_state()
+        self._apply_windows()
 
     def save_raw(self):
         ch = self._get_display_channel_runtime()
@@ -5891,6 +5832,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self._save_mat("rd_map", ch.current_display_data["rd"], "rd")
 
     def save_md(self):
+        if not IS_BI_MODE:
+            if self.md_controls.data is not None:
+                self._save_mat("md_map", self.md_controls.data, "md")
+            return
         ch = self._get_display_channel_runtime()
         if ch and "md" in ch.current_display_data and ch.current_display_data.get("md") is not None:
             self._save_mat("md_map", ch.current_display_data["md"], "md")
@@ -5926,6 +5871,20 @@ class MainWindow(QtWidgets.QMainWindow):
         y_val = float(mouse_point.y())
 
         rows, cols = rd_data.shape  # rows=doppler bins, cols=range bins
+        if self.md_controls and self.md_controls.panel.pick_gate.isChecked():
+            if not self.rd_plot.plotItem.vb.sceneBoundingRect().contains(scene_pos) or not (
+                self.rd_doppler_min - 0.5 <= x_val < self.rd_doppler_min + rows - 0.5
+                and -0.5 <= y_val < cols - 0.5
+            ):
+                return
+            frame = ch.current_display_data
+            self.md_controls.panel.pick_delay(
+                display_channel,
+                int(y_val + 0.5),
+                frame["viewer_params"],
+                frame["range_fft_size"],
+                frame["display_range_downsample"],
+            )
         doppler_idx = int(np.clip(round(x_val - self.rd_doppler_min), 0, rows - 1))
         range_idx = int(np.clip(round(y_val), 0, cols - 1))
         doppler_bin = self.rd_doppler_min + doppler_idx
@@ -6046,37 +6005,85 @@ class MainWindow(QtWidgets.QMainWindow):
             f"fc={self.center_freq_hz / 1e9:.3f} GHz ({calib_tag})"
         )
 
+    def _sync_backend_switches(self, flags):
+        global cfar_enabled
+        if self.btn_cfar.isChecked() != bool(flags & 1):
+            cfar_enabled = bool(flags & 1)
+            self.btn_cfar.setChecked(cfar_enabled)
+            self.refresh_detector_controls(force=True)
+        if IS_BI_MODE and self.btn_md.isChecked() != bool(flags & 2):
+            self.btn_md.setChecked(bool(flags & 2))
+            self.toggle_micro_doppler()
+
     def update_plots(self):
+        global enable_mti
         updated_any = False
+        if self.md_controls:
+            self.md_controls.follow(HOST, display_channel)
 
         while True:
             try:
-                generation = startup_sync_queue.get_nowait()
+                generation = session.startup_sync_queue.get_nowait()
             except Exception:
                 break
-            if generation != (connection_generation, backend_session_generation):
+            if generation != (session.connection_generation, session.backend_session_generation):
                 continue
             strd_value = self.txt_strd.text()
             mti_enabled = bool(enable_mti)
-            tx_gain_value = self.txt_tx_gain.text()
-            rx_gain_value = self.txt_rx_gain.text()
-            threading.Thread(
-                target=send_startup_backend_sync,
-                args=(strd_value, mti_enabled, tx_gain_value, rx_gain_value),
-                daemon=True,
-            ).start()
+            session.launch(send_startup_backend_sync, strd_value, mti_enabled)
 
-        # Apply any radio params received from the backend (PARM V6) on this thread.
+        # Apply PARM updates on the Qt thread.
         while True:
             try:
-                radio = radio_params_queue.get_nowait()
+                radio = session.radio_params_queue.get_nowait()
             except Exception:
                 break
-            if "frame_decimation" in radio:
+            if radio.get("stream_mismatch"):
+                self._last_stream_update = None
+                self._set_status_label_text(self.lbl_status, radio["stream_mismatch"])
+                continue
+            if "rd_mti_cutoff" in radio:
+                limits = radio["rd_mti_cutoff"]
+                self.rd_cutoff.setEnabled(limits is not None)
+                self.rd_cutoff.setSpecialValueText(
+                    "Custom SOS" if radio["rd_mti_custom"] else "Auto" if limits else "N/A"
+                )
+                if limits is None:
+                    self.rd_cutoff.setValue(0)
+                elif not is_editing(self.rd_cutoff):
+                    value, maximum = limits
+                    self.rd_cutoff.setMaximum(maximum)
+                    self.rd_cutoff.setValue(value)
+            if "frontend_params" in radio:
+                params = radio["frontend_params"]
+                enable_mti = bool(params.flags & FLAG_ENABLE_MTI)
+                self.update_toggle_style(self.btn_mti, enable_mti)
+                if not self.txt_strd.hasFocus() and not self.txt_strd.isModified():
+                    self.txt_strd.setText(str(params.sensing_symbol_stride))
+            if "backend_params" in radio:
+                params = radio["backend_params"]
+                if params != self._last_backend_params:
+                    self._last_backend_params = params
+                    self._sync_windows(params.flags)
+                    try:
+                        self.describe_backend_grid(params, session.backend_grid)
+                    except ValueError as exc:
+                        self.dd_fft_status.setText(f"Native grid in use · {exc}")
+                    enable_mti = bool(params.flags & FLAG_ENABLE_MTI)
+                    self.update_toggle_style(self.btn_mti, enable_mti)
+                    for field, value in (
+                        (self.txt_strd, params.sensing_symbol_stride),
+                        (self.txt_local_cfar_rank, params.backend_os_rank_percent),
+                        (self.txt_local_cfar_suppress_d, params.backend_os_suppress_doppler),
+                        (self.txt_local_cfar_suppress_r, params.backend_os_suppress_range),
+                    ):
+                        if not field.hasFocus() and not field.isModified():
+                            field.setText(str(value))
+            if "frame_decimation" in radio and not self.spin_frame_decimation.hasFocus():
                 self.spin_frame_decimation.setValue(int(radio["frame_decimation"]))
             if "center_freq_hz" in radio:
                 self.center_freq_hz = radio["center_freq_hz"]
-                if hasattr(self, "txt_center_freq_ghz"):
+                if hasattr(self, "txt_center_freq_ghz") and not self.txt_center_freq_ghz.hasFocus():
                     self.txt_center_freq_ghz.setText(f"{self.center_freq_hz / 1e9:.6f}")
                 print(f"[PARM] center_freq auto-set to {self.center_freq_hz / 1e9:.6f} GHz")
             if "sample_rate_hz" in radio:
@@ -6085,7 +6092,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 print(f"[PARM] sample_rate auto-set to {self.range_scale_sample_rate_hz:.0f} Hz")
             if "antenna_spacing_m" in radio:
                 self.antenna_spacing_m = radio["antenna_spacing_m"]
-                if hasattr(self, "txt_antenna_spacing_mm"):
+                if hasattr(self, "txt_antenna_spacing_mm") and not self.txt_antenna_spacing_mm.hasFocus():
                     self.txt_antenna_spacing_mm.setText(f"{self.antenna_spacing_m * 1e3:.3f}")
                 print(f"[PARM] antenna_spacing auto-set to {self.antenna_spacing_m * 1e3:.3f} mm")
 
@@ -6145,7 +6152,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if ch is None:
             self._set_status_label_text(self.lbl_sender, "Sender: N/A")
             self._set_status_label_text(self.lbl_params, "Params: N/A")
-            self._set_status_label_text(self.lbl_buffer, "MD Buffer: N/A")
+            if IS_BI_MODE:
+                self._set_status_label_text(self.lbl_buffer, "MD Buffer: N/A")
             self._set_status_label_text(self.lbl_cfar, "Detector: N/A")
             self.rd_click_marker.setData([], [])
             self.rd_cfar_marker.setData([], [])
@@ -6155,7 +6163,7 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             latest_disp = ch.current_display_data
             rd_data = latest_disp.get("rd")
-            md_data = latest_disp.get("md")
+            md_data = latest_disp.get("md") if IS_BI_MODE else None
             if rd_data is not None:
                 axes_key = (
                     latest_disp["viewer_params"],
@@ -6182,8 +6190,20 @@ class MainWindow(QtWidgets.QMainWindow):
                     downsample=latest_disp["display_downsample"],
                     range_downsample=latest_disp["display_range_downsample"],
                     velocity_carrier_hz=self.velocity_carrier_hz if not IS_BI_MODE else None,
+                    independent_md=not IS_BI_MODE,
                 )
-            overlay_points = self._get_overlay_cluster_points(latest_disp)
+            if md_data is not None:
+                self.md_fft_status.setText(f"Active FFT {md_data.shape[0]} · window 256 · hop 64")
+            if args.backend:
+                if self._fit_pending:
+                    self.fit_spectrum_levels(initial=True)
+                flags = latest_disp.get("cfar_stats", {}).get("backend_flags")
+                if flags is not None:
+                    self._sync_backend_switches(flags)
+            if args.backend and self._overlay_index != 0:
+                overlay_points = latest_disp.get("cfar_points") if self._overlay_index == 1 else None
+            else:
+                overlay_points = self._get_overlay_cluster_points(latest_disp)
             frame_id = int(latest_disp.get("frame_id", -1))
             display_render_key = (display_channel, frame_id)
             redraw_display = display_render_key != self._last_rendered_display_key
@@ -6221,7 +6241,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.rd_img.setLevels(levels)
                     self.rd_colorbar.setLevels(values=levels)
                 rows, cols = rd_data.shape  # rows=doppler, cols=range
-                self.rd_doppler_min = -0.5 * float(rows)
+                self.rd_doppler_min = -float(rows // 2) if args.backend else -0.5 * float(rows)
                 self.rd_doppler_span = float(rows)
                 self.rd_img.setRect(
                     QtCore.QRectF(self.rd_doppler_min - 0.5, -0.5, self.rd_doppler_span, float(cols))
@@ -6263,15 +6283,27 @@ class MainWindow(QtWidgets.QMainWindow):
                 f"view={get_display_range_bin_limit()}x{get_display_doppler_bin_limit()} | "
                 f"delay_est={get_delay_estimator_label()} thr={superres_peak_rel_threshold_db:.1f}dB"
             )
+            if args.backend:
+                params_text = f"CH{ch.ch_id + 1} · {params.describe()} · view {get_display_range_bin_limit()} × {get_display_doppler_bin_limit()}"
             if ch.last_param_error:
                 params_text += f" | last_error={ch.last_param_error}"
             self._set_status_label_text(self.lbl_params, params_text)
 
-            with ch.micro_lock:
-                self._set_status_label_text(
-                    self.lbl_buffer,
-                    f"MD Buffer(CH{ch.ch_id + 1}): {len(ch.micro_doppler_buffer)}/{BUFFER_LENGTH}",
-                )
+            if IS_BI_MODE:
+                with ch.micro_lock:
+                    self._set_status_label_text(
+                        self.lbl_buffer,
+                        f"MD Buffer(CH{ch.ch_id + 1}): {len(ch.micro_doppler_buffer)}/{BUFFER_LENGTH}",
+                    )
+                if args.backend:
+                    self._set_status_label_text(
+                        self.lbl_buffer,
+                        "Backend MD · waiting"
+                        if md_data is None
+                        else f"Backend MD · {md_data.shape[0]} × {md_data.shape[1]}",
+                    )
+                    if md_data is None:
+                        self.md_img.clear()
             detector_mode = latest_disp.get("detector_mode", "local_clean")
             detector_summary = latest_disp.get("detector_summary") or {}
             cfar_stats = latest_disp.get("cfar_stats") or {}
@@ -6302,6 +6334,13 @@ class MainWindow(QtWidgets.QMainWindow):
                     f"cap={rows_capped} "
                     f"cpu={cpu_rows_fetched} {compute_backend}"
                 )
+            elif detector_mode == "backend_os_cfar":
+                cfar_status_short = (
+                    f"Backend OS-CFAR · {latest_disp['cfar_hits']} hits · {latest_disp['cfar_shown_hits']} in view"
+                    if cfar_enabled
+                    else "Backend OS-CFAR off"
+                )
+                cfar_status = f"{cfar_status_short} · rank {params.backend_os_rank_percent:g}% · suppression {params.backend_os_suppress_doppler}/{params.backend_os_suppress_range} · invalid {cfar_stats.get('invalid_cells', 0)}"
             elif detector_mode == "local_os_cfar":
                 cfar_status = f"Detector(CH{ch.ch_id + 1}): OS-CFAR {'on' if cfar_enabled else 'off'}"
                 if cfar_enabled:
@@ -6364,7 +6403,7 @@ class MainWindow(QtWidgets.QMainWindow):
             [f"CH{i + 1}:disp={CHANNELS[i].display_queue.qsize()}" for i in range(len(CHANNELS))]
         )
         self._set_status_label_text(
-            self.lbl_queue, f"Q(agg/disp) AGG:{aggregate_frame_queue.qsize()} {queue_states}"
+            self.lbl_queue, f"Q(agg/disp) AGG:{session.aggregate_frame_queue.qsize()} {queue_states}"
         )
 
         # FPS + DSP time
@@ -6382,20 +6421,32 @@ class MainWindow(QtWidgets.QMainWindow):
             self.last_update_time = current_time
 
     def closeEvent(self, event):
-        global running
-        running = False
+        if self.md_controls:
+            self.md_controls.panel.disconnect_capture()
+        session.running = False
         self._settings.save_now()
         self.targets_window.close()
         print("Closing application...")
         event.accept()
 
 
-def run_app():
-    app = QtWidgets.QApplication(sys.argv)
+def run_app(argv=None):
+    active = configure_session(argv)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     apply_viewer_theme(app)
-    window = MainWindow()
-    window.show()
-    return app.exec()
+    window = None
+    try:
+        active.start(control_receiver, lambda: udp_receiver(UDP_PORT), dsp_worker)
+        window = MainWindow()
+        window.show()
+        return app.exec()
+    finally:
+        active.close()
+        if window is not None:
+            # Destroy the two top-level windows while QApplication is still alive.
+            for widget in (window.targets_window, window):
+                widget.deleteLater()
+                QtCore.QCoreApplication.sendPostedEvents(widget, QtCore.QEvent.Type.DeferredDelete)
 
 
 if __name__ == "__main__":

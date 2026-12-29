@@ -18,6 +18,11 @@ The tables follow the top-level YAML structure and use full paths such as `uplin
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
 | `radio.radio_backend` | `string` | `uhd` | Use `uhd` for USRP, `omnisdr` for OmniCore SDR USB, or `sim` for the shared-memory simulator. |
+| `radio.timed_burst` | `bool` | `false` | Enable timed TDD bursts on UHD. Requires `uplink.enabled: true` and `uplink.duplex_mode: tdd`. RX stays continuous. |
+| `radio.tx_ahead_frames` | `int` / frames | `2` | Submit frames 1–32 periods ahead of local RX progress. The device clock takes over at startup or when RX stalls. |
+| `radio.tx_advance_samples` | `int` / samples | `0` | Fixed advance for the local TX chain, from zero to one sample less than a frame. It can exceed the cyclic prefix. |
+
+With `BS_X310_Duplex.yaml` and `UE_X310_Duplex.yaml`, set `timed_burst: true` under `radio` on both hosts and restart. At 50 MS/s, each frame spans 115200 samples (2.304 ms). The BS sends the first 103680 samples and leaves the guard and uplink intervals idle. After changing the fixed advance, check the monostatic direct path and the `DUTI` uplink RX window.
 
 For OmniCore SDR driver installation, port selection and startup, see the [USB radio guide](../../tools-workflows/omnisdr/).
 
@@ -214,6 +219,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `sensing.rx_device_args` | `string` | `""` | Default sensing RX args. |
 | `sensing.rx_clock_source` | `string` | `""` | Default sensing RX clock source override. |
 | `sensing.rx_time_source` | `string` | `""` | Default sensing RX time source override. |
+| `sensing.joint_rx` | `bool` | `false` | Share one RX stream across sensing ports on each UHD device. |
 | `sensing.rx_channel_count` | `int` | `1` | Number of monostatic sensing RX channels; `0` disables sensing RX. |
 | `sensing.rx_channels[]` | `object[]` | see below | Per-channel sensing RX settings. |
 | `sensing.range_fft_size` | `int` | `1024` | Range FFT size. |
@@ -224,10 +230,33 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `sensing.on_wire_format` | `string` | `complex_float32` | Sensing payload wire format. |
 | `sensing.backend_processing_enabled` | `bool` | `false` | Publish backend RD/CFAR/micro-Doppler sidecars when supported. |
 | `sensing.enable_mti` | `bool` | `true` | Enable monostatic moving target indication at startup. Set to `false` to retain static returns. |
+| `sensing.mti.mode` | `string` | `tunable` | Use `tunable` for live main-spectrum cutoff control or `custom` to load fixed coefficients. |
+| `sensing.mti.cutoff_hz` | `float` | `0.0` | One-sided cutoff in Hz for `tunable`, in 0.1 Hz steps. Zero keeps the original response. Positive values must be below half the slow-time sample rate and at most 52428.5 Hz. |
+| `sensing.mti.sos` | `list` | — | Required in `custom` mode. Supply 1–8 stable real second-order sections as `[b0, b1, b2, a0, a1, a2]` with nonzero `a0`. |
 | `sensing.symbol_stride` | `int` | `20` | Default dense-mode STRD applied at startup. |
+| `sensing.capture_bind` | `string` | `127.0.0.1` | Bind address for dense monostatic capture control and data. |
+| `sensing.capture_port` | `int` | `19640` | Base control port with two consecutive ports per channel. Set `0` to disable the independent DD service. |
+| `sensing.dd.enabled` | `bool` | `false` | Enable independent micro-Doppler acquisition. |
+| `sensing.dd.mode` | `string` | `burst` | Refresh after a complete `burst` or update continuously in `rolling` mode. |
+| `sensing.dd.accelerator` | `string` | `auto` | Select the DD processing device automatically or specify `cpu` or `gpu`. |
+| `sensing.dd.frontend_output` | `string` | `range_gate` | Send full CSI or `range_gate` IQ in frontend mode. |
+| `sensing.dd.mti.domain` | `string` | `range_gate` | Filter gate IQ or `csi`. MTI defaults to enabled with a 30 Hz cutoff. |
+| `iq_recording.enabled` | `bool` | `false` | Enable complex IQ recording at selected RD and DD points. |
 | `sensing.frame_decimation` | `int` | `1` | Process/output one complete sensing frame out of N (`1..1000`), preserving within-frame STRD. Set live with the viewer’s `Frame every N` control. |
 | `sensing.paired_frame_queue_size` | `int` | `64` | Per-channel RX/TX frame-pairing queue capacity. |
 | `sensing.mask_blocks` | via `resource_preview.mask_blocks` | optional | Runtime sensing mask derived from resource preview. |
+
+### Joint UHD reception
+
+Set `sensing.joint_rx: true` in a multi-channel sensing profile. On each device, use the same device argument string and wire format and assign distinct `usrp_channel` values. At least one device needs two sensing channels. Uplink communication uses a separate stream and needs its own RX port.
+
+The first channel's `rx_cpu_core` runs the shared receiver. All channels in the group share hardware timestamps. Each channel keeps its own antenna, gain, processing core and `alignment` within one frame of the reference in either direction. Each device has its own stream. Cross-device time synchronization and RF phase calibration remain separate tasks.
+
+After overflow, a short read or a timestamp jump, the group skips incomplete windows. The next complete frame keeps its original position on the timeline and starts a fresh coherent processing interval. When the master clock is an integer multiple of the sample rate, the BS checks the recovered samples against the original sampling grid. An aligned stream continues immediately. An off-grid stream restarts on the original frame timeline at least 50 ms ahead, then the BS checks the timestamp again. Three consecutive failed reads also trigger a restart. Each restart affects only the corresponding RX group.
+
+The BS uses the latest complete hardware frame boundary across joint RX groups to schedule continuous downlink and timed TDD. Set `radio.tx_ahead_frames` to the number of frames to submit ahead of RX. Per-channel `alignment` and processing queue delays do not shift the TX grid. At startup the BS reads device time. If RX stalls, the BS advances the last hardware timestamp using elapsed monotonic time and checks the device clock every 100 ms until RX catches up.
+
+After a TX underrun or late command, the BS schedules a new transmission on a future frame boundary. It keeps the joint sensing and uplink receivers running and skips expired TX slots. If TX also fails while RX is stalled, the BS allows RX to catch up until the next 100 ms clock check before rescheduling. With `radio.timed_burst`, the fixed TX advance still applies to each active interval.
 
 ### `sensing.rx_channels[]` fields
 

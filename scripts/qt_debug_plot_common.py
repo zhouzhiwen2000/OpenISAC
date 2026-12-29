@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
@@ -10,8 +11,10 @@ import zmq
 from PyQt6 import QtCore, QtWidgets
 
 try:
+    from rx_viewer_config import RxConfig, load_rx_config
     from viewer_endpoint_store import default_settings_key, load_endpoint, save_endpoint
 except ImportError:
+    from scripts.rx_viewer_config import RxConfig, load_rx_config
     from scripts.viewer_endpoint_store import default_settings_key, load_endpoint, save_endpoint
 
 
@@ -28,16 +31,27 @@ class ViewerArgs:
     host: str
     port: int
     interval_ms: int
+    config: RxConfig | None = None
 
 
-def parse_viewer_args(description: str, default_port: int) -> ViewerArgs:
+def parse_viewer_args(description: str, default_port: int, *, stream: str = "") -> ViewerArgs:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--host", default=None, help="Backend host or tcp:// endpoint")
     parser.add_argument("--port", type=int, default=None, help="Backend ZMQ port")
     parser.add_argument("--interval-ms", type=int, default=50, help="Plot refresh interval")
+    if stream:
+        parser.add_argument("--config", type=Path, help="Receiver YAML (default: local UE.yaml or BS.yaml)")
+    if stream == "constellation":
+        parser.add_argument("--symbol", type=int, help="Zero-based symbol for a time-varying resource map")
     args = parser.parse_args()
+    try:
+        config = load_rx_config(args.config, getattr(args, "symbol", None)) if stream else None
+    except ValueError as exc:
+        parser.error(str(exc))
     saved_host, saved_port = load_endpoint(default_settings_key(), "127.0.0.1", default_port)
     host = args.host if args.host is not None else saved_host
+    if config is not None:
+        saved_port = config.ports.get(stream, default_port)
     port = int(args.port if args.port is not None else saved_port)
     if args.host is not None:
         _, parsed_host, parsed_port = normalize_endpoint(args.host, port)
@@ -48,6 +62,7 @@ def parse_viewer_args(description: str, default_port: int) -> ViewerArgs:
         host,
         port,
         max(1, args.interval_ms),
+        config,
     )
 
 

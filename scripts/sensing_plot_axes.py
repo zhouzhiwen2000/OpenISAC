@@ -52,6 +52,7 @@ class SensingPlotAxes:
         downsample,
         range_downsample=None,
         velocity_carrier_hz=None,
+        independent_md=False,
     ):
         axes = physical_axes(params, range_fft_size, doppler_fft_size)
         self.range.set_mapping(
@@ -62,9 +63,10 @@ class SensingPlotAxes:
             source_rows, display_bins, displayed_rows, downsample, axes.doppler_bin_hz
         )
         self.doppler.set_mapping(factor * velocity_scale, offset * velocity_scale)
-        # Both STFT implementations use fs=1: frequency is cycles/sample and time is samples.
-        self.micro_doppler.set_mapping(axes.slow_time_rate_hz * velocity_scale)
-        self.time.set_mapping(1.0 / axes.slow_time_rate_hz)
+        # Independent images already have seconds and Hz coordinates.
+        rate = 1.0 if independent_md else axes.slow_time_rate_hz
+        self.micro_doppler.set_mapping(rate * velocity_scale)
+        self.time.set_mapping(1.0 / rate)
         rd_plot.setLabel(
             "left",
             axes.range_label

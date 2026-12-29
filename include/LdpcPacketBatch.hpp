@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "LDPCCodec.hpp"
-#include "OFDMCore.hpp"
+#include "link/PacketFraming.hpp"
 #include "PayloadOuterCode.hpp"
 
 /** @brief Group already-demapped packets within one RX frame, preserving packet order and padding. */

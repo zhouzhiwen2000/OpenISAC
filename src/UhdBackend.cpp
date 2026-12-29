@@ -1,4 +1,5 @@
 #include "UhdBackend.hpp"
+#include <atomic>
 #include <uhd/usrp/multi_usrp.hpp>
 #include <uhd/stream.hpp>
 #include <uhd/types/metadata.hpp>
@@ -139,9 +140,23 @@ inline uhd::stream_args_t to_uhd(const StreamArgs& args) {
 
 // ---- Stream wrappers ------------------------------------------------------
 
+// -1 disables timestamp tracking on the continuous path. Independent RX
+// streamers on one USRP may finish in either order. Keep the latest end.
+using RxProgress = std::atomic<long long>;
+
 class UhdTxStream : public ITxStream {
 public:
-    explicit UhdTxStream(uhd::tx_streamer::sptr s) : _s(std::move(s)) {}
+    UhdTxStream(uhd::tx_streamer::sptr s, uhd::usrp::multi_usrp::sptr usrp, std::shared_ptr<RxProgress> rx)
+        : _s(std::move(s)), _usrp(std::move(usrp)), _rx(std::move(rx)) {}
+
+    TimeSpec burst_time(bool force_device) const override {
+        auto ns = _rx->load(std::memory_order_relaxed);
+        if (ns < 0)
+            _rx->compare_exchange_strong(ns, 0, std::memory_order_relaxed);
+        if (!force_device && ns > 0)
+            return TimeSpec::from_ticks(ns, 1e9);
+        return from_uhd(_usrp->get_time_now());
+    }
 
     size_t num_channels() const override { return _s->get_num_channels(); }
     size_t max_num_samps() const override { return _s->get_max_num_samps(); }
@@ -171,20 +186,37 @@ public:
 
 private:
     uhd::tx_streamer::sptr _s;
+    uhd::usrp::multi_usrp::sptr _usrp;
+    std::shared_ptr<RxProgress> _rx;
 };
 
 class UhdRxStream : public IRxStream {
 public:
-    explicit UhdRxStream(uhd::rx_streamer::sptr s) : _s(std::move(s)) {}
+    UhdRxStream(uhd::rx_streamer::sptr s, double rate, std::shared_ptr<RxProgress> rx)
+        : _s(std::move(s)), _rate(rate), _rx(std::move(rx)), _buffers(_s->get_num_channels()) {}
 
     size_t num_channels() const override { return _s->get_num_channels(); }
     size_t max_num_samps() const override { return _s->get_max_num_samps(); }
 
     size_t recv(sample_t* buff, size_t nsamps, RxMetadata& md, double timeout, bool one_packet) override {
+        if (_buffers.size() != 1)
+            throw std::logic_error("A multi-channel UHD stream needs one buffer per channel");
+        return recv(&buff, nsamps, md, timeout, one_packet);
+    }
+
+    size_t recv(sample_t* const* buffs, size_t nsamps, RxMetadata& md, double timeout,
+                bool one_packet) override {
+        for (size_t i = 0; i < _buffers.size(); ++i)
+            _buffers[i] = buffs[i];
         uhd::rx_metadata_t um;
-        void* b = buff;
-        const size_t got = _s->recv(b, nsamps, um, timeout, one_packet);
+        const size_t got = _s->recv(_buffers, nsamps, um, timeout, one_packet);
         fill_rx_metadata(um, md);
+        auto last = _rx->load(std::memory_order_relaxed);
+        if (last >= 0 && got && um.has_time_spec && um.error_code == uhd::rx_metadata_t::ERROR_CODE_NONE) {
+            const auto end = (um.time_spec + uhd::time_spec_t::from_ticks(got, _rate)).to_ticks(1e9);
+            while (end > last && !_rx->compare_exchange_weak(last, end, std::memory_order_relaxed)) {
+            }
+        }
         return got;
     }
 
@@ -198,6 +230,9 @@ public:
 
 private:
     uhd::rx_streamer::sptr _s;
+    double _rate;
+    std::shared_ptr<RxProgress> _rx;
+    std::vector<void*> _buffers;
 };
 
 // ---- Device wrapper -------------------------------------------------------
@@ -254,14 +289,16 @@ public:
     }
 
     ITxStreamPtr get_tx_stream(const StreamArgs& args) override {
-        return std::make_shared<UhdTxStream>(_usrp->get_tx_stream(to_uhd(args)));
+        return std::make_shared<UhdTxStream>(_usrp->get_tx_stream(to_uhd(args)), _usrp, _rx);
     }
     IRxStreamPtr get_rx_stream(const StreamArgs& args) override {
-        return std::make_shared<UhdRxStream>(_usrp->get_rx_stream(to_uhd(args)));
+        const auto rate = _usrp->get_rx_rate(args.channels.empty() ? 0 : args.channels.front());
+        return std::make_shared<UhdRxStream>(_usrp->get_rx_stream(to_uhd(args)), rate, _rx);
     }
 
 private:
     uhd::usrp::multi_usrp::sptr _usrp;
+    std::shared_ptr<RxProgress> _rx = std::make_shared<RxProgress>(-1);
 };
 
 } // namespace

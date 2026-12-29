@@ -36,6 +36,11 @@ public:
     virtual size_t num_channels() const = 0;
     virtual size_t max_num_samps() const = 0;
 
+    /** @brief Latest RX end on this device, or read the device clock when forced or before RX starts. */
+    virtual TimeSpec burst_time(bool /*force_device*/) const {
+        throw std::logic_error("TX backend has no burst pacing clock");
+    }
+
     // Single-channel hot path. `buff` may be null when `nsamps == 0` (e.g. an
     // end-of-burst marker).
     virtual size_t send(const sample_t* buff, size_t nsamps, const TxMetadata& metadata, double timeout) = 0;
@@ -47,7 +52,7 @@ public:
         throw std::logic_error("TX backend does not support native SC16 samples");
     }
 
-    // Multi-channel overload; defaults to the single-channel path (channel 0).
+    // Only a single-lane stream may fall back to the scalar receive path.
     virtual size_t send(const sample_t* const* buffs, size_t nsamps, const TxMetadata& metadata,
                         double timeout) {
         return send(buffs[0], nsamps, metadata, timeout);
@@ -75,9 +80,11 @@ public:
     virtual size_t recv(sample_t* buff, size_t nsamps, RxMetadata& metadata, double timeout = 0.1,
                         bool one_packet = false) = 0;
 
-    // Multi-channel overload; defaults to the single-channel path (channel 0).
+    // Only a single-lane stream may fall back to the scalar receive path.
     virtual size_t recv(sample_t* const* buffs, size_t nsamps, RxMetadata& metadata, double timeout,
                         bool one_packet = false) {
+        if (num_channels() != 1)
+            throw std::logic_error("RX backend does not support multi-channel reception");
         return recv(buffs[0], nsamps, metadata, timeout, one_packet);
     }
 

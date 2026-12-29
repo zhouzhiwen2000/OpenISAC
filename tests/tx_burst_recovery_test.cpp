@@ -1,3 +1,4 @@
+#include "runtime/DownlinkTx.hpp"
 #include "TxBurstRecovery.hpp"
 #include "TimedStreamRestart.hpp"
 
@@ -17,10 +18,64 @@ void require_contains(const std::string& value, const std::string& expected, con
     require(value.find(expected) != std::string::npos, message);
 }
 
+void check_downlink() {
+    using namespace downlink_tx;
+    const Timing timing{1000, 64};
+    const auto plan = timing.restart(120, 3, 200);
+    require(plan.start == 1219 && plan.skipped == 19 && plan.arm_deadline == 969,
+            "restart drifted off frame grid");
+    const auto future = timing.restart(120, 3011, 200);
+    require(future.start == 3011 && !future.skipped, "unnecessary skip");
+    using Status = TimedStreamRestartStatus;
+    struct Receiver {
+        Status status;
+        uint64_t id;
+        uint64_t request_reacquire(radio::TimeSpec time, uint64_t seq) {
+            require(seq == 19 && time.to_ticks(1000) == 1219, "wrong shared arm target");
+            return ++id;
+        }
+        Status reacquire_status(uint64_t requested) {
+            require(requested == id, "wrong arm request");
+            return status;
+        }
+    } ul{Status::Armed, 5}, lane{Status::Pending, 10};
+    std::atomic<bool> running{true};
+    std::vector<Receiver*> channels;
+    auto arm = [&] {
+        return arm_receivers(&ul, channels, radio::TimeSpec::from_ticks(plan.start, 1000), 19, running,
+                             [] { return true; });
+    };
+    require(arm() == Status::Armed, "standalone uplink");
+    channels.push_back(&lane);
+    require(arm() == Status::Pending, "missing timeout");
+    ul.status = Status::Failed;
+    require(arm() == Status::Failed, "failure hidden by pending lane");
+    ul.status = lane.status = Status::Armed;
+    require(arm() == Status::Armed, "joint arm");
+    struct Stream {
+        size_t calls = 0;
+        bool running() { return true; }
+        size_t send(const radio::sample_t*, size_t, const radio::TxMetadata& md, double) {
+            require(md.start_of_burst == (calls == 0) && md.has_time_spec == (calls == 0),
+                    "repeated burst metadata");
+            ++calls;
+            return 1;
+        }
+    } stream;
+    radio::sample_t samples[2]{};
+    radio::TxMetadata md;
+    md.start_of_burst = md.has_time_spec = true;
+    require(send_frame(stream, &stream, running, false, samples, 2, md) == 1 && stream.calls == 1,
+            "hardware short write retried");
+    stream.calls = 0;
+    require(send_frame(stream, &stream, running, true, samples, 2, md) == 2 && stream.calls == 2,
+            "SIM did not finish frame");
+}
 } // namespace
 
 int main() {
     try {
+        check_downlink();
         constexpr int64_t kCooldownNs = 200'000'000;
         TxAsyncRestartGate gate(kCooldownNs);
 
