@@ -126,6 +126,7 @@ def exercise(page, directory):
             "downlink.rx_wire_format",
             "uplink.rx_device_args",
             "uplink.rx_channel",
+            "uplink.rx_antenna",
             "uplink.rx_clock_source",
             "uplink.rx_time_source",
             "uplink.rx_wire_format",
@@ -333,6 +334,9 @@ def exercise(page, directory):
     second.get_by_label("Clock source").select_option("internal")
     second.get_by_label("Time source").select_option("external")
     second.locator(".ports button").nth(2).click()
+    antenna = devices.get_by_label("RX antenna", exact=True)
+    expect(antenna).to_have_value("")
+    antenna.select_option("TX/RX")
     devices.get_by_text("写入 YAML 草稿").click()
     open_devices("sensing_rx")
     expect(devices.locator(".role[aria-pressed=true]")).to_have_count(0)
@@ -348,6 +352,12 @@ def exercise(page, directory):
     assert (
         saved["uplink"]["rx_clock_source"] == "internal" and saved["uplink"]["rx_time_source"] == "external"
     )
+    assert saved["uplink"]["rx_antenna"] == "TX/RX"
+    open_devices("radio_rx")
+    expect(antenna).to_have_value("TX/RX")
+    antenna.select_option("")
+    devices.get_by_text("写入 YAML 草稿").click()
+    assert not save()["uplink"].get("rx_antenna")
     channel = saved["sensing"]["rx_channels"][0]
     assert channel["clock_source"] == "internal" and channel["time_source"] == "external"
     assert channel["device_args"] == saved["uplink"]["rx_device_args"] == "addr=192.168.90.2"
@@ -364,6 +374,17 @@ def exercise(page, directory):
     page.keyboard.press("Escape")
     side = "bs"
     page.get_by_role("button", name="BS", exact=True).click()
+    load("BS_X310_Duplex.yaml")
+    open_devices("radio_rx")
+    devices.get_by_text("读取通道", exact=True).click()
+    devices.locator(".ports button").last.click()
+    expect(antenna.locator("option")).to_have_text(["设备默认", "TX/RX", "RX2"])
+    antenna.select_option("RX2")
+    devices.locator(".role").first.click()
+    devices.locator(".ports button").first.click()
+    devices.get_by_text("写入 YAML 草稿").click()
+    saved = save()
+    assert saved["uplink"]["rx_channel"] == 1 and saved["uplink"]["rx_antenna"] == "RX2"
     load("BS_OmniSDR_1T2R.yaml")
     open_devices("sensing_rx")
     expect(devices.locator(".role[aria-pressed=true]")).to_contain_text("感知 0")

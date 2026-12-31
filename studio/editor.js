@@ -143,6 +143,7 @@ function createEditor(APP) {
     "rx_time_source",
     "rx_channel",
     "uplink.rx_channel",
+    "uplink.rx_antenna",
     "uplink.rx_device_args",
     "uplink.rx_clock_source",
     "uplink.rx_time_source",

@@ -164,7 +164,7 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.fixed_point` | `bool` | `false` | Use int16/Q16 CPU LDPC decode path. With `nr_bg2`, this quantizes the input LLRs. Internal iterations use float32. |
 | `ldpc.fixed_point_scale` | `int` | `16` | LLR scale before int16 saturation. |
 
-These fields configure CPU decoding on the UE downlink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the UE downlink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75; explicit YAML values take precedence. Edit them under **LDPC decode** in [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals; see [CPU LDPC decoding parameters and throughput benchmark](/docs/signal-processing/ue-reception/#cpu-ldpc-decoding-parameters-and-throughput-benchmark) to benchmark decoder throughput.
 
 ### `downlink`
 

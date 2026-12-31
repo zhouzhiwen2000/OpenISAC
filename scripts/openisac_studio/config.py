@@ -2028,6 +2028,7 @@ def standardize_config_templates(repo_root: Path) -> list[Path]:
         )
         if tab_name == "bs":
             data.setdefault("uplink.rx_channel", 0)
+            data.setdefault("uplink.rx_antenna", "")
             data.setdefault("uplink.rx_wire_format", "sc16")
             data.setdefault("uplink.rx_device_args", "")
             data.setdefault("uplink.rx_clock_source", "")

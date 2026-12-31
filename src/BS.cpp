@@ -1389,6 +1389,9 @@ private:
         ul_rx_dev->set_rx_freq(radio::TuneRequest(ul_freq), ul_rx_ch);
         ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
         ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
+        if (!is_sim && !_cfg.uplink.rx_antenna.empty()) {
+            ul_rx_dev->set_rx_antenna(_cfg.uplink.rx_antenna, ul_rx_ch);
+        }
 
         radio::StreamArgs ul_rx_args("fc32", _cfg.uplink.rx_wire_format);
         ul_rx_args.args["sim_suffix"] = "rx.ul";

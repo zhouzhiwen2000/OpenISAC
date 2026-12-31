@@ -208,3 +208,33 @@ $$
 where $\mathcal A_i^{(b)}$ is the subset of the selected constellation whose $i$th label bit equals $b$. Keeping LLR magnitude gives the LDPC decoder reliability information that hard decisions discard.
 
 The transmit order is LDPC encoding, scrambling, interleaving, rate matching, and constellation mapping. The UE reverses this order with rate recovery, soft deinterleaving, soft descrambling, and LDPC decoding. The resulting $\hat H_{n,m,\gamma}^\mathrm{DL}$ and symbol decisions also feed [bistatic sensing](/docs/signal-processing/bistatic-sensing/).
+
+### CPU LDPC decoding parameters and throughput benchmark
+
+CPU decoder settings under `ldpc` in `BS.yaml` (uplink receiver) or `UE.yaml` (downlink receiver) can be tuned independently without changing the transmitter's code matrix or frame geometry (also editable under **LDPC decode** in [OpenISAC Studio](/docs/tools-workflows/web-config-console/)):
+
+```yaml
+ldpc:
+  decoder_iterations: 12
+  nms_normalization_factor: 0.75
+  fixed_point: false
+```
+
+- `decoder_iterations`: positive maximum iteration count, default `12`. Syndrome early stopping remains enabled, so actual iterations may finish below the cap; higher limits can improve weak-signal decoding while increasing computation.
+- `nms_normalization_factor`: finite NMS normalization factor in `(0, 1]`, default `0.75`. Q16 fixed-point mode supports multiples of `0.125` (`0.125`, `0.25`, `0.375`, `0.5`, `0.625`, `0.75`, `0.875`, and `1.0`). Evaluate NMS choices with BER/FER or full-payload integrity checks.
+- `fixed_point`: set `true` to use the int16/Q16 layered-NMS CPU decoder, with `fixed_point_scale` specifying the LLR scale applied before int16 saturation (default `16`, powers of two recommended).
+
+Restart BS or UE after saving YAML changes. Both Studio saves and backend YAML loading validate the iteration count and NMS normalization factor and report explicit errors for unsupported values.
+
+To measure single-core CPU decoder throughput on your host across iteration counts, NMS factors, and fixed-point modes, build `LDPCFixedBench` from the repository root and run it from `build/` (this example pins an idle core to compare 6 iterations / factor 1.0 against the default 12 iterations / factor 0.75):
+
+```bash
+cmake --build build --target LDPCFixedBench -j4
+cd build
+taskset -c 5 ./LDPCFixedBench 32768 32 4 6 1.0 2 7
+taskset -c 5 ./LDPCFixedBench 32768 32 4 12 0.75 2 7
+```
+
+Adjust the pinned CPU index for your host so it does not share a physical core with an active real-time worker. Optional positional arguments are `frames`, `q16_scale`, `q8_scale`, `iterations`, `nms`, `timing_esn0_db`, and `reps`, defaulting to `8192 64 4 12 0.75 2 5`. `frames` must be a positive multiple of 64. Replace `timing_esn0_db` (`2`) with `-0.5` to compare weak-signal load. The benchmark does not modify any runtime YAML.
+
+The benchmark uses a fixed random seed, BPSK over AWGN, and the same `(1008, 504)` parity-check matrix to compare float32 and Q16 NMS. It evaluates BER/FER separately, then reports median information-bit throughput (Mbps) across repeated passes with syndrome early stopping enabled. Here $E_s/N_0$ is the energy per coded BPSK bit; for this rate-1/2 code, $E_b/N_0$ is `3.01 dB` higher, and coded-bit throughput is twice the information-bit rate. Q16 `dec+quant_Mbps` adds separately timed quantization to decoding and is not an end-to-end receiver measurement; the Q8 path uses MS without the NMS factor. Results measure a single CPU decoder core and exclude OFDM processing, SDR I/O, and UDP goodput.

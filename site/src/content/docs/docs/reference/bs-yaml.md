@@ -157,7 +157,7 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.fixed_point` | `bool` | `false` | Use the int16/Q16 layered-NMS CPU decoder instead of float32. With `nr_bg2`, this quantizes the input LLRs. Internal iterations use float32. |
 | `ldpc.fixed_point_scale` | `int` | `16` | Power-of-two LLR scale before int16 saturation in fixed-point mode. |
 
-These fields configure CPU decoding on the BS uplink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the BS uplink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75; explicit YAML values take precedence. Edit them under **LDPC decode** in [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals; see [CPU LDPC decoding parameters and throughput benchmark](/docs/signal-processing/ue-reception/#cpu-ldpc-decoding-parameters-and-throughput-benchmark) to benchmark decoder throughput.
 
 ### `downlink`
 
@@ -194,6 +194,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS eRTM payload/report cadence in downlink TX frames; each report also refreshes the BS PPS anchor. |
 | `uplink.rx_gain` | `float` / dB | `0` | BS uplink RX gain. |
 | `uplink.rx_channel` | `int` | `0` | BS uplink RX channel index. |
+| `uplink.rx_antenna` | `string` | `""` | BS uplink RX antenna port. For UHD, use a port supported by the selected channel, such as `RX2` or `TX/RX`. OmniCore SDR uses `RX`. Leave empty or omit to keep the current device selection. |
 | `uplink.rx_wire_format` | `string` | `sc16` | BS uplink RX wire format. |
 | `uplink.rx_device_args` | `string` | `""` | Uplink RX device args override. |
 | `uplink.rx_clock_source` | `string` | `""` | Uplink RX clock source override. |

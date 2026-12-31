@@ -614,6 +614,7 @@ bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         config_detail::load_value(uplink, "rx_gain", cfg.uplink.rx_gain);
         config_detail::load_value(uplink, "rx_channel", cfg.uplink.rx_channel);
+        config_detail::load_value(uplink, "rx_antenna", cfg.uplink.rx_antenna);
         config_detail::load_value(uplink, "rx_wire_format", cfg.uplink.rx_wire_format);
         config_detail::load_value(uplink, "rx_device_args", cfg.uplink.rx_device_args);
         config_detail::load_value(uplink, "rx_clock_source", cfg.uplink.rx_clock_source);

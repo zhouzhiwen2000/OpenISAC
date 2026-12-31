@@ -76,6 +76,9 @@ python3 scripts/config_web_editor.py --host 127.0.0.1 --port 8765
 
 Open `http://127.0.0.1:8765/`. The console edits the current `build/BS.yaml` and `build/UE.yaml` and provides backend launch and CPU-isolation controls. See [OpenISAC Studio](/docs/tools-workflows/web-config-console/) for the full workflow.
 
+## CPU LDPC throughput benchmark
+
+`LDPCFixedBench` (`cmake --build build --target LDPCFixedBench`) benchmarks single-core float32 and Q16 layered-NMS decoding throughput and BER/FER. See [CPU LDPC decoding parameters and throughput benchmark](/docs/signal-processing/ue-reception/#cpu-ldpc-decoding-parameters-and-throughput-benchmark) for build commands, arguments, and measurement scope.
 
 ## Documentation site
 

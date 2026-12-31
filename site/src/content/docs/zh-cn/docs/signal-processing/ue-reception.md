@@ -220,3 +220,33 @@ $$
 $$
 
 UE 在软解调后先恢复母码 LLR，再执行软解交织、软解扰和 LDPC 解码，最终恢复下行信息比特。与此同时，$\hat H_{n,m,\gamma}^\mathrm{DL}$ 与均衡判决还会继续供[双站感知](/zh-cn/docs/signal-processing/bistatic-sensing/)使用。
+
+### CPU LDPC 译码参数与吞吐基准
+
+在 `BS.yaml`（上行接收）或 `UE.yaml`（下行接收）的 `ldpc` 分组中可独立调节 CPU 译码参数，发送端码矩阵与帧结构保持不变（也可在 [OpenISAC Studio](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC 译码** 模块编辑并保存）：
+
+```yaml
+ldpc:
+  decoder_iterations: 12
+  nms_normalization_factor: 0.75
+  fixed_point: false
+```
+
+- `decoder_iterations`：最大迭代次数，正整数，默认 `12`。syndrome 提前结束始终开启，实际迭代次数可能少于上限；增大上限通常改善弱信号纠错，但增加弱信号下的译码负载。
+- `nms_normalization_factor`：NMS 归一化系数，有限值且位于 `(0, 1]`，默认 `0.75`。Q16 定点模式支持 `0.125` 步进（`0.125`、`0.25`、`0.375`、`0.5`、`0.625`、`0.75`、`0.875`、`1.0`）。建议结合 BER/FER 或完整载荷校验评估取值。
+- `fixed_point`：设为 `true` 启用 int16/Q16 分层 NMS 译码路径，通过 `fixed_point_scale` 设置 int16 饱和前的 LLR 缩放因子（默认 `16`，建议取 2 的幂）。
+
+修改并保存 YAML 后需重启对应 BS 或 UE 生效；Studio 保存和后端 YAML 加载都会检查迭代次数与 NMS 归一化系数的取值范围并对非法取值报错。
+
+如需在目标主机上评估迭代次数、NMS 系数与定点模式的单核吞吐，可从仓库根目录编译 `LDPCFixedBench` 并在 `build/` 中运行（示例绑定空闲核心对比 6 次迭代 / 1.0 系数与默认 12 次迭代 / 0.75 系数）：
+
+```bash
+cmake --build build --target LDPCFixedBench -j4
+cd build
+taskset -c 5 ./LDPCFixedBench 32768 32 4 6 1.0 2 7
+taskset -c 5 ./LDPCFixedBench 32768 32 4 12 0.75 2 7
+```
+
+绑定 CPU 编号需按本机拓扑调整，避免与运行中的实时线程共享物理核心。可选位置参数依次为 `frames`、`q16_scale`、`q8_scale`、`iterations`、`nms`、`timing_esn0_db` 和 `reps`，默认值为 `8192 64 4 12 0.75 2 5`。`frames` 须为 64 的正整数倍；将 `timing_esn0_db` 从 `2` 改为 `-0.5` 可对比弱信号负载。基准程序不会修改任何运行时 YAML。
+
+基准测试采用固定随机种子、BPSK AWGN 信道及相同的 `(1008, 504)` 校验矩阵对比 float32 与 Q16 NMS：先独立统计 BER/FER，再在开启 syndrome 提前结束的条件下报告多次译码的中位信息位吞吐（Mbps）。其中 $E_s/N_0$ 按单个编码 BPSK 比特能量定义，对应 1/2 码率下 $E_b/N_0$ 高 `3.01 dB`，编码位吞吐为信息位吞吐的两倍。Q16 输出的 `dec+quant_Mbps` 是将独立计时的量化与译码串行相加的估算值，并非接收机端到端实测；Q8 路径采用 MS 而非 NMS 系数。测试结果仅反映单核译码核心性能，不包含 OFDM 处理、SDR 收发与 UDP 有效吞吐。

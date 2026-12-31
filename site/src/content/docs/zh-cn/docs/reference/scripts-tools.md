@@ -75,6 +75,9 @@ python3 scripts/config_web_editor.py --host 127.0.0.1 --port 8765
 
 浏览器打开 `http://127.0.0.1:8765/`。该工具编辑当前 `build/BS.yaml` 和 `build/UE.yaml`，并提供后端启停与 CPU 隔离操作。具体使用方法见 [OpenISAC Studio](/zh-cn/docs/tools-workflows/web-config-console/)。
 
+## CPU LDPC 吞吐基准
+
+`LDPCFixedBench`（`cmake --build build --target LDPCFixedBench`）用于独立测试单核 float32 与 Q16 分层 NMS 译码吞吐及 BER/FER。编译、参数说明和口径见 [CPU LDPC 译码参数与吞吐基准](/zh-cn/docs/signal-processing/ue-reception/#cpu-ldpc-译码参数与吞吐基准)。
 
 ## 文档站
 

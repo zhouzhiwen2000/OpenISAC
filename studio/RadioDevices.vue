@@ -137,7 +137,7 @@ function reset() {
       key,
       props.bs ? editor.value("uplink.rx_device_args") || tx : base,
       Number(editor.radioSource(key, "0")),
-      props.bs ? "" : editor.value("downlink.rx_antenna") || "",
+      editor.value(props.bs ? "uplink.rx_antenna" : "downlink.rx_antenna") || "",
       editor.value(props.bs ? "uplink.rx_wire_format" : "downlink.rx_wire_format"),
     );
   }
@@ -307,6 +307,7 @@ function assign(d: Device, i: number) {
   r.channel = i;
   if (!props.bs) roles.value.forEach((x) => (x.device = d.id));
   for (const x of roles.value.filter((x) => x.device === d.id && x.direction === "rx")) {
+    if (x.key === "uplink.rx_channel" && !x.antenna) continue;
     if (!antennas(x).includes(x.antenna))
       x.antenna = antennas(x).includes("RX2") ? "RX2" : antennas(x)[0] || "";
   }
@@ -447,6 +448,7 @@ function apply() {
     else {
       values[r.key] = r.channel;
       if (r.key === "uplink.rx_channel") {
+        values["uplink.rx_antenna"] = r.antenna;
         values["uplink.rx_device_args"] = override;
         values["uplink.rx_clock_source"] = clock;
         values["uplink.rx_time_source"] = time;
@@ -630,12 +632,12 @@ function apply() {
               <option>sc8</option>
             </select></label
           >
-          <label
-            v-if="
-              current?.direction === 'rx' && current.key !== 'uplink.rx_channel' && antennas(current).length
-            "
+          <label v-if="current?.direction === 'rx' && antennas(current).length"
             >{{ t("Antenna", "天线") }}
-            <select v-model="current.antenna">
+            <select v-model="current.antenna" aria-label="RX antenna">
+              <option v-if="current.key === 'uplink.rx_channel' && !omni" value="">
+                {{ t("Device default", "设备默认") }}
+              </option>
               <option v-for="a in antennas(current)">{{ a }}</option>
             </select></label
           >

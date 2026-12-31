@@ -36,6 +36,12 @@ int main(int argc, char** argv) {
         };
 
         auto bs = YAML::LoadFile((presets / "BS_Sim_eRTM.yaml").string());
+        bs["uplink"].remove("rx_antenna");
+        check(load(bs, true).uplink.rx_antenna.empty(), "missing BS antenna should use device default");
+        bs["uplink"]["rx_antenna"] = "TX/RX";
+        check(load(bs, true).uplink.rx_antenna == "TX/RX", "wrong BS uplink antenna");
+        bs["uplink"]["rx_antenna"] = "";
+        check(load(bs, true).uplink.rx_antenna.empty(), "empty BS antenna should use device default");
         bs["uplink"].remove("bs_fft_advance_samples");
         check(load(bs, true).uplink.bs_fft_advance_samples == 0, "missing BS FFT advance default");
         bs["ofdm_frame"]["cp_length"] = 64;

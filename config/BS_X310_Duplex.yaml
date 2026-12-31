@@ -67,6 +67,7 @@ uplink:
   channel_tracking_mode: disabled  # Per-symbol comb-pilot tracking mode
   rx_gain: 10  # Uplink RX gain (dB)
   rx_channel: 0  # Uplink RX channel index on USRP
+  rx_antenna: ""  # Uplink RX antenna port (empty keeps the device selection)
   rx_wire_format: sc16  # Uplink RX wire format; sc16/sc8
   rx_device_args: ""  # Uplink RX-specific args (empty = use TX/shared device)
   rx_clock_source: ""  # Uplink RX clock source override (optional)

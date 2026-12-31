@@ -154,7 +154,7 @@ ldpc:
 | `ldpc.fixed_point` | `bool` | `false` | 使用 int16/Q16 layered-NMS CPU 解码器而不是 float32。 `nr_bg2` 模式量化输入软信息，内部按单精度迭代。 |
 | `ldpc.fixed_point_scale` | `int` | `16` | 固定点模式下 int16 饱和前的 LLR 缩放。 |
 
-这两项用于 BS 上行的 CPU 译码，float32 和 Q16 共用设置。GPU 使用长码或启用外码时也采用这两项设置。省略时使用 12 次迭代和系数 0.75。已有 YAML 的显式值继续生效；要在已有配置中使用这组默认值，请更新这两项。可在 [Web 配置控制台](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量。
+这两项用于 BS 上行的 CPU 译码，float32 和 Q16 共用设置。GPU 使用长码或启用外码时也采用这两项设置。省略时使用 12 次迭代和系数 0.75；YAML 中的显式值优先。可在 [OpenISAC Studio](/zh-cn/docs/tools-workflows/web-config-console/) 的 **LDPC 译码** 中修改，保存后重启后端。Q16 支持 `0.125、0.25、0.375、0.5、0.625、0.75、0.875、1.0`；LLR 比例仅在 `fixed_point: true` 时参与计算。增加迭代次数可能改善纠错，同时增加弱信号时的计算量；单核吞吐基准测试方法见 [CPU LDPC 译码参数与吞吐基准](/zh-cn/docs/signal-processing/ue-reception/#cpu-ldpc-译码参数与吞吐基准)。
 
 ### `downlink`
 
@@ -191,6 +191,7 @@ ldpc:
 | `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS 每隔多少个下行发送帧生成一次 eRTM 报告；每份报告同时刷新 BS PPS anchor。 |
 | `uplink.rx_gain` | `float` / dB | `0` | BS 上行 RX 增益。 |
 | `uplink.rx_channel` | `int` | `0` | BS 上行 RX 通道索引。 |
+| `uplink.rx_antenna` | `string` | `""` | BS 上行 RX 天线接口。UHD 可填写所选通道支持的接口名，如 `RX2` 或 `TX/RX`。OmniCore SDR 使用 `RX`。留空或省略时保留设备当前选择。 |
 | `uplink.rx_wire_format` | `string` | `sc16` | BS 上行接收的 UHD 样本格式。 |
 | `uplink.rx_device_args` | `string` | `""` | 上行接收专用的 USRP 设备参数。 |
 | `uplink.rx_clock_source` | `string` | `""` | 上行 RX 时钟源覆盖。 |

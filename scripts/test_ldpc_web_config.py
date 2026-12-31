@@ -27,6 +27,7 @@ class LdpcWebConfigTest(unittest.TestCase):
             fields = {f["key"]: f for section in form["sections"] for f in section["fields"]}
             self.assertEqual(fields["decoder_iterations"]["default_text"], "12")
             self.assertEqual(float(fields["nms_normalization_factor"]["default_text"]), 0.75)
+            self.assertEqual(fields["fixed_point_scale"]["default_text"], "16")
             self.assertEqual(fields["fixed_point_scale"]["enabled_if"], {"key": "fixed_point", "value": True})
             self.app.save_config(
                 role, {"scalars": {"decoder_iterations": "6", "nms_normalization_factor": "1.0"}}

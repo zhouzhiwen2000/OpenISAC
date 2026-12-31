@@ -8,6 +8,10 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-31 - BS 上行接收天线
+
+Studio 的 Radio RX 设备面板支持选择 BS 上行接收天线接口。配置项 `uplink.rx_antenna` 留空或省略时保留设备当前选择。
+
 ## 2026-12-31 - 感知查看器重连状态
 
 重复连接后，收到第一帧即显示正在接收。两秒内未收到帧时显示等待数据流。

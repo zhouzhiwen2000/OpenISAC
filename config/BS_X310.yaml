@@ -55,6 +55,7 @@ uplink:
   ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
   ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
   rx_channel: 0  # Uplink RX channel index on USRP
+  rx_antenna: ""  # Uplink RX antenna port (empty keeps the device selection)
   rx_wire_format: sc16  # Uplink RX wire format; sc16/sc8
   rx_device_args: ""  # Uplink RX-specific args (empty = use TX/shared device)
   rx_clock_source: ""  # Uplink RX clock source override (optional)

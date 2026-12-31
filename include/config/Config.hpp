@@ -639,6 +639,7 @@ struct UplinkConfig {
     size_t ertm_report_interval_frames = 32;  // BS eRTM payload cadence in TX frames
     double rx_gain = 0.0;                     // BS uplink RX gain
     size_t rx_channel = 0;                    // BS uplink RX channel index
+    std::string rx_antenna;                   // Optional BS uplink receive port
     std::string rx_wire_format = "sc16";      // BS uplink RX wire format
     std::string rx_device_args = "";          // BS uplink RX device args override (empty = shared TX device)
     std::string rx_clock_source = "";         // BS uplink RX clock source override (empty = TX clock source)

@@ -697,8 +697,8 @@ common:
   - type: scalar
     key: fixed_point_scale
     kind: int
-    comment: pow2 multiplier applied to LLRs before int16 saturation (Q16 path only)
-    default: 32
+    comment: LLR multiplier before int16 saturation (Q16 only, powers of two recommended)
+    default: 16
     optional: true
     enabled_if:
       key: fixed_point
@@ -1484,6 +1484,16 @@ bs:
     comment: Uplink RX channel index on USRP
     default: 0
     optional: true
+  - type: scalar
+    key: rx_antenna
+    data_key: uplink.rx_antenna
+    kind: string
+    comment: Uplink RX antenna port (empty keeps the device selection)
+    default: ""
+    optional: true
+    enabled_if:
+      key: uplink.enabled
+      value: true
   - type: scalar
     key: rx_wire_format
     data_key: uplink.rx_wire_format

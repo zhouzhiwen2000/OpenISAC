@@ -16,6 +16,7 @@ export const deviceFields = new Set([
   "downlink.rx_wire_format",
   "uplink.rx_device_args",
   "uplink.rx_channel",
+  "uplink.rx_antenna",
   "uplink.rx_clock_source",
   "uplink.rx_time_source",
   "uplink.rx_wire_format",
