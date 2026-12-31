@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT = re.compile(r"\bDUTI_M=(-?\d+),.*?\bTO_UE_samples=([^,\s]+)")
 
 
-def prepare(directory: Path) -> int:
+def prepare(directory: Path, *, bi_sensing: bool = True, profile: bool = False) -> int:
     """Stage the stock SIM timing profile with independent ports and diagnostic logging."""
     used = set()
 
@@ -48,6 +48,10 @@ def prepare(directory: Path) -> int:
             raise ValueError("eRTM regression requires SIM radios")
         cfg["simulation"]["session"] = directory.name
         cfg["logging"]["default_level"] = "info"
+        if role == "UE":
+            cfg["sensing"]["bi_enabled"] = bi_sensing
+            if profile:
+                cfg["logging"]["modules"]["demod_profiling"] = "info"
         network = cfg["network_output"]
         for key in network:
             if key.endswith("_port"):
@@ -82,6 +86,10 @@ def check_duti_reply(cmd: zmq.Socket, expected: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
+    parser.add_argument(
+        "--no-bi-sensing", action="store_true", help="Verify eRTM without the bistatic pipeline"
+    )
+    parser.add_argument("--profile", action="store_true", help="Enable CPU demodulation timing logs")
     parser.add_argument("--bs", default="BS")
     parser.add_argument("--ue", default="UE")
     parser.add_argument(
@@ -90,7 +98,7 @@ def main() -> None:
     args = parser.parse_args()
     directory = Path(tempfile.mkdtemp(prefix="openisac-ertm-"))
     print(f"Logs in {directory}", flush=True)
-    control = prepare(directory)
+    control = prepare(directory, bi_sensing=not args.no_bi_sensing, profile=args.profile)
     processes = []
     # SIM does not require locked memory. A finite nonzero limit can make
     # mlockall(MCL_FUTURE) succeed but prevent later thread creation.
@@ -149,6 +157,10 @@ def main() -> None:
                     f"range=[{min(values):.3f}, {max(values):.3f}]",
                     flush=True,
                 )
+        if ("Bistatic sensing disabled by config." in data) != args.no_bi_sensing:
+            raise RuntimeError("Unexpected UE bistatic sensing state")
+        if args.no_bi_sensing and "using los_tracking delay" in data:
+            raise RuntimeError("UE ran sensing delay correction with bistatic sensing disabled")
         bs = (directory / "BS.log").read_text(errors="replace")
         if "Identity SIB DOUBLE-CHECK FAIL" in bs or "Identity SIB MATCH" not in bs:
             raise RuntimeError("Invalid uplink frame identity")

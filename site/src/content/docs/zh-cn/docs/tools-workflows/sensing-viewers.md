@@ -28,14 +28,18 @@ description: 单站与双站感知界面的截图、按钮功能、参数调节�
 
 ## 启动与连接
 
-![Backend IP、Connect 按钮与连接状态区](/images/sensing-viewers/connection.webp)
+在 **Connection** 中填写 **Backend IP**（运行 BS 或 UE 的主机地址）和 **Main port**（配置文件中的 `network_output.control_port`），点击 **Connect**。单站连接 BS，默认主端口为 `9999`。双站连接 UE，默认主端口为 `10001`。前端处理和后端处理使用相同的连接方式。
+
+查看器从主端口获取感知数据端口和可用的采集端口。展开 **Diagnostics** 可核对端口。跨主机使用时，需要允许访问主端口和相应的数据、采集 TCP 端口。
+
+![后端 IP、主端口和连接按钮](/images/sensing-viewers/connection.webp)
 
 ### 双站后端处理
 
 在 UE 配置中启用 `network_output.bi_sensing_output_enabled` 和 `sensing.backend_processing_enabled`，启动 UE 后运行以下命令。异机查看时将 `127.0.0.1` 换成 UE 主机地址。
 
 ```bash
-python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --port 8889 --control-port 10001
+python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --main-port 10001
 ```
 
 也可以使用 `plot_backend_sensing.py --mode bi`。双站后端界面显示 UE 计算的时延–多普勒谱、OS-CFAR 检测结果和微多普勒谱。在 **Micro-Doppler** 中设置 **UE MD Range Bin**，按 UE 原始时延网格选取距离门。选择 STFT 点数后移开焦点即可下发给 UE。界面补零只改变显示网格。
@@ -45,10 +49,10 @@ python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --port 8889 --control
 在 BS 配置中启用 `sensing.backend_processing_enabled`，启动 BS 后运行以下命令。
 
 ```bash
-python scripts/plot_backend_sensing.py --host 127.0.0.1 --port 8888 --control-port 9999 --channels 4
+python scripts/plot_backend_sensing.py --host 127.0.0.1 --main-port 9999
 ```
 
-- **Connection** 设置后端地址。微多普勒和 IQ 录制默认共用主机地址。微多普勒跟随 **Display CH**，录制通道在 **IQ Recorder** 中独立选择。单独使用采集服务时，展开 **Capture connection**，填写 **Host override** 和 **Base port**，点击 **Reconnect capture**。清空地址并重新连接即可恢复跟随。
+- 微多普勒和 IQ 录制使用同一个 BS 地址。微多普勒跟随 **Display CH**，录制通道在 **IQ Recorder** 中独立选择。
 - **Diagnostics** 显示队列、数据来源、检测和相位状态。**Display & View** 集中设置径向速度载频、刷新上限和快照保存。
 - 在 **IQ Recorder → Recording channels** 选择一路或多路，默认 CH1。**All** 全选，**Clear** 清空选择。切换显示通道或取消选中某路时，正在运行的录制继续。要停止录制，选中相应通道并关闭录制开关。
 - 选择模式和录制节点，再开启 **Enable recording**。每次编辑只修改所选通道的对应参数。各路配置不同时，面板显示所选通道中编号最小的一路，复制按钮可统一配置并保留各路启停状态。在 `triggered` 模式下点击 **Trigger selected channels together** 同步触发多路。
@@ -61,7 +65,7 @@ python scripts/plot_backend_sensing.py --host 127.0.0.1 --port 8888 --control-po
 在前端和后端单站查看器中，展开 **Micro-Doppler**，选好主界面的显示通道，勾选 **Enable acquisition**。微多普勒图只显示这个通道的独立采集结果。
 
 - 在 **Mode** 选择 **rolling** 持续滚动，或选择 **burst** 每采完一幅再刷新。在对应模式下设置 **Symbol stride**、窗长、步进和 FFT 点数。**Save MD** 保存完整谱。
-- 前端模式下，**Frontend input** 默认选择 **range_gate**，只传输距离门 IQ。选择 **csi** 可传输完整 CSI。两种方式均由 Python 计算时频谱。后端模式由 BS 计算时频谱。远程查看时设置 BS 的 `sensing.capture_bind` 为可访问的网卡地址，展开 **Connection → Capture connection** 核对起始端口，或使用 `--capture-port 19640`。
+- 前端模式下，**Frontend input** 默认选择 **range_gate**，只传输距离门 IQ。选择 **csi** 可传输完整 CSI。两种方式均由 Python 计算时频谱。后端模式由 BS 计算时频谱。远程查看时，BS 的 `sensing.capture_bind` 默认在所有 IPv4 网卡上监听（`0.0.0.0`）。若原配置为 `127.0.0.1`，改为 `0.0.0.0` 或目标网卡地址后重新启动 BS。
 - 点 **Pick gate on RD**，再用鼠标左键点 RD 图中的目标。查看器按所选时延设置当前通道的微多普勒距离门，并关闭自动追踪。选取只生效一次。再次按按钮可取消选取。平时点图只查询相位，距离门保持不变。
 - **Track strongest target** 跟随当前显示通道的最强检测目标。关闭检测时，改用当前 RD 图内的最强峰。先调整 RD 显示范围和 STRD，让目标落在可见且无混叠的范围内。没有检测结果时保持上一次的距离门和频移。
 - **Cancel center Doppler** 将主体移到 0 Hz，保留主峰和相对边带。固定门使用该距离门内可见的最强 RD 峰，距离门保持不动。开启追踪后使用跟踪目标的多普勒。例如主体为 320 Hz，480 Hz 的边带会移到 +160 Hz。

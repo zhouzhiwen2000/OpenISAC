@@ -219,12 +219,12 @@ $|G[u,k_f]|^2$ 描述目标细微运动随时间的 Doppler 展开；先做角�
 
 ## 7. 独立微多普勒采集与多点 IQ 录制
 
-在单站查看器选择显示通道，展开 **Micro-Doppler**，在 **Mode** 中选择 **rolling** 或 **burst**。在 **Connection → Capture connection** 中设置采集主机和起始端口。主机留空时跟随主连接。默认仅监听本机，通道 $k$ 使用端口 $19640+2k$ 和下一端口。远程查看时可通过 SSH 转发这两个 TCP 端口。独立微多普勒（DD）和 IQ 录制默认都关闭。在网页配置的 **IQ Recording** 中勾选录制点，或把以下配置合并到 `BS.yaml`。运行中在查看器的 **IQ Recorder** 中调整参数。点击 **Trigger IQ recording**，同时录制 500 ms 的 RD 接收符号和 DD 滤波前后的距离门。
+在单站查看器选择显示通道，展开 **Micro-Doppler**，在 **Mode** 中选择 **rolling** 或 **burst**。查看器通过 BS 主端口自动获取采集端口。通道 $k$ 从 0 开始编号，默认使用 TCP 端口 $19640+2k$ 接收控制请求，使用下一端口发送微多普勒数据。独立微多普勒（DD）和 IQ 录制默认都关闭。在网页配置的 **IQ Recording** 中勾选录制点，或把以下配置合并到 `BS.yaml`。运行中在查看器的 **IQ Recorder** 中调整参数。点击 **Trigger IQ recording**，同时录制 500 ms 的 RD 接收符号和 DD 滤波前后的距离门。
 
 ```yaml
 sensing:
   output_mode: dense
-  capture_bind: 127.0.0.1
+  capture_bind: 0.0.0.0
   capture_port: 19640
   dd:
     enabled: true

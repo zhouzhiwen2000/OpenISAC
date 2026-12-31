@@ -11,7 +11,7 @@ import yaml
 import zmq
 from PyQt6 import QtCore, QtWidgets
 
-from viewer_panel_utils import CollapsibleSection
+from sensing_runtime_protocol import ViewerPorts, make_tcp_endpoint
 from .windows import WINDOWS
 from .dd_processing import CaptureStream
 from .capture_fields import CaptureFields
@@ -36,7 +36,7 @@ class CaptureClient(QtCore.QThread):
         sub = ctx.socket(zmq.SUB)
         sub.setsockopt(zmq.SUBSCRIBE, b"")
         sub.rcvhwm = 128
-        sub.connect(f"tcp://{self.host}:{self.port + 1}")
+        sub.connect(make_tcp_endpoint(self.host, self.port + 1))
         stream = CaptureStream()
         deadline = refresh = 0
         interval = 0.05
@@ -48,7 +48,7 @@ class CaptureClient(QtCore.QThread):
                 now = time.monotonic()
                 if request is None and (now >= next_poll or not self.commands.empty()):
                     request = ctx.socket(zmq.REQ)
-                    request.connect(f"tcp://{self.host}:{self.port}")
+                    request.connect(make_tcp_endpoint(self.host, self.port))
                     command = self.commands.get() if not self.commands.empty() else {"action": "get"}
                     request.send_json(command)
                     deadline = now + 1
@@ -66,7 +66,9 @@ class CaptureClient(QtCore.QThread):
                 if request is not None and now > deadline:
                     request.close(0)
                     request = None
-                    self.notice.emit("No reply. Check capture host, port and channel.")
+                    self.notice.emit(
+                        f"No capture reply from {self.host}:{self.port}. Check BS sensing.capture_bind and network access."
+                    )
                 if sub.poll(8):
                     try:
                         header, payload = sub.recv_multipart(copy=False)
@@ -118,7 +120,7 @@ class CapturePanel(QtWidgets.QWidget, CaptureFields):
         controls.setContentsMargins(0, 0, 0, 0)
         self.backend_host = host
         self.channel = channel
-        self._build_connection()
+        self.ports: ViewerPorts | None = None
         self.editor = QtWidgets.QWidget()
         controls.addWidget(self.editor)
         fields = QtWidgets.QFormLayout(self.editor)
@@ -203,29 +205,6 @@ class CapturePanel(QtWidgets.QWidget, CaptureFields):
         self.display_timer.timeout.connect(self.display)
         self.display_timer.setInterval(20)
 
-    def _build_connection(self):
-        self.connection = CollapsibleSection("Capture connection", parent=self, collapsed=True)
-        form = QtWidgets.QFormLayout()
-        self.connection.content_layout().addLayout(form)
-        self.host = QtWidgets.QLineEdit()
-        self.host.setPlaceholderText(self.backend_host)
-        self.host.setClearButtonEnabled(True)
-        self.host.setToolTip(
-            "Leave blank to follow the main backend. Set a separate host only for an external capture service."
-        )
-        self.port = QtWidgets.QSpinBox()
-        self.port.setRange(1, 65534)
-        self.port.setValue(19640)
-        self.endpoint = QtWidgets.QLabel()
-        self.endpoint.setWordWrap(True)
-        connect = QtWidgets.QPushButton("Reconnect capture")
-        connect.clicked.connect(self.connect_capture)
-        self.host.returnPressed.connect(self.connect_capture)
-        form.addRow("Host override", self.host)
-        form.addRow("Base port", self.port)
-        form.addRow(self.endpoint)
-        form.addRow(connect)
-
     def save(self):
         if self.picture is None:
             return
@@ -250,7 +229,8 @@ class CapturePanel(QtWidgets.QWidget, CaptureFields):
             self.client.wait()
             self.client = None
 
-    def connect_capture(self):
+    def connect_capture(self, ports: ViewerPorts | None):
+        self.ports = ports
         self._disconnect_stream()
         self.message.clear()
         self.last_error = ""
@@ -263,14 +243,29 @@ class CapturePanel(QtWidgets.QWidget, CaptureFields):
         self.tracking.clear()
         self.pick_gate.setChecked(False)
         self.editor.setEnabled(False)
-        host = self.host.text().strip() or self.backend_host
-        self.recorder.connect_endpoint(host, self.port.value())
-        port = self.port.value() + 2 * self.channel
+        host = self.backend_host
+        reason = None
+        if ports is None:
+            reason = "Waiting for backend…"
+        elif ports.bistatic:
+            reason = "Connect to the BS main port"
+        elif not ports.capture:
+            reason = "Capture unavailable · requires BS dense output and an enabled capture port"
+        elif (
+            ports.local_capture
+            and host not in ("localhost", "::1", "0.0.0.0", "*")
+            and not host.startswith("127.")
+        ):
+            reason = "Capture is local only · check sensing.capture_bind on the BS"
+        if reason:
+            self.recorder.unavailable(reason)
+            self.summary.setText(reason)
+            return
+        self.recorder.connect_endpoint(host, ports.capture)
+        port = ports.capture + 2 * self.channel
         if port > 65534:
-            self.endpoint.setText("Channel port out of range")
             self.summary.setText("Channel port out of range")
             return
-        self.endpoint.setText(f"CH{self.channel + 1} · {host} · Control {port} · Data {port + 1}")
         self.client = CaptureClient(host, port)
         self.client.status.connect(self.sync)
         self.client.notice.connect(self.notice)
@@ -553,13 +548,15 @@ class MicroDopplerControls(QtWidgets.QWidget):
         pic = self.panel.picture
         return None if pic is None else pic.db
 
-    def follow(self, host, channel, *, reconnect=False):
-        if not reconnect and host == self.panel.backend_host and channel == self.panel.channel:
+    def follow(self, host, channel, ports: ViewerPorts | None, *, reconnect=False):
+        panel = self.panel
+        if not reconnect and (host, channel, ports) == (panel.backend_host, panel.channel, panel.ports):
             return
-        self.panel.backend_host = host
-        self.panel.host.setPlaceholderText(host)
-        self.panel.channel = channel
-        self.panel.connect_capture()
+        if reconnect:
+            panel.recorder.stop()
+        panel.backend_host = host
+        panel.channel = channel
+        panel.connect_capture(ports)
 
     def _update_limits(self):
         if not self._rate:

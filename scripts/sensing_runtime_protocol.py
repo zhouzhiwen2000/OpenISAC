@@ -20,6 +20,9 @@ CMD_HEADER = b"CMD "
 REQ_HEADER = b"REQ "
 READY_COMMAND = b"RDY "
 PARAMS_COMMAND = b"PARM"
+PORTS_COMMAND = b"PORT"
+PORTS_REQUEST = int.from_bytes(PORTS_COMMAND, "big")
+PORTS_PACKET_STRUCT = struct.Struct("!4s4sHHBB")
 CALIBRATE_SYSTEM_RESPONSE_COMMAND = b"CALB"
 CHANNEL_SIM_SNR_COMMAND = b"SNR "
 CHANNEL_SIM_SNR_DISABLED = -(2**31)
@@ -64,6 +67,34 @@ SENSING_CLUSTER_DTYPE = np.dtype(
         ("centroid_range_idx", "<f4"),
     ]
 )
+
+
+@dataclass(frozen=True)
+class ViewerPorts:
+    """Ports at the selected backend host. Zero disables capture."""
+
+    data: int
+    capture: int
+    local_capture: bool = False
+    bistatic: bool = False
+
+
+def parse_viewer_ports(data: bytes) -> ViewerPorts:
+    """Decode the optional port announcement preceding the PARM reply."""
+    if len(data) != PORTS_PACKET_STRUCT.size:
+        raise ValueError("Invalid PORT packet size")
+    header, command, stream, capture, local, bi = PORTS_PACKET_STRUCT.unpack(data)
+    if (
+        header != CTRL_HEADER
+        or command != PORTS_COMMAND
+        or not stream
+        or capture > 65534
+        or local > 1
+        or bi > 1
+        or (bi and capture)
+    ):
+        raise ValueError("Invalid viewer ports")
+    return ViewerPorts(stream, capture, bool(local), bool(bi))
 
 
 @dataclass(frozen=True)

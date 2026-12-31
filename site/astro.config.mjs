@@ -159,8 +159,8 @@ const sidebar = [
         link: "/docs/tools-workflows/xr1710g-receiver/",
       },
       {
-        label: "Web Config Console",
-        translations: { "zh-CN": "网页配置台" },
+        label: "OpenISAC Studio",
+        translations: { "zh-CN": "OpenISAC Studio" },
         link: "/docs/tools-workflows/web-config-console/",
       },
       {

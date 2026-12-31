@@ -95,6 +95,7 @@ sync_tracking:
   reset_hold_s: 0.5  # Persistent invalid-delay duration before forcing a hard reset (s)
   software_sync: true  # Enable software sync tracking
   predictive_delay: true  # Enable CFO-based predictive delay compensation during alignment/tracking
+  sfo_physical_frames: true  # Fit the SFO slope over elapsed frames, including frames with missing peaks
   hardware_sync: false  # Enable hardware sync mode
   hardware_sync_tty: /dev/ttyUSB0  # Serial device used by hardware sync controller
   ocxo_mode: auto  # OCXO discipline mode: auto | freq | phase | pps_phase

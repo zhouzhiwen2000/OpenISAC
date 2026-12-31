@@ -1,6 +1,7 @@
 #ifndef OPENISAC_RUNTIME_THREADRUNTIME_HPP
 #define OPENISAC_RUNTIME_THREADRUNTIME_HPP
 
+#include <cstdio>
 #include <cstring>
 #include <alloca.h>
 #include <atomic>
@@ -180,15 +181,31 @@ inline bool bind_current_thread_to_core(const std::optional<size_t>& core) {
     return true;
 }
 
+/** @brief Name a runtime role once at thread entry, within Linux's 15-byte comm limit. */
+inline void name_runtime_thread(const char* role, size_t index = 0) {
+#ifdef __linux__
+    char name[48]{};
+    std::snprintf(name, sizeof(name), "ois-%.5s%zu", role, index);
+    name[15] = 0;
+    pthread_setname_np(pthread_self(), name);
+#else
+    (void)role;
+    (void)index;
+#endif
+}
+
 inline bool bind_current_thread_from_downlink_hint(const Config& cfg, size_t hint) {
+    name_runtime_thread("dl", hint);
     return bind_current_thread_to_core(downlink_core_from_hint(cfg, hint));
 }
 
 inline bool bind_current_thread_from_ue_downlink_role(const Config& cfg, size_t role) {
+    name_runtime_thread("dl", role);
     return bind_current_thread_to_core(ue_downlink_core_from_role(cfg, role));
 }
 
 inline bool bind_current_thread_from_ue_demod_worker(const Config& cfg, size_t worker_idx) {
+    name_runtime_thread("demod", worker_idx);
     if (!cfg.cpu_cores.demod_worker_cpu_cores.empty()) {
         return bind_current_thread_to_core(
             core_from_list_index(cfg.cpu_cores.demod_worker_cpu_cores, worker_idx));
@@ -201,6 +218,7 @@ inline bool bind_current_thread_from_ue_demod_worker(const Config& cfg, size_t w
 }
 
 inline bool bind_current_thread_from_ue_ldpc_worker(const Config& cfg, size_t worker_idx) {
+    name_runtime_thread("ldpc", worker_idx);
     if (!cfg.cpu_cores.ldpc_worker_cpu_cores.empty()) {
         return bind_current_thread_to_core(
             core_from_list_index(cfg.cpu_cores.ldpc_worker_cpu_cores, worker_idx));
@@ -211,14 +229,17 @@ inline bool bind_current_thread_from_ue_ldpc_worker(const Config& cfg, size_t wo
 }
 
 inline bool bind_current_thread_from_sensing_hint(const Config& cfg, size_t hint) {
+    name_runtime_thread("bi", hint);
     return bind_current_thread_to_core(sensing_core_from_hint(cfg, hint));
 }
 
 inline bool bind_current_thread_from_uplink_hint(const Config& cfg, size_t hint) {
+    name_runtime_thread("ul", hint);
     return bind_current_thread_to_core(uplink_core_from_hint(cfg, hint));
 }
 
 inline bool bind_current_thread_to_main_core(const Config& cfg) {
+    name_runtime_thread("main", 0);
     return bind_current_thread_to_core(main_thread_core(cfg));
 }
 

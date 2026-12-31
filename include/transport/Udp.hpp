@@ -11,6 +11,7 @@
 #include <deque>
 #include <mutex>
 #include <queue>
+#include "runtime/ModuleProfile.hpp"
 #include "BufferPool.hpp"
 #include "runtime/ThreadRuntime.hpp"
 
@@ -116,6 +117,7 @@ public:
 
     // Basic send method (usable by derived classes)
     template <typename T> void send_raw(const T* data, size_t size_bytes) {
+        studio_profile::Scope profile_udp_output(studio_profile::Module::UdpOutput);
         ssize_t bytes_sent = sendto(sockfd_, data, size_bytes, 0,
                                     reinterpret_cast<struct sockaddr*>(&dest_addr_), sizeof(dest_addr_));
 

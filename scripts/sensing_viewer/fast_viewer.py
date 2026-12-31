@@ -27,7 +27,10 @@ from sensing_runtime_protocol import (
     FLAG_ENABLE_MTI,
     FLAG_RD_WINDOWS,
     PARAMS_COMMAND,
+    PORTS_COMMAND,
+    PORTS_REQUEST,
     READY_COMMAND,
+    ViewerPorts,
     ViewerRuntimeParams,
     build_control_command,
     build_params_request,
@@ -37,6 +40,7 @@ from sensing_runtime_protocol import (
     make_data_sub,
     make_tcp_endpoint,
     parse_params_packet,
+    parse_viewer_ports,
     recv_sensing_frame,
     sensing_history_discontinuous,
 )
@@ -50,7 +54,7 @@ from viewer_panel_utils import (
     set_button_active,
     style_spectrum_plot,
 )
-from viewer_endpoint_store import load_endpoint, save_endpoint, save_settings
+from viewer_endpoint_store import load_endpoint, save_settings
 from sensing_plot_axes import SensingPlotAxes
 from collections import deque
 from sensing_phase_calibration import estimate_phase_bias_from_samples, normalize_channel_bias_vector
@@ -430,12 +434,8 @@ def parse_args(argv=None):
         default=None,
         help="Backend host to connect ZeroMQ sockets to (overrides saved host)",
     )
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=None,
-        help=f"Port for {STREAM_DESCRIPTION} frames (overrides saved port)",
-    )
+    # Keep the old data-port argument as a fallback for pre-discovery backends.
+    parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
     parser.add_argument(
         "--channels",
         type=int,
@@ -443,16 +443,12 @@ def parse_args(argv=None):
         help="Logical channel count carried by the sensing stream",
     )
     parser.add_argument(
+        "--main-port",
         "--control-port",
+        dest="control_port",
         type=int,
-        default=None,
-        help="Fallback control port before heartbeat detection (overrides saved port)",
-    )
-    parser.add_argument(
-        "--local-control-port",
-        type=int,
-        default=0,
-        help="Local UDP port for viewer control replies (0 = auto-assign)",
+        metavar="PORT",
+        help=f"{BACKEND_ROLE} control port (default {DEFAULT_CONTROL_PORT}). Other ports are discovered automatically.",
     )
     parser.add_argument(
         "--display-db-min",
@@ -507,14 +503,13 @@ def parse_args(argv=None):
     parser.add_argument("--title")
     parser.add_argument("--display-range-bins", type=int)
     parser.add_argument("--display-doppler-bins", type=int)
-    if not IS_BI_MODE:
-        parser.add_argument(
-            "--capture-port", type=int, help="Base port for independent micro-Doppler and IQ controls"
-        )
     parser.add_argument(
         "--backend", action="store_true", help=f"Display {BACKEND_ROLE}-computed RD and metadata"
     )
-    return parser.parse_args(argv)
+    options = parser.parse_args(argv)
+    if options.control_port is not None and not 1 <= options.control_port <= 65535:
+        parser.error("--main-port must be between 1 and 65535")
+    return options
 
 
 class ChannelRuntime:
@@ -542,7 +537,6 @@ class ChannelRuntime:
 
 args = argparse.Namespace(sim_config=None)
 CHANNELS = []
-LOCAL_CONTROL_PORT = 0
 phase_bundle_lock = threading.Lock()
 latest_phase_bundle_frame_id = None
 latest_phase_bundle_rd_complex = None
@@ -568,6 +562,7 @@ def configure_session(argv=None, *, persist=True) -> ViewerSession:
         SETTINGS_KEY = BACKEND_SCRIPT.removesuffix(".py")
         DISPLAY_TIMER_INTERVAL_MS = 20
     sim_settings = {}
+    args.legacy_capture = 19640
     if args.sim_config:
         import yaml
 
@@ -576,8 +571,8 @@ def configure_session(argv=None, *, persist=True) -> ViewerSession:
         SETTINGS_KEY += "_sim"
         DISPLAY_DOWNSAMPLE = 1
         DISPLAY_TIMER_INTERVAL_MS = 100
-        if not IS_BI_MODE and args.capture_port is None:
-            args.capture_port = config["sensing"].get("capture_port", 19640)
+        if not IS_BI_MODE:
+            args.legacy_capture = config["sensing"].get("capture_port", 19640)
         network = config["network_output"]
         args.host = "127.0.0.1"
         args.port = network["bi_sensing_port" if IS_BI_MODE else "mono_sensing_port"]
@@ -587,7 +582,13 @@ def configure_session(argv=None, *, persist=True) -> ViewerSession:
     _saved_host, _saved_port = load_endpoint(SETTINGS_KEY, "127.0.0.1", DEFAULT_DATA_PORT)
     _saved_control_port = load_viewer_setting(SETTINGS_KEY, "control_port", DEFAULT_CONTROL_PORT)
     args.port = int(args.port if args.port is not None else _saved_port)
-    args.control_port = int(args.control_port if args.control_port is not None else _saved_control_port)
+    if args.control_port is None:
+        try:
+            args.control_port = int(_saved_control_port)
+        except (TypeError, ValueError):
+            args.control_port = DEFAULT_CONTROL_PORT
+    if not 1 <= args.control_port <= 65535:
+        args.control_port = DEFAULT_CONTROL_PORT
     UDP_PORT = int(args.port)
     if args.antenna_spacing_m is not None and args.antenna_spacing_m > 0.0:
         ANTENNA_SPACING_M = float(args.antenna_spacing_m)
@@ -605,8 +606,7 @@ def configure_session(argv=None, *, persist=True) -> ViewerSession:
     )
     HOST = str(getattr(args, "host", None) or _saved_host or "127.0.0.1").strip() or "127.0.0.1"
     if persist:
-        save_endpoint(SETTINGS_KEY, HOST, UDP_PORT)
-        save_settings(SETTINGS_KEY, {"control_port": int(args.control_port)})
+        save_settings(SETTINGS_KEY, {"host": HOST, "control_port": args.control_port})
     initial_channel_count = 1 if IS_BI_MODE else max(1, int(args.channels))
     CHANNELS = [ChannelRuntime(idx, UDP_PORT, args.control_port) for idx in range(initial_channel_count)]
     if not CHANNELS:
@@ -639,7 +639,7 @@ def stream_mismatch(params):
         if not params.is_dense_range_doppler():
             return f"Raw stream · use {RAW_SCRIPT} or set sensing.backend_processing_enabled: true on {BACKEND_ROLE}"
         if bool(params.flags & FLAG_BISTATIC) != IS_BI_MODE:
-            return f"Expected {BACKEND_ROLE} data · check the host and ports"
+            return f"Expected {BACKEND_ROLE} data · check Backend IP and Main port"
     elif backend_stream_unsupported(params):
         return f"Backend RD stream · use {BACKEND_SCRIPT}"
     return None
@@ -690,6 +690,7 @@ def queue_startup_backend_sync():
 
 
 def _reset_backend_viewer_state():
+    session.ports = None
     for ch in CHANNELS:
         set_viewer_params(ch, PENDING_VIEWER_PARAMS)
         ch.last_frame_id = None
@@ -713,33 +714,28 @@ def _invalidate_backend_session():
     LOGGER.info("Backend control connection lost; waiting for fresh parameters and controls")
 
 
-def reconnect_backend(host):
+def reconnect_backend(host, main_port):
     global HOST
     host = (host or "").strip() or "127.0.0.1"
-    new_endpoint = make_tcp_endpoint(host, args.control_port)
+    new_endpoint = make_tcp_endpoint(host, main_port)
     new_socket = make_control_dealer(
         new_endpoint,
         identity=f"{CONTROL_IDENTITY_PREFIX}-{os.getpid()}-{int(time.time() * 1000)}",
     )
     with session.control_socket_lock:
         old_socket = session.control_socket
+        _reset_backend_viewer_state()
+        args.control_port = main_port
         HOST = host
         session.endpoint = new_endpoint
         session.control_socket = new_socket
         session.connection_generation += 1
         _clear_control_tx_queue()
-        try:
-            old_socket.close()
-        except Exception:
-            pass
-
-    for ch in CHANNELS:
-        with ch.sender_lock:
-            ch.sender_ip = HOST
-            ch.control_port = args.control_port
-    _reset_backend_viewer_state()
-    save_endpoint(SETTINGS_KEY, HOST, UDP_PORT)
-    save_settings(SETTINGS_KEY, {"control_port": int(args.control_port)})
+        for ch in CHANNELS:
+            with ch.sender_lock:
+                ch.sender_ip = HOST
+                ch.control_port = main_port
+        old_socket.close(0)
     print(f"[CTRL] Reconnected viewer sockets to backend {HOST}")
     request_viewer_params(0 if CHANNELS else None)
 
@@ -878,10 +874,7 @@ def send_control_command(cmd_id, value, target_ch_id=None):
     if _send_control_packet(command_data, endpoint, "Failed to send command"):
         ip, cport = endpoint
         target_desc = "all channels" if target_ch_id is None else f"CH{target_ch_id + 1}"
-        print(
-            f"Sent {cmd_id.decode(errors='ignore').strip()}={value} to {target_desc} "
-            f"via {ip}:{cport} from control port {LOCAL_CONTROL_PORT}"
-        )
+        print(f"Sent {cmd_id.decode(errors='ignore').strip()}={value} to {target_desc} via {ip}:{cport}")
 
 
 def send_shared_control_command(cmd_id, value):
@@ -893,10 +886,7 @@ def send_shared_control_command(cmd_id, value):
     command_data = build_control_command(cmd_id, int(value))
     if _send_control_packet(command_data, endpoint, "Failed to send shared command"):
         ip, cport = endpoint
-        print(
-            f"Sent shared {cmd_id.decode(errors='ignore').strip()}={value} "
-            f"via {ip}:{cport} from control port {LOCAL_CONTROL_PORT}"
-        )
+        print(f"Sent shared {cmd_id.decode(errors='ignore').strip()}={value} via {ip}:{cport}")
 
 
 def request_shared_viewer_params():
@@ -904,7 +894,7 @@ def request_shared_viewer_params():
     if endpoint is None:
         return
 
-    request_packet = build_params_request(0)
+    request_packet = build_params_request(PORTS_REQUEST)
     _send_control_packet(request_packet, endpoint, "Failed to request shared viewer params")
 
 
@@ -913,7 +903,7 @@ def request_viewer_params(target_ch_id=None):
     if endpoint is None:
         return
 
-    request_packet = build_params_request(0)
+    request_packet = build_params_request(PORTS_REQUEST)
     _send_control_packet(request_packet, endpoint, "Failed to request viewer params")
 
 
@@ -1072,6 +1062,7 @@ def control_receiver():
     monitor_socket = None
     local_generation = -1
     reconnect_pending = False
+    advertised = None
     while session.running:
         try:
             # The DEALER socket is not thread-safe, so this thread owns actual
@@ -1082,6 +1073,7 @@ def control_receiver():
                         monitor_socket.close(0)
                     local_socket = session.control_socket
                     local_generation = session.connection_generation
+                    advertised = None
                     monitor_socket = local_socket.get_monitor_socket(
                         events=zmq.EVENT_CONNECTED | zmq.EVENT_DISCONNECTED,
                     )
@@ -1097,6 +1089,7 @@ def control_receiver():
                         event = recv_monitor_message(monitor_socket, flags=zmq.NOBLOCK)["event"]
                         if event == zmq.EVENT_DISCONNECTED:
                             reconnect_pending = True
+                            advertised = None
                             _invalidate_backend_session()
                         elif event == zmq.EVENT_CONNECTED and reconnect_pending:
                             reconnect_pending = False
@@ -1125,11 +1118,27 @@ def control_receiver():
                 )
                 continue
 
+            if local_generation != session.connection_generation:
+                continue
             command = data[4:8]
-            if command == PARAMS_COMMAND:
+            if command == PORTS_COMMAND:
+                advertised = parse_viewer_ports(data)
+            elif command == PARAMS_COMMAND:
                 params = parse_params_packet(data)
                 if params is not None:
-                    _handle_viewer_params(CHANNELS, params, "[CTRL]")
+                    # Older backends ignore the opt-in request value and send only PARM.
+                    ports = advertised or ViewerPorts(
+                        UDP_PORT,
+                        0 if IS_BI_MODE or params.is_compact_mask() else args.legacy_capture,
+                        bistatic=IS_BI_MODE,
+                    )
+                    with session.control_socket_lock:
+                        if local_generation != session.connection_generation:
+                            continue
+                        _handle_viewer_params(CHANNELS, params, "[CTRL]")
+                        for ch in CHANNELS:
+                            ch.udp_port = ports.data
+                        session.ports = ports
                     if IS_BI_MODE and not args.backend and not backend_stream_unsupported(params):
                         queue_startup_backend_sync()
                 else:
@@ -1155,7 +1164,7 @@ def control_receiver():
         pass
 
 
-def udp_receiver(port):
+def data_receiver():
     import time as _time
 
     sock = None
@@ -1183,14 +1192,21 @@ def udp_receiver(port):
         _last_param_retry_t = now
         return True
 
+    def stream_key():
+        return session.connection_generation, session.backend_session_generation, HOST, session.ports
+
     while session.running:
-        if local_generation != session.connection_generation:
+        generation = stream_key()
+        _, _, host, ports = generation
+        if local_generation != generation:
             if sock is not None:
-                try:
-                    sock.close(0)
-                except Exception:
-                    pass
-            endpoint = make_tcp_endpoint(HOST, port)
+                sock.close(0)
+                sock = None
+            if ports is None:
+                _request_params_if_needed(f"{STREAM_PREFIX} Discovering viewer ports...")
+                _time.sleep(0.05)
+                continue
+            endpoint = make_tcp_endpoint(host, ports.data)
             try:
                 sock = make_data_sub(endpoint, rcvhwm=4)
             except Exception as e:
@@ -1199,18 +1215,20 @@ def udp_receiver(port):
                 continue
             poller = zmq.Poller()
             poller.register(sock, zmq.POLLIN)
-            local_generation = session.connection_generation
+            local_generation = generation
             logged_waiting_for_params = False
             print(f"{STREAM_PREFIX} Subscribed to {STREAM_DESCRIPTION} stream at {endpoint}")
 
         try:
-            events = dict(poller.poll(timeout=500))
+            events = dict(poller.poll(timeout=150))
         except Exception as e:
             if session.running:
                 LOGGER.warning("%s sensing poll failed: %s", STREAM_PREFIX, e)
                 print(f"{STREAM_PREFIX} Socket error: {e}")
             continue
 
+        if local_generation != stream_key():
+            continue
         if sock not in events:
             # Periodic params retry so a viewer started mid-run converges
             # without waiting for the next READY heartbeat.
@@ -3198,19 +3216,31 @@ class MainWindow(QtWidgets.QMainWindow):
         self.section_connection = CollapsibleSection("Connection")
         control_layout.addWidget(self.section_connection)
         connection = self.section_connection.content_layout()
-        connection_row = QtWidgets.QHBoxLayout()
-        connection_row.addWidget(QtWidgets.QLabel("Backend IP:"))
+        fields = QtWidgets.QGridLayout()
+        fields.setColumnStretch(0, 1)
+        fields.addWidget(QtWidgets.QLabel("Backend IP"), 0, 0)
+        fields.addWidget(QtWidgets.QLabel("Main port"), 0, 1)
         self.txt_backend_host = QtWidgets.QLineEdit(HOST or "127.0.0.1")
         self.txt_backend_host.setPlaceholderText("127.0.0.1")
         self.txt_backend_host.returnPressed.connect(self.connect_backend)
+        self.main_port = QtWidgets.QSpinBox()
+        self.main_port.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.main_port.setRange(1, 65535)
+        self.main_port.setValue(args.control_port)
+        self.main_port.setToolTip("network_output.control_port")
+        self.main_port.lineEdit().returnPressed.connect(self.connect_backend)
         self.btn_connect_backend = QtWidgets.QPushButton("Connect")
         self.btn_connect_backend.clicked.connect(self.connect_backend)
-        connection_row.addWidget(self.txt_backend_host)
-        connection_row.addWidget(self.btn_connect_backend)
-        connection.addLayout(connection_row)
-        connection.addWidget(QtWidgets.QLabel(f"Data {UDP_PORT} · Control {args.control_port}"))
+        fields.addWidget(self.txt_backend_host, 1, 0)
+        fields.addWidget(self.main_port, 1, 1)
+        fields.addWidget(self.btn_connect_backend, 1, 2)
+        connection.addLayout(fields)
         self.section_diagnostics = CollapsibleSection("Diagnostics", collapsed=True)
         diagnostics = self.section_diagnostics.content_layout()
+        self.lbl_ports = QtWidgets.QLabel("Waiting for backend…")
+        self.lbl_ports.setWordWrap(True)
+        diagnostics.addWidget(self.lbl_ports)
+        self._last_ports = None
 
         # Status Labels
         self.lbl_display = QtWidgets.QLabel("Display: CH1")
@@ -3219,6 +3249,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lbl_sender = QtWidgets.QLabel("Sender: Detecting...")
         self.lbl_status = QtWidgets.QLabel("Status: Waiting for backend stream...")
         self._last_stream_update = None
+        self._connecting_since = None
         self.lbl_params = QtWidgets.QLabel("Params: waiting...")
         self.lbl_buffer = QtWidgets.QLabel("MD Buffer: 0/5000")
         self.lbl_cfar = QtWidgets.QLabel("Detector: off")
@@ -3436,17 +3467,12 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             md.addWidget(self.md_controls)
             panel = self.md_controls.panel
-            connection.addWidget(panel.connection)
             control_layout.insertWidget(
                 control_layout.indexOf(self.section_diagnostics), panel.recorder.recording_indicator
             )
             panel.recorder.set_channel_count(len(CHANNELS))
             control_layout.addWidget(panel.recorder)
-            self.sections.update(
-                capture=panel.connection, iq=panel.recorder, iq_group=panel.recorder.group_section
-            )
-            if args.capture_port is not None:
-                panel.port.setValue(args.capture_port)
+            self.sections.update(iq=panel.recorder, iq_group=panel.recorder.group_section)
             self.md_controls.picture_changed.connect(self._capture_updated)
             self.md_controls.span.setValue(float(self._settings.get("md_span_hz", 0)))
             self.md_controls.span_committed.connect(lambda value: self._settings.set("md_span_hz", value))
@@ -3824,7 +3850,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._set_spectrum_titles()
 
         if self.md_controls:
-            self.md_controls.follow(HOST, display_channel, reconnect=True)
+            self.md_controls.follow(HOST, display_channel, session.ports, reconnect=True)
         self._auto_load_latest_phase_calibration()
 
         # Timer
@@ -3952,10 +3978,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 combo.setCurrentIndex(idx)
                 combo.blockSignals(False)
 
-        # Connection
-        saved_host = s.get("host")
-        if saved_host and not args.sim_config:
-            self.txt_backend_host.setText(str(saved_host))
         # Display
         for key, widget in [
             ("delay_fft", self.txt_delay_fft),
@@ -4125,7 +4147,6 @@ class MainWindow(QtWidgets.QMainWindow):
             s.set("enable_range_window", enable_range_window)
             s.set("enable_doppler_window", enable_doppler_window)
 
-        _sv("host", self.txt_backend_host)
         if IS_BI_MODE:
             _sv("range_bin", self.txt_range_bin)
         _sv("delay_fft", self.txt_delay_fft)
@@ -4215,27 +4236,28 @@ class MainWindow(QtWidgets.QMainWindow):
         label.setText(elided)
         label.setToolTip(text)
 
-    def _connect_current_backend(self, auto=False):
+    def connect_backend(self):
         host = self.txt_backend_host.text().strip() or "127.0.0.1"
         self.txt_backend_host.setText(host)
-        if auto and host == HOST:
-            self._set_status_label_text(self.lbl_sender, f"Sender: {host}:{args.control_port}")
-            return
-
         self.btn_connect_backend.setEnabled(False)
         try:
             self.rd_cutoff.setEnabled(False)
-            reconnect_backend(host)
+            reconnect_backend(host, self.main_port.value())
+            self._last_stream_update = None
+            self._connecting_since = time.monotonic()
+            self._last_backend_params = None
+            self._settings.set("host", HOST)
+            self._settings.set("control_port", args.control_port)
+            self._settings.save_now()
             if self.md_controls:
-                self.md_controls.follow(HOST, display_channel, reconnect=True)
+                self.md_controls.follow(HOST, display_channel, session.ports, reconnect=True)
             self._set_status_label_text(self.lbl_sender, f"Sender: {host}:{args.control_port}")
             self._set_status_label_text(self.lbl_params, "Params: waiting...")
             self._set_status_label_text(self.lbl_status, f"Status: Connecting to {host}...")
+        except zmq.ZMQError as exc:
+            self._set_status_label_text(self.lbl_status, f"Connection failed: {exc}")
         finally:
             self.btn_connect_backend.setEnabled(True)
-
-    def connect_backend(self):
-        self._connect_current_backend(auto=False)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -4443,7 +4465,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         display_channel = idx
         if self.md_controls and self.md_controls.panel.client:
-            self.md_controls.follow(HOST, display_channel)
+            self.md_controls.follow(HOST, display_channel, session.ports)
         self._force_ui_refresh = True
         self.refresh_display_button_text()
         print(f"Display channel switched to CH{display_channel + 1}")
@@ -6015,11 +6037,34 @@ class MainWindow(QtWidgets.QMainWindow):
             self.btn_md.setChecked(bool(flags & 2))
             self.toggle_micro_doppler()
 
+    def _update_stream_status(self, received):
+        now = time.monotonic()
+        if received:
+            if self._last_stream_update is None:
+                self._set_status_label_text(self.lbl_status, "Status: Receiving sensing frames")
+            self._connecting_since = None
+            self._last_stream_update = now
+            return
+        since = self._last_stream_update if self._last_stream_update is not None else self._connecting_since
+        if since is not None and now - since >= 2.0:
+            self._last_stream_update = None
+            self._connecting_since = None
+            self._set_status_label_text(self.lbl_status, "Status: Waiting for backend stream...")
+
     def update_plots(self):
         global enable_mti
         updated_any = False
+        ports = session.ports
+        if self._last_ports != ports:
+            self._last_ports = ports
+            message = "Waiting for backend…"
+            if ports:
+                message = f"Data {ports.data}"
+                if ports.capture:
+                    message += f" · Capture base {ports.capture}"
+            self.lbl_ports.setText(message)
         if self.md_controls:
-            self.md_controls.follow(HOST, display_channel)
+            self.md_controls.follow(HOST, display_channel, ports)
 
         while True:
             try:
@@ -6040,6 +6085,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 break
             if radio.get("stream_mismatch"):
                 self._last_stream_update = None
+                self._connecting_since = None
                 self._set_status_label_text(self.lbl_status, radio["stream_mismatch"])
                 continue
             if "rd_mti_cutoff" in radio:
@@ -6121,13 +6167,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.total_dsp_time += latest["dsp_time"]
                 updated_any = True
 
-        if updated_any:
-            if self._last_stream_update is None:
-                self._set_status_label_text(self.lbl_status, "Status: Receiving sensing frames")
-            self._last_stream_update = time.monotonic()
-        elif self._last_stream_update is not None and time.monotonic() - self._last_stream_update > 2.0:
-            self._last_stream_update = None
-            self._set_status_label_text(self.lbl_status, "Status: Waiting for backend stream...")
+        self._update_stream_status(updated_any)
 
         if len(CHANNELS) != self._last_known_channel_count:
             self._handle_runtime_channel_count_change()
@@ -6436,7 +6476,7 @@ def run_app(argv=None):
     apply_viewer_theme(app)
     window = None
     try:
-        active.start(control_receiver, lambda: udp_receiver(UDP_PORT), dsp_worker)
+        active.start(control_receiver, data_receiver, dsp_worker)
         window = MainWindow()
         window.show()
         return app.exec()

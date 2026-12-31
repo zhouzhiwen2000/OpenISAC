@@ -49,7 +49,7 @@ sensing:
   frame_decimation: 1
   enable_mti: false
 network_output:
-  udp_input_ip: 127.0.0.1
+  udp_input_ip: 0.0.0.0
   udp_input_port: 50000
   mono_sensing_output_enabled: true
   mono_sensing_ip: 0.0.0.0  # Bind to the radio host's LAN address to select one interface

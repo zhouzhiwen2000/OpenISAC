@@ -10,6 +10,7 @@
 
 #include "LDPCCodec.hpp"
 #include "config/ConfigLoader.hpp"
+#include "fec/LdpcMatrixPaths.hpp"
 #include "LDPC5041008SIMD.hpp"
 
 namespace {
@@ -197,6 +198,9 @@ void test_decoder(const std::string& root) {
 int main(int argc, char** argv) {
     try {
         require(argc == 2, "pass the source directory containing the LDPC matrices");
+        const std::string root = argv[1];
+        require(ldpc_matrix_directory(root) == root, "flat deployment should read adjacent matrices");
+        require(ldpc_matrix_directory(root + "/src") == root + "/src/..", "build layout should use parent");
         test_yaml();
         test_decoder(argv[1]);
         std::cout << "CPU LDPC configuration and decoding checks passed\n";

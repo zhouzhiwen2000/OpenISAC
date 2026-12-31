@@ -52,6 +52,7 @@ sync_tracking:
   software_sync: true
   hardware_sync: false
   predictive_delay: false  # RF-CFO/sample-clock relationship has not been calibrated
+  sfo_physical_frames: true  # Fit the SFO slope over elapsed frames, including frames with missing peaks
   sync_queue_size: 32
   sync_cfo_alias_search_range_hz: 800000
   reset_hold_s: 0.5

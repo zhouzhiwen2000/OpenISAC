@@ -68,15 +68,14 @@ sudo ../scripts/isolate_cpus.py run ./BS
 
 The default command asks whether the host runs BS, UE, or both. When any kernel-isolated CPU is available, a second menu can isolate NIC IRQs; RX/TX splitting is shown only with at least two eligible isolated physical cores. `run` lets YAML-pinned critical threads use their assigned CPUs while excluding any dedicated NIC IRQ cores from the process.
 
-## Web Config Console
+## OpenISAC Studio
 
 ```bash
 python3 scripts/config_web_editor.py --host 127.0.0.1 --port 8765
 ```
 
-Open `http://127.0.0.1:8765/`. The console edits the current `build/BS.yaml` and `build/UE.yaml` and provides backend launch and CPU-isolation controls. See [Web Config Console](/docs/tools-workflows/web-config-console/) for the full workflow.
+Open `http://127.0.0.1:8765/`. The console edits the current `build/BS.yaml` and `build/UE.yaml` and provides backend launch and CPU-isolation controls. See [OpenISAC Studio](/docs/tools-workflows/web-config-console/) for the full workflow.
 
-`config_web_editor_schema.yaml`, `config_web_editor.js`, and the related HTML/CSS files are internal parts of the console and are not launched separately.
 
 ## Documentation site
 

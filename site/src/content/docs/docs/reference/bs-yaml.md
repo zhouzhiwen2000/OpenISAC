@@ -157,7 +157,7 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.fixed_point` | `bool` | `false` | Use the int16/Q16 layered-NMS CPU decoder instead of float32. With `nr_bg2`, this quantizes the input LLRs. Internal iterations use float32. |
 | `ldpc.fixed_point_scale` | `int` | `16` | Power-of-two LLR scale before int16 saturation in fixed-point mode. |
 
-These fields configure CPU decoding on the BS uplink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the BS uplink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
 
 ### `downlink`
 
@@ -188,6 +188,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `uplink.symbol_count` | `int` | `10` | TDD-only uplink window length; `0` disables TDD uplink. |
 | `uplink.guard_symbols` | `int` | `1` | TDD-only leading guard symbols inside the uplink window. |
 | `uplink.bs_dl_ul_timing_diff` | `int` / samples | `50` | BS-side uplink RX window offset relative to the downlink TX frame anchor. |
+| `uplink.bs_fft_advance_samples` | `int` / samples | `0` | Advance the BS uplink FFT window into the cyclic prefix by `0` to `ofdm_frame.cp_length` samples, inclusive. The default is `0`. The BS preserves the nominal phase reference, RX frame boundary, and `DUTI`. |
 | `uplink.debug_self_channel` | `bool` | `false` | Estimate local TX leakage/self channel from uplink RX windows for `DUTI` debugging. |
 | `uplink.ertm_to_enable` | `bool` | `false` | Enable eRTM timing-offset payloads and UE-side TO logs. |
 | `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS eRTM payload/report cadence in downlink TX frames; each report also refreshes the BS PPS anchor. |
@@ -234,7 +235,7 @@ These fields configure CPU decoding on the BS uplink, for both float32 and Q16. 
 | `sensing.mti.cutoff_hz` | `float` | `0.0` | One-sided cutoff in Hz for `tunable`, in 0.1 Hz steps. Zero keeps the original response. Positive values must be below half the slow-time sample rate and at most 52428.5 Hz. |
 | `sensing.mti.sos` | `list` | — | Required in `custom` mode. Supply 1–8 stable real second-order sections as `[b0, b1, b2, a0, a1, a2]` with nonzero `a0`. |
 | `sensing.symbol_stride` | `int` | `20` | Default dense-mode STRD applied at startup. |
-| `sensing.capture_bind` | `string` | `127.0.0.1` | Bind address for dense monostatic capture control and data. |
+| `sensing.capture_bind` | `string` | `0.0.0.0` | Bind address for dense monostatic capture control and data. |
 | `sensing.capture_port` | `int` | `19640` | Base control port with two consecutive ports per channel. Set `0` to disable the independent DD service. |
 | `sensing.dd.enabled` | `bool` | `false` | Enable independent micro-Doppler acquisition. |
 | `sensing.dd.mode` | `string` | `burst` | Refresh after a complete `burst` or update continuously in `rolling` mode. |

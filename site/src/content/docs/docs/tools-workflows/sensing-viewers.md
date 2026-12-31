@@ -28,14 +28,18 @@ Monostatic range uses the round-trip propagation relationship, with its origin e
 
 ## Startup and connection
 
-![Backend IP, Connect, and connection status](/images/sensing-viewers/connection.webp)
+In **Connection**, enter the **Backend IP** of the host running the BS or UE and set **Main port** to `network_output.control_port`. Click **Connect**. Use the BS for monostatic sensing (default `9999`) and the UE for bistatic sensing (default `10001`). These settings apply to both frontend and backend processing.
+
+The viewer obtains the sensing data port and available capture ports from the main port. Expand **Diagnostics** to check them. For a remote connection, allow TCP access to the main port and the corresponding data and capture ports.
+
+![Backend IP, Main port, and Connect button](/images/sensing-viewers/connection.webp)
 
 ### Bistatic backend processing
 
 Enable `network_output.bi_sensing_output_enabled` and `sensing.backend_processing_enabled` on the UE. Start the UE and run the following command. For a remote connection, replace `127.0.0.1` with the UE host address.
 
 ```bash
-python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --port 8889 --control-port 10001
+python scripts/plot_backend_bi_sensing.py --host 127.0.0.1 --main-port 10001
 ```
 
 You can also use `plot_backend_sensing.py --mode bi`. The viewer displays the delay–Doppler map, OS-CFAR detections and micro-Doppler spectrum computed by the UE. In **Micro-Doppler**, set **UE MD Range Bin** using the native UE delay grid. Choose the STFT size and move focus to another field. Viewer zero-padding affects only the display grid.
@@ -45,10 +49,10 @@ You can also use `plot_backend_sensing.py --mode bi`. The viewer displays the de
 Enable `sensing.backend_processing_enabled` on the BS. Start the BS and run the following command.
 
 ```bash
-python scripts/plot_backend_sensing.py --host 127.0.0.1 --port 8888 --control-port 9999 --channels 4
+python scripts/plot_backend_sensing.py --host 127.0.0.1 --main-port 9999
 ```
 
-- Set the backend address in **Connection**. Micro-Doppler and IQ recording share the main host by default. Micro-Doppler follows **Display CH**. Select recording channels separately in **IQ Recorder**. For a separate capture service, expand **Capture connection**, enter **Host override** and **Base port**, then click **Reconnect capture**. Clear the override and reconnect to follow the main host again.
+- Micro-Doppler and IQ recording use the same BS address. Micro-Doppler follows **Display CH**. Select recording channels separately in **IQ Recorder**.
 - **Diagnostics** shows queue, source, detection and phase status. **Display & View** groups the velocity carrier, local refresh limit and snapshot controls.
 - In **IQ Recorder → Recording channels**, select one or more channels. CH1 is selected initially. **All** selects every channel and **Clear** clears the selection. Deselecting a channel or changing the display leaves recording running. Select the channels and turn recording off to stop them.
 - Choose the mode and recording points, then turn on **Enable recording**. Each edit changes only the corresponding setting on selected channels. If configurations differ, the panel shows the lowest selected channel. Copy its settings to match the profiles while retaining each enable state. In `triggered` mode, click **Trigger selected channels together** for a synchronized start.
@@ -61,7 +65,7 @@ The backend viewer recovers the transform input from a complete complex DD axis,
 In either monostatic viewer, select a display channel, expand **Micro-Doppler** and check **Enable acquisition**. The spectrogram shows only the independent acquisition for that channel.
 
 - Choose **rolling** under **Mode** for continuous updates or **burst** to refresh after each complete spectrum. Set **Symbol stride**, window, hop and FFT size for each mode. **Save MD** saves the full spectrum.
-- In frontend mode, **Frontend input** defaults to **range_gate** for gate IQ. Select **csi** for full CSI. Python computes the spectrogram. In backend mode the BS computes it. For remote viewing, set `sensing.capture_bind` on the BS to a reachable interface address. Check the base port under **Connection → Capture connection** or pass `--capture-port 19640`.
+- In frontend mode, **Frontend input** defaults to **range_gate** for gate IQ. Select **csi** for full CSI. Python computes the spectrogram. In backend mode the BS computes it. The BS listens on all IPv4 interfaces by default (`sensing.capture_bind: 0.0.0.0`). If an existing configuration specifies `127.0.0.1`, change it to `0.0.0.0` or the interface address and restart the BS for remote access.
 - Select **Pick gate on RD**, then left-click a target in the RD image. The viewer sets the current channel’s micro-Doppler gate from the selected delay and turns off automatic tracking. The button resets after one selection. Click it again to cancel. Ordinary clicks probe phase and leave the gate unchanged.
 - **Track strongest target** follows the strongest detection on the displayed channel. With detection off, it uses the strongest peak in the visible RD image. Adjust the RD span and STRD to keep the target visible and within the unambiguous band. If detection returns no targets, the last gate and frequency are held.
 - **Cancel center Doppler** shifts the body to 0 Hz and retains the main peak and relative sidebands. At a fixed delay it uses the strongest visible RD peak in that gate. With tracking enabled it uses the tracked target’s Doppler. For a 320 Hz body, a 480 Hz sideband appears at +160 Hz.

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenISAC Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      /* Apply saved theme before first paint to avoid a flash. */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get("theme");
+          var t = q === "dark" || q === "light" ? q : localStorage.getItem("oisac.theme");
+          if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          document.documentElement.setAttribute("data-theme", t);
+        } catch (e) {
+          document.documentElement.setAttribute("data-theme", "light");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/studio.css" />
+  </head>
+  <body class="studio">
+    <div id="app"></div>
+    <script type="application/json" id="studio-state">
+      {{APP_STATE_JSON}}
+    </script>
+    <script type="module" src="/static/studio.mjs"></script>
+  </body>
+</html>

@@ -16,6 +16,7 @@ from PyQt6 import QtWidgets
 from PyQt6.QtTest import QTest
 
 from sensing_plot_axes import SensingPlotAxes
+from sensing_runtime_protocol import ViewerPorts
 from sensing_viewer.dd_panel import MicroDopplerControls
 from sensing_viewer.dd_processing import Spectrum
 
@@ -41,7 +42,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
             patch("sensing_viewer.dd_panel.CaptureClient.start"),
             patch("sensing_viewer.iq_panel.IqClient.start"),
         ):
-            panel.connect_capture()
+            panel.connect_capture(ViewerPorts(8888, 19640))
         iq.set_collapsed(False)
         iq.iq_editor.setEnabled(True)
         panel.editor.setEnabled(True)
@@ -69,27 +70,40 @@ class MicroDopplerControlsTest(unittest.TestCase):
         self.assertTrue(self.controls.span.hasFocus())
         self.assertTrue(iq.iq_editor.isEnabled())
 
-    def test_capture_host_override_and_channel(self):
+    def test_capture_uses_discovered_backend_and_channel(self):
         controls = self.controls
         panel = controls.panel
-        with patch("sensing_viewer.dd_panel.CaptureClient.start"):
-            controls.follow("bs-a", 1)
-            self.assertEqual((panel.client.host, panel.client.port), ("bs-a", 19642))
-            panel.host.setText("external")
-            panel.port.setValue(21000)
-            panel.connect_capture()
-            controls.follow("bs-b", 2)
-            self.assertEqual((panel.client.host, panel.client.port), ("external", 21004))
-            panel.host.clear()
-            controls.follow("bs-b", 2, reconnect=True)
-            self.assertEqual((panel.client.host, panel.client.port), ("bs-b", 21004))
+        self.assertFalse(hasattr(panel, "host"))
+        self.assertFalse(hasattr(panel, "port"))
+        with (
+            patch("sensing_viewer.dd_panel.CaptureClient.start"),
+            patch("sensing_viewer.iq_panel.IqClient.start"),
+        ):
+            controls.follow("bs-a", 1, ViewerPorts(9111, 21000))
+            self.assertEqual((panel.client.host, panel.client.port), ("bs-a", 21002))
+            first = panel.recorder.client
+            self.assertEqual((first.host, first.port), ("bs-a", 21000))
+            controls.follow("bs-b", 2, ViewerPorts(9000, 23110))
+            self.assertEqual((panel.client.host, panel.client.port), ("bs-b", 23114))
+            self.assertIsNot(first, panel.recorder.client)
+            self.assertEqual(panel.recorder.client.host, "bs-b")
+            self.assertEqual(panel.recorder.client.port, 23110)
             self.assertFalse(panel.recorder.iq_editor.isEnabled())
-            panel.port.setValue(65534)
-            panel.connect_capture()
+            controls.follow("bs-b", 2, ViewerPorts(9000, 65534))
             self.assertIsNone(panel.client)
             self.assertFalse(panel.editor.isEnabled())
             self.assertIn("out of range", panel.summary.text())
             self.assertEqual(panel.recorder.selected, (0,))
+            for ports, message in [
+                (None, "Waiting"),
+                (ViewerPorts(9000, 0), "unavailable"),
+                (ViewerPorts(9000, 23240, local_capture=True), "local only"),
+            ]:
+                controls.follow("bs-b", 0, ports)
+                self.assertIsNone(panel.client)
+                self.assertIsNone(panel.recorder.client)
+                self.assertIn(message, panel.summary.text())
+                self.assertIn(message, panel.recorder.iq_status.text())
 
     def test_iq_selection_is_independent_and_commands_are_scoped(self):
         panel = self.controls.panel
@@ -99,7 +113,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
             patch("sensing_viewer.iq_panel.IqClient.start"),
         ):
             iq.set_channel_count(4)
-            panel.connect_capture()
+            panel.connect_capture(ViewerPorts(8888, 19640))
             client = iq.client
             self.assertEqual(iq.selected, (0,))
             client.commands.get_nowait()
@@ -112,7 +126,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(client.commands.get_nowait()[2], {"action": "get"})
             iq.edit("iq_recording.rd_csi", True)
-            self.controls.follow("localhost", 2)
+            self.controls.follow("localhost", 2, ViewerPorts(8888, 19640))
             self.assertIs(client, iq.client)
             self.assertEqual(iq.selected, (1, 3))
             iq.delay.stop()
@@ -153,7 +167,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
     def test_fixed_gate_compensation_ignores_stronger_neighbors(self):
         panel = self.controls.panel
         with patch("sensing_viewer.dd_panel.CaptureClient.start"):
-            panel.connect_capture()
+            panel.connect_capture(ViewerPorts(8888, 19640))
         panel.editor.setEnabled(True)
         panel.nyquist = 1000
         panel.inputs["dd.enabled"].setChecked(True)
@@ -175,7 +189,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
         controls = self.controls
         controls.span.setValue(500)
         with patch("sensing_viewer.dd_panel.CaptureClient.start"):
-            controls.panel.connect_capture()
+            controls.panel.connect_capture(ViewerPorts(8888, 19640))
             self.assertFalse(controls.panel.isWindow())
             self.assertFalse(controls.findChildren(pg.PlotWidget))
             self.assertEqual(controls.panel.client.port, 19640)
@@ -187,7 +201,7 @@ class MicroDopplerControlsTest(unittest.TestCase):
             np.testing.assert_allclose(self.plot.viewRange()[1], [-500, 500])
             controls.span.setValue(2500)
             np.testing.assert_allclose(self.plot.viewRange()[1], [-1000, 1000])
-            controls.follow("localhost", 1)
+            controls.follow("localhost", 1, ViewerPorts(8888, 19640))
             self.assertEqual(controls.panel.client.port, 19642)
             self.assertIsNone(self.image.image)
             self.assertIsNone(controls.data)

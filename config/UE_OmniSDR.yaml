@@ -28,6 +28,7 @@ sync_tracking:
   software_sync: true
   hardware_sync: false
   predictive_delay: false
+  sfo_physical_frames: true  # Fit the SFO slope over elapsed frames, including frames with missing peaks
   sync_cfo_alias_search_range_hz: 75000  # Acquisition range for independent references at 3.1 GHz
 sensing:
   bi_enabled: false

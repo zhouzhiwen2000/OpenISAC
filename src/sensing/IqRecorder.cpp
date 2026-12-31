@@ -11,6 +11,7 @@
 #include <sched.h>
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
+#include "runtime/ModuleProfile.hpp"
 #include "BufferPool.hpp"
 #include "CaptureAffinity.hpp"
 #include "config/Config.hpp"
@@ -189,6 +190,21 @@ struct IqRecorder::Impl {
         if (rx_writer.joinable())
             rx_writer.join();
     }
+    const char* state(const Plan& current, uint64_t start, uint64_t now) const {
+        const auto elapsed = now >= start ? now - start : 0;
+        const auto& c = current.config;
+        return !c.enabled               ? "off"
+               : !c.points              ? "no points"
+               : failed                 ? "write error"
+               : start == kWaiting      ? "armed"
+               : now < start            ? "scheduled"
+               : c.mode == "continuous" ? "recording"
+               : c.mode == "periodic"
+                   ? (elapsed % current.period < current.duration ? "recording" : "waiting")
+               : elapsed < current.duration ? "recording"
+               : (rx_pending || rx_open)    ? "writing"
+                                            : "complete";
+    }
     void prepare(uint32_t mask) {
         std::array<bool, LaneCount> required{};
         for (size_t i = 0; i < kIqNames.size(); ++i) {
@@ -245,6 +261,7 @@ struct IqRecorder::Impl {
     void write_plane(const Chunk& chunk, const void* data, IqPoint tap) {
         const auto i = static_cast<unsigned>(tap);
         auto& s = streams[i];
+        studio_profile::Scope profile_recording(studio_profile::Module::Recording);
         s.write(cfg, channel, chunk, data, tap);
         if (raw_points & iq_bit(tap))
             rx_open.fetch_or(iq_bit(tap));
@@ -628,24 +645,24 @@ void IqRecorder::submit(IqPoint point, uint64_t first, size_t stride, const void
         i += count;
     }
 }
+IqRecorder::Snapshot IqRecorder::snapshot(const Config& cfg, uint32_t channel) {
+    std::unique_lock<std::mutex> lock(control_mutex, std::try_to_lock);
+    if (!lock)
+        return {};
+    auto it = recorders.find({&cfg, channel});
+    if (it == recorders.end())
+        return {};
+    const auto& s = *it->second->_impl;
+    const auto plan = std::atomic_load(&s.plan);
+    return {s.state(*plan, plan->start(), s.now.load()), plan->config.mode, plan->config.points};
+}
+
 void IqRecorder::status(YAML::Node& result) const {
     auto& s = *_impl;
     auto plan = std::atomic_load(&s.plan);
     const auto start = plan->start();
     const auto now = s.now.load();
-    const auto elapsed = now >= start ? now - start : 0;
-    const auto& c = plan->config;
-    const char* state = !c.enabled               ? "off"
-                        : !c.points              ? "no points"
-                        : s.failed               ? "write error"
-                        : start == kWaiting      ? "armed"
-                        : now < start            ? "scheduled"
-                        : c.mode == "continuous" ? "recording"
-                        : c.mode == "periodic"
-                            ? (elapsed % plan->period < plan->duration ? "recording" : "waiting")
-                        : elapsed < plan->duration    ? "recording"
-                        : (s.rx_pending || s.rx_open) ? "writing"
-                                                      : "complete";
+    const auto state = s.state(*plan, start, now);
     result["iq_rx_buffered_bytes"] = s.rx_buffered.load();
     result["iq_state"] = state;
     result["iq_now_symbol"] = now;

@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "runtime/ModuleProfile.hpp"
 #include "Common.hpp"
 #include "sensing/JointRxWorkers.hpp"
 #include "RadioBackend.hpp"
@@ -54,7 +55,9 @@ public:
         _phase = 0;
         for (size_t i = 0; i < _data.size(); ++i)
             _ptrs[i] = _data[i].data() + _write;
+        studio_profile::Scope profile_sensing_rx(studio_profile::Module::SensingRx);
         const auto got = stream.recv(_ptrs.data(), _n, md, timeout, false);
+        profile_sensing_rx.finish(got > 0);
         if (md.error_code != radio::RxError::None || md.out_of_sequence || !md.has_time_spec ||
             got != static_cast<size_t>(_n)) {
             _valid = 0;
@@ -266,6 +269,7 @@ private:
     void run(radio::TimeSpec origin, std::atomic<bool>& running) {
         async_logger::LoggerThreadModeGuard logging(async_logger::LoggerThreadMode::Realtime);
         radio::set_thread_priority(1.0f, true);
+        name_runtime_thread("rx", _members.front()->logical_id);
         bind_current_thread_to_core(configured_core_to_optional(_members.front()->channel_cfg.rx_cpu_core));
         prefault_thread_stack();
         auto& device = *_members.front()->rx_device;

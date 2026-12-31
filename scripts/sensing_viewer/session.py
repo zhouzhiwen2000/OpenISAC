@@ -7,7 +7,7 @@ from queue import Queue
 import threading
 from typing import Callable
 
-from sensing_runtime_protocol import make_control_dealer
+from sensing_runtime_protocol import ViewerPorts, make_control_dealer
 
 
 class ViewerSession:
@@ -16,6 +16,7 @@ class ViewerSession:
     def __init__(self, endpoint: str, identity_prefix: str, queue_size: int):
         self.endpoint = endpoint
         self.identity_prefix = identity_prefix
+        self.ports: ViewerPorts | None = None
         self.control_socket = None
         self.control_socket_lock = threading.Lock()
         self.control_tx_queue = Queue(maxsize=256)

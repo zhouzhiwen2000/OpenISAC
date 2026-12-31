@@ -28,3 +28,5 @@ site/dist/
 /.venv-format/
 /tools/format/node_modules/
 /.ruff_cache/
+
+/studio/node_modules/

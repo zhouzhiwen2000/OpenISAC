@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -23,13 +24,34 @@
 /**
  * @brief Own eRTM report queue/cache, clear generations and TO publication.
  *
- * The decode thread is the sole queue producer. The sensing/process path is
+ * The decode thread is the sole queue producer. The ordered demod stage is
  * the sole queue consumer and cache owner. Other threads may only request a
  * clear or read a mutex-consistent published TO snapshot.
  */
 class ErtmAbsoluteFrameState {
 public:
     static constexpr size_t kReportCacheCapacity = 8;
+
+    /** @brief Allow four reporting periods, with room for the UL/DL pipeline at short cadences. */
+    static bool fresh(uint64_t current, uint64_t measured, size_t period) {
+        if (current < measured)
+            return false;
+        const auto age = current - measured;
+        return age <= 64 || (age - 1) / 4 < period;
+    }
+
+    /** @brief Check the normalized correlation and delay even under finite-math-only builds. */
+    static bool valid_measurement(bool peak_valid, double metric, double delay) {
+        constexpr double kMinCorrelation = 0.25;
+        return peak_valid && finite_value(metric) && metric >= kMinCorrelation && finite_value(delay);
+    }
+
+    /** @brief Test the IEEE exponent without relying on fast-math isfinite. */
+    static bool finite_value(double value) {
+        uint64_t bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return (bits & 0x7ff0000000000000ULL) != 0x7ff0000000000000ULL;
+    }
 
     struct QueuedPayload {
         uint64_t clear_generation = 0;
@@ -78,6 +100,8 @@ public:
         double sample_rate = 0.0;
         int32_t rx_alignment_shift_samples = 0;
         AirFrameIdentity dl_identity;
+        uint64_t ul_measure_frame_seq =
+            0; ///< Frozen with the paired downlink and TO under the publication lock.
         uint64_t sync_generation = 0;
         uint64_t pub_gen = 0;
         uint64_t clear_gen = 0;
@@ -264,6 +288,12 @@ public:
         // Retain channel_freq capacity for the next unpack into this slot.
     }
 
+    /** @brief Consume rejected pairs too. Retry only for a new report or a forced realignment. */
+    void mark_attempted(const CachedReport& report) {
+        _last_used_measure_epoch = report.view.timeline_epoch;
+        _last_used_measure_frame = report.view.ul_measure_frame_seq;
+    }
+
     bool is_unused(const CachedReport& report) const {
         return report.view.timeline_epoch != _last_used_measure_epoch ||
                report.view.ul_measure_frame_seq != _last_used_measure_frame;
@@ -306,6 +336,7 @@ public:
         _published_sample_rate = sample_rate;
         _published_rx_alignment_shift_samples = rx_alignment_shift_samples;
         _published_dl_identity = dl_identity;
+        _published_measure_frame = measure_frame;
         _published_sync_generation = sync_generation;
         _published_clear_generation = compute_clear_generation;
         _published_publication_generation = ++_publication_counter;
@@ -338,6 +369,7 @@ public:
         snapshot.sample_rate = _published_sample_rate;
         snapshot.rx_alignment_shift_samples = _published_rx_alignment_shift_samples;
         snapshot.dl_identity = _published_dl_identity;
+        snapshot.ul_measure_frame_seq = _published_measure_frame;
         snapshot.sync_generation = _published_sync_generation;
         snapshot.pub_gen = _published_publication_generation;
         snapshot.clear_gen = _published_clear_generation;
@@ -475,6 +507,7 @@ private:
     double _published_sample_rate = 0.0;
     int32_t _published_rx_alignment_shift_samples = 0;
     AirFrameIdentity _published_dl_identity;
+    uint64_t _published_measure_frame = 0;
     uint64_t _published_sync_generation = 0;
     uint64_t _publication_counter = 0;
     uint64_t _published_publication_generation = 0;

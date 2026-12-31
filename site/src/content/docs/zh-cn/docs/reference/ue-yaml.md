@@ -204,7 +204,7 @@ ldpc:
 | `uplink.ertm_dl_rf_delay_samples` | `float` / samples | `67.0` | eRTM 方程中的下行 RF 链路校准延迟。 |
 | `uplink.ertm_ul_rf_delay_samples` | `float` / samples | `67.0` | eRTM 方程中的上行 RF 链路校准延迟。 |
 | `uplink.ertm_debug_output_enabled` | `bool` | `false` | 开启 UE 侧 eRTM debug ZMQ 频谱输出。 |
-| `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS eRTM report 间隔；对比日志时应与 BS 保持一致。 |
+| `uplink.ertm_report_interval_frames` | `int` / frames | `32` | 与 BS 的 eRTM 报告周期保持一致。感知从上行测量帧起计算报告年龄，超过 4 个报告周期和 64 帧中的较大值时回退到 LoS 跟踪。 |
 | `uplink.arq_enabled` | `bool` | `false` | 在 UE 发射端开启上行 ARQ。 |
 | `uplink.arq_window_packets` | `int` | `256` | 上行 ARQ 最多允许的未确认数据包数；有效范围为 `1`–`32767`。 |
 | `uplink.arq_retransmit_timeout_ms` | `int` / ms | `100` | 上行 ARQ 重传超时。 |
@@ -223,6 +223,7 @@ RX/TX 采样率。两者相差超过 1 Hz 会在创建工作线程前中止启�
 | `sync_tracking.reset_hold_s` | `float` / s | `0.5` | 坏 delay 或配置要求的前导字段不匹配连续持续多久后，硬 reset 回同步搜索。 |
 | `sync_tracking.software_sync` | `bool` | `true` | 开启软件同步跟踪。 |
 | `sync_tracking.predictive_delay` | `bool` | `true` | 使用基于 CFO 的预测性时延补偿。若外部变频器引入的 CFO 不随采样时钟误差变化，应关闭此项。 |
+| `sync_tracking.sfo_physical_frames` | `bool` | `true` | 默认按实际经过的帧数拟合采样频偏（SFO）。漏检时延峰时保留帧间隔。设为 `false` 则按有效峰的观测次序拟合。 |
 | `sync_tracking.hardware_sync` | `bool` | `false` | 开启硬件同步模式。 |
 | `sync_tracking.hardware_sync_tty` | `string` | `/dev/ttyUSB0` | 硬件同步控制器串口设备。 |
 | `sync_tracking.desired_peak_pos` | `int` | `20` | 定时对齐逻辑使用的目标时延峰位置。 |
@@ -296,6 +297,8 @@ clock、清空 eRTM 状态或重新建立 TO。若旧 AP 仍处于 Queued/InFlig
 | 参数 | 类型/单位 | 典型值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `sensing.sensing_delay_correction_mode` | `string` | `los_tracking` | 双站感知时延校正来源：`los_tracking` 或 `ertm_absolute`。 |
+| `sensing.ertm_clock_compensate` | `bool` | `true` | 在 `ertm_absolute` 模式下，将有效时差从测量中点外推到当前帧，后续按帧累积时钟漂移。设为 `false` 直接使用有效时差。下行时延峰无效或归一化相关峰低于 0.25 时，感知回退到 LoS 跟踪，直至收到新的有效测量。 |
+| `sensing.los_limit_samples` | `float` / 采样点 | `-1` | 默认 `-1` 关闭保护。设为有限非负数后，若 LoS 跟踪时延与有效实测峰的绝对差超过阈值，感知时延校正改用实测峰。 |
 | `sensing.bi_enabled` | `bool` | `true` | 开启双站感知处理。 |
 | `sensing.bistatic_phase_reference` | `bool` | `false` | LoS 相位参考，可改善较差时钟下的感知表现；要求收发机具有 LoS 且两者相对静止，重启 UE 生效。 |
 | `sensing.phase_reference_min_coherence` | `float` | `0.05` | 最低参考相干度，范围 `(0, 1]`；开启相位参考时有效。 |
@@ -313,6 +316,12 @@ clock、清空 eRTM 状态或重新建立 TO。若旧 AP 仍处于 Queued/InFlig
 | `sensing.symbol_stride` | `int` | `20` | dense 模式启动时默认 STRD。 |
 | `sensing.frame_decimation` | `int` | `1` | 每 N 个完整感知帧处理并输出 1 帧，范围 `1..1000`；不改变帧内 STRD。上位机 `Frame every N` 可在线设置。 |
 
+
+#### 双站时延校正
+
+在 `UE.yaml` 中选择 `ertm_absolute` 时，两端须开启 `uplink.ertm_to_enable`。时钟补偿从上下行同步符号测量时刻的中点起算，只校正感知时延，保留原始 eRTM 时差读数。切换到 `los_tracking` 或缺少可用的 eRTM 测量时，UE 采用本地 LoS 跟踪。
+
+若在 LoS 跟踪期间偶尔出现峰位突变，可将 `sensing.los_limit_samples` 设为 `0.5`。当有效峰偏差超过 0.5 个采样点后，若后续连续帧漏检峰值，UE 按时钟漂移和帧对齐量更新该峰的位置。重启 UE 后配置生效。
 
 #### LoS 相位参考
 

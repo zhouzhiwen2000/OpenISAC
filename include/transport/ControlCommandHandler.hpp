@@ -36,6 +36,22 @@ public:
             std::make_unique<zmq_transport::ControlRouter>(zmq_transport::make_tcp_endpoint(bind_ip, _port));
     }
 
+    /** @brief Bind viewer control to the sensing interface and advertise its configured ports. */
+    ControlCommandHandler(const Config& cfg, bool bistatic)
+        : ControlCommandHandler(bistatic ? cfg.network_output.bi_sensing_ip
+                                         : cfg.network_output.mono_sensing_ip,
+                                cfg.network_output.control_port) {
+        _ports.data =
+            htons(bistatic ? cfg.network_output.bi_sensing_port : cfg.network_output.mono_sensing_port);
+        if (!bistatic && cfg.sensing.rx_channel_count && cfg.sensing.output_mode == "dense") {
+            _ports.capture = htons(cfg.sensing.capture_port);
+            const auto& ip = cfg.sensing.capture_bind;
+            if (ip.compare(0, 4, "127.") == 0 || ip == "localhost" || ip == "::1")
+                _ports.local_capture = 1;
+        }
+        _ports.bistatic = bistatic;
+    }
+
     ~ControlCommandHandler() { stop(); }
 
     void start() {
@@ -114,6 +130,17 @@ public:
     }
 
 private:
+    // REQ PARM with the value "PORT" opts into this unicast reply ahead of
+    // the unchanged PARM packet. Legacy viewers receive only their original reply.
+    struct ViewerPorts {
+        char command[8] = {'C', 'T', 'R', 'L', 'P', 'O', 'R', 'T'};
+        uint16_t data = 0;
+        uint16_t capture = 0;
+        uint8_t local_capture = 0;
+        uint8_t bistatic = 0;
+    } _ports;
+    static_assert(sizeof(ViewerPorts) == 14);
+
     bool _get_last_control_peer(ControlPeer& peer) const {
         std::lock_guard<std::mutex> lock(_mutex);
         const auto now = std::chrono::steady_clock::now();
@@ -234,6 +261,8 @@ private:
                 return;
             }
             try {
+                if (command_str == "PARM" && value == 0x504f5254 && _ports.data)
+                    _send_to(identity, &_ports, sizeof(_ports));
                 callback(value, identity);
             } catch (const std::exception& e) {
                 LOG_G_WARN_M(Config) << "Error processing command '" << command_str << "': " << e.what();

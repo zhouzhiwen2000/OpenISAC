@@ -36,6 +36,7 @@
 #include <unistd.h>
 
 #include <fftw3.h>
+#include "runtime/ModuleProfile.hpp"
 #include "RadioBackend.hpp"
 
 #include "AirFrameTxGate.hpp"
@@ -633,6 +634,7 @@ private:
                 LOG_RT_WARN_HZ_M(UlTx, 1) << "[UL-TX] UDP input received an empty datagram; dropping packet";
                 continue;
             }
+            studio_profile::Scope profile_udp_input(studio_profile::Module::UdpInput);
             RawUdpPacket* pkt = _raw_udp_buffer.producer_slot();
             if (pkt == nullptr) {
                 static std::atomic<uint64_t> drop_count{0};
@@ -652,6 +654,7 @@ private:
 
     bool _encode_and_enqueue_payload(const uint8_t* data, size_t len, bool track_arq = true,
                                      bool is_feedback = false) {
+        studio_profile::Scope profile_ldpc_encode(studio_profile::Module::LdpcEncode);
         if (!LdpcPacketFraming::payload_len_fits(len)) {
             static std::atomic<uint64_t> oversize_drop_count{0};
             const uint64_t dropped = oversize_drop_count.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -720,6 +723,7 @@ private:
 
     // ---- Build one uplink frame's IQ into period_buffer at the UL window ----
     void _build_period_buffer(QueuedUlPeriod& period) {
+        studio_profile::Scope profile_ofdm_mod(studio_profile::Module::OfdmMod);
         const AirFrameTxGate::Claim claim = _air_frame_gate.claim_period();
         period.identity = claim.identity;
         period.generation = claim.generation;
@@ -1100,6 +1104,7 @@ private:
                     !burst.enabled && !first && target_shift_samples != applied_shift_before);
             }
 
+            studio_profile::Scope profile_radio_tx(studio_profile::Module::RadioTx);
             SendResult result{};
             if (burst.enabled) {
                 md = {};
@@ -1137,6 +1142,7 @@ private:
             if (!burst.enabled)
                 result = _send_period_with_stream_shift(period_src, md, target_shift_samples,
                                                         applied_shift_samples);
+            profile_radio_tx.finish(result.expected_samples > 0);
             if (LOG_MOD_ON(Recovery)) {
                 const bool log_period = (first && !burst.enabled) || recovery_log_periods_remaining > 0 ||
                                         target_shift_samples != last_logged_target_shift ||

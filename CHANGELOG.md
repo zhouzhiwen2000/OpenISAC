@@ -8,6 +8,17 @@
 - Date: `2026-04-02 22:59:43 +08:00`
 - Subject: `Improve overflow/underflow recovery, add macOS support, benchmark scripts, and configurable data resource blocks`
 
+## 2026-12-31 - 感知查看器重连状态
+
+重复连接后，收到第一帧即显示正在接收。两秒内未收到帧时显示等待数据流。
+
+## 2026-12-31 - OpenISAC Studio、感知监控与同步跟踪
+
+- OpenISAC Studio 接替原配置网页，保留启动命令。按 BS、UE 处理流程编辑 YAML，在对应模块中配置射频设备、时钟、通道、日志和线程绑核。
+- 新增 CPU 拓扑、隔离规划、中断分配和网卡路径设置。运行期间可查看模块状态、按需采样耗时和系统负载。
+- 感知查看器通过主端口发现数据和采集端口。配置页中的运行时可调参数表示启动默认值。
+- UE 解调独立更新 eRTM，支持按物理帧间隔估计采样漂移和双站感知直达径保护。BS 上行 FFT 窗口可在循环前缀内独立提前。
+
 ## 2026-12-29 - 逐符号发射参考录制
 
 单站感知的 IQ 录制新增 `iq_recording.dd_tx`，默认关闭。可单独保存每个符号的频域发射参考，也可与 `dd_rx` 配对录制，按相同的绝对符号号分段。

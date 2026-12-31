@@ -185,6 +185,7 @@ ldpc:
 | `uplink.symbol_count` | `int` | `10` | TDD 下上行窗口长度；`0` 关闭 TDD 上行。 |
 | `uplink.guard_symbols` | `int` | `1` | TDD 上行窗口内的前置 guard 符号数。 |
 | `uplink.bs_dl_ul_timing_diff` | `int` / samples | `50` | BS 上行 RX 窗口相对下行 TX 帧锚点的偏移。 |
+| `uplink.bs_fft_advance_samples` | `int` / 采样点 | `0` | 将 BS 上行 FFT 窗口提前到循环前缀内，范围为 `0` 至 `ofdm_frame.cp_length`（含两端）。默认 `0`。BS 保留原相位参考，接收帧边界和 `DUTI` 不变。 |
 | `uplink.debug_self_channel` | `bool` | `false` | 从上行接收窗口估计本机发送泄漏信道，用于 `DUTI` 调试。 |
 | `uplink.ertm_to_enable` | `bool` | `false` | 开启 eRTM 时偏测量负载和 UE 侧 TO 日志。 |
 | `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS 每隔多少个下行发送帧生成一次 eRTM 报告；每份报告同时刷新 BS PPS anchor。 |
@@ -231,7 +232,7 @@ ldpc:
 | `sensing.mti.cutoff_hz` | `float` | `0.0` | `tunable` 的单边截止频率，单位 Hz，步进 0.1。0 保留原有滤波响应。正值须低于慢时间采样率的一半，最高 52428.5 Hz。 |
 | `sensing.mti.sos` | `list` | — | `custom` 必填 1 至 8 行稳定的实系数二阶节，每行顺序为 `[b0, b1, b2, a0, a1, a2]`，`a0` 非零。 |
 | `sensing.symbol_stride` | `int` | `20` | dense 模式启动时默认 STRD。 |
-| `sensing.capture_bind` | `string` | `127.0.0.1` | 单站 dense 采集控制和数据端口的绑定地址。 |
+| `sensing.capture_bind` | `string` | `0.0.0.0` | 单站 dense 采集控制和数据端口的绑定地址。 |
 | `sensing.capture_port` | `int` | `19640` | 控制端口基址，每个通道占用两个连续端口。设为 `0` 关闭独立 DD 服务。 |
 | `sensing.dd.enabled` | `bool` | `false` | 开启独立微多普勒采集。 |
 | `sensing.dd.mode` | `string` | `burst` | `burst` 完成一幅后刷新，`rolling` 持续滚动。 |

@@ -607,6 +607,11 @@ bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(downlink, "data_packet_buffer_size",
                                   cfg.downlink_pipeline.data_packet_buffer_size);
 
+        config_detail::load_value(uplink, "bs_fft_advance_samples", cfg.uplink.bs_fft_advance_samples);
+        if (cfg.uplink.bs_fft_advance_samples < 0 ||
+            static_cast<size_t>(cfg.uplink.bs_fft_advance_samples) > cfg.ofdm.cp_length) {
+            throw std::runtime_error("uplink.bs_fft_advance_samples must be in [0, ofdm_frame.cp_length]");
+        }
         config_detail::load_value(uplink, "rx_gain", cfg.uplink.rx_gain);
         config_detail::load_value(uplink, "rx_channel", cfg.uplink.rx_channel);
         config_detail::load_value(uplink, "rx_wire_format", cfg.uplink.rx_wire_format);
@@ -782,6 +787,12 @@ bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                                   cfg.cuda.cuda_ldpc_cross_frame_flush_us);
 
         config_detail::load_value(sensing, "bi_enabled", cfg.sensing.bi_enabled);
+        config_detail::load_value(sensing, "ertm_clock_compensate", cfg.sensing.ertm_clock_compensate);
+        config_detail::load_value(sensing, "los_limit_samples", cfg.sensing.los_limit_samples);
+        const double limit = cfg.sensing.los_limit_samples;
+        if (!std::isfinite(limit) || (limit < 0 && limit != -1)) {
+            throw std::runtime_error("sensing.los_limit_samples must be -1 or a finite nonnegative value");
+        }
         config_detail::load_value(sensing, "bistatic_phase_reference", cfg.sensing.bistatic_phase_reference);
         config_detail::load_value(sensing, "phase_reference_min_coherence",
                                   cfg.sensing.phase_reference_min_coherence);
@@ -847,6 +858,7 @@ bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(sync, "reset_hold_s", cfg.sync_tracking.reset_hold_s);
         config_detail::load_value(sync, "software_sync", cfg.sync_tracking.software_sync);
         config_detail::load_value(sync, "predictive_delay", cfg.sync_tracking.predictive_delay);
+        config_detail::load_value(sync, "sfo_physical_frames", cfg.sync_tracking.sfo_physical_frames);
         config_detail::load_value(sync, "hardware_sync", cfg.sync_tracking.hardware_sync);
         config_detail::load_value(sync, "hardware_sync_tty", cfg.sync_tracking.hardware_sync_tty);
         if (sync["ocxo_mode"]) {

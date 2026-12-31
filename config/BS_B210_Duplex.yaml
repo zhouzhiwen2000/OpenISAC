@@ -77,6 +77,7 @@ uplink:
   arq_window_packets: 256  # Uplink ARQ receive/reorder window [1, 32767]
   arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
   bs_dl_ul_timing_diff: 140  # BS DL/UL timing difference (samples) — also adjustable at runtime via DUTI
+  bs_fft_advance_samples: 0  # Advance the BS uplink FFT window by 0 to cp_length samples, independently of DUTI
 
 # ===== Sensing =====
 sensing:

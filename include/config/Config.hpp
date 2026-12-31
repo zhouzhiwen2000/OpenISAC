@@ -522,8 +522,9 @@ struct SyncTrackingConfig {
     double reset_hold_s = 0.5;    // Time window of persistent invalid delay before forcing a hard reset
     int desired_peak_pos = 20;    // Desired delay peak position to include non-causal components
     bool predictive_delay = true; // Enable CFO-based predictive delay compensation during alignment/tracking
-    bool software_sync = true;    // Software synchronization flag
-    bool hardware_sync = false;   // Hardware synchronization flag
+    bool sfo_physical_frames = true; // Fit the SFO slope over elapsed frames, including missing peaks
+    bool software_sync = true;       // Software synchronization flag
+    bool hardware_sync = false;      // Hardware synchronization flag
     std::string hardware_sync_tty = "/dev/ttyUSB0"; // Hardware sync TTY device
 
     // OCXO discipline (MV197 defaults). auto/phase keep the legacy TO setpoint;
@@ -622,6 +623,7 @@ struct UplinkConfig {
     int32_t bs_dl_ul_timing_diff =
         63;                         // BS: uplink-RX window offset relative to the TX frame anchor (samples)
     int32_t ue_timing_advance = 63; // UE: uplink-TX window advance relative to the RX frame anchor (samples)
+    int bs_fft_advance_samples = 0; // BS: move the uplink FFT window into the CP by this many samples
     std::string idle_waveform = kUplinkIdleWaveformRandomQpsk; // UE idle UL payload RE: zero or random_qpsk
     bool debug_self_channel = false; // Estimate local-TX leakage channel from RX windows for DUTI/TADV debug
     bool debug_self_scan_spectrum =
@@ -651,7 +653,7 @@ struct SensingConfig {
     DdConfig dd;
     RdMti rd_mti;
     int capture_port = 19640;
-    std::string capture_bind = "127.0.0.1";
+    std::string capture_bind = "0.0.0.0";
     size_t range_fft_size = 1024;  // Range FFT size
     size_t doppler_fft_size = 100; // Doppler FFT size
     size_t view_range_bins = 0;    // Backend RD view width (0 = full range_fft_size)
@@ -676,6 +678,8 @@ struct SensingConfig {
     float phase_reference_min_coherence = 0.05f;
     std::string delay_correction_mode =
         kSensingDelayCorrectionModeLosTracking; // los_tracking or ertm_absolute
+    bool ertm_clock_compensate = true; // Project an available eRTM offset to the current sensing frame
+    double los_limit_samples = -1.0;   // Maximum LoS tracking error before using the measured peak (-1 off)
 };
 
 struct RadioConfig {

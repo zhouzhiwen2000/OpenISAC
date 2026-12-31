@@ -81,7 +81,8 @@ uplink:
   symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
   symbol_count: 10  # TDD only; uplink window length in OFDM symbols; 0 disables TDD uplink
   guard_symbols: 1  # TDD only; leading guard symbols inside the uplink window
-  bs_dl_ul_timing_diff: -10  # Simulation timing calibration: delay the BS uplink RX window by 10 samples
+  bs_dl_ul_timing_diff: -10  # Start the BS uplink RX window 10 samples before its TX frame anchor
+  bs_fft_advance_samples: 0  # Advance the BS uplink FFT window by 0 to cp_length samples, independently of DUTI
   ertm_to_enable: true  # Enable eRTM TO estimation payloads and UE-side TO logs
   ertm_report_interval_frames: 8  # Report frequently enough for interactive eRTM validation
   rx_channel: 0  # Uplink RX channel index on USRP

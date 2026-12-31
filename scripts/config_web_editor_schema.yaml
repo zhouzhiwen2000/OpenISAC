@@ -817,13 +817,13 @@ bs:
     optional: true
 - title: IQ Recording
   yaml_key: iq_recording
-  order: 51
+  order: 49
   fields:
   - type: scalar
     key: enabled
     data_key: iq_recording.enabled
     kind: bool
-    comment: Record selected monostatic complex IQ streams on the BS
+    comment: Enable IQ recording at BS startup for the selected signals
     default: false
     optional: true
   - type: scalar
@@ -1071,7 +1071,7 @@ bs:
       - sc8
     - key: rx_gain
       comment: Per-channel RX gain (dB)
-      kind: int
+      kind: float
       default: 30
     - key: alignment
       comment: Per-channel timing alignment offset (samples)
@@ -1154,7 +1154,7 @@ bs:
     key: frame_decimation
     data_key: sensing.frame_decimation
     kind: int
-    comment: Process/output one complete sensing frame out of N (1..1000); preserves STRD and MTI
+    comment: Initially process one in every N complete sensing frames (1..1000)
     default: 1
     optional: true
   - type: scalar
@@ -1176,7 +1176,7 @@ bs:
     key: symbol_stride
     data_key: sensing.symbol_stride
     kind: int
-    comment: Default STRD applied at startup before runtime commands
+    comment: Initial spacing between sensing samples, in OFDM symbols
     default: 20
     optional: true
   - type: scalar
@@ -1190,13 +1190,13 @@ bs:
     key: capture_bind
     data_key: sensing.capture_bind
     kind: string
-    comment: Local address for the capture sockets
-    default: 127.0.0.1
+    comment: Capture listen address. Use 0.0.0.0 for all IPv4 interfaces or 127.0.0.1 for local access only.
+    default: 0.0.0.0
     optional: true
   - type: mapping
     key: dd
     data_key: sensing.dd
-    comment: Independent micro-Doppler acquisition settings
+    comment: Initial settings for independent micro-Doppler acquisition
     default:
       enabled: false
       track_strongest: false
@@ -1284,7 +1284,7 @@ bs:
     key: tx_channel
     kind: int
     comment: TX channel index on USRP
-    default: 67.0
+    default: 0
     optional: true
   - type: scalar
     key: tx_device_args
@@ -1482,7 +1482,7 @@ bs:
     data_key: uplink.rx_channel
     kind: int
     comment: Uplink RX channel index on USRP
-    default: 67.0
+    default: 0
     optional: true
   - type: scalar
     key: rx_wire_format
@@ -1588,6 +1588,16 @@ bs:
     comment: BS DL/UL timing difference (samples) — also adjustable at runtime via DUTI
     default: 63
     optional: true
+  - type: scalar
+    key: bs_fft_advance_samples
+    data_key: uplink.bs_fft_advance_samples
+    kind: int
+    comment: Advance the BS uplink FFT window by 0 to cp_length samples, independently of DUTI
+    default: 0
+    optional: true
+    enabled_if:
+      key: uplink.enabled
+      value: true
   - type: scalar
     key: ertm_to_enable
     data_key: uplink.ertm_to_enable
@@ -2051,8 +2061,41 @@ ue:
       all:
       - key: sensing.bi_enabled
         value: true
+        default: true
+      - key: uplink.enabled
+        value: true
       - key: uplink.ertm_to_enable
         value: true
+  - type: scalar
+    key: ertm_clock_compensate
+    data_key: sensing.ertm_clock_compensate
+    kind: bool
+    comment: Project the latest valid eRTM offset to the current sensing frame using clock drift
+    default: true
+    optional: true
+    enabled_if:
+      all:
+      - key: sensing.bi_enabled
+        value: true
+        default: true
+      - key: uplink.enabled
+        value: true
+      - key: uplink.ertm_to_enable
+        value: true
+      - key: sensing.sensing_delay_correction_mode
+        value: ertm_absolute
+        default: los_tracking
+  - type: scalar
+    key: los_limit_samples
+    data_key: sensing.los_limit_samples
+    kind: float
+    comment: Use the observed LoS peak when tracking error exceeds this many samples (-1 disables)
+    default: -1.0
+    optional: true
+    enabled_if:
+      key: sensing.bi_enabled
+      value: true
+      default: true
   - type: scalar
     key: bistatic_phase_reference
     data_key: sensing.bistatic_phase_reference
@@ -2103,7 +2146,7 @@ ue:
     key: frame_decimation
     data_key: sensing.frame_decimation
     kind: int
-    comment: Process/output one complete sensing frame out of N (1..1000); preserves STRD and MTI
+    comment: Initially process one in every N complete sensing frames (1..1000)
     default: 1
     optional: true
   - type: scalar
@@ -2125,7 +2168,7 @@ ue:
     key: symbol_stride
     data_key: sensing.symbol_stride
     kind: int
-    comment: Default STRD applied at startup before runtime commands
+    comment: Initial spacing between sensing samples, in OFDM symbols
     default: 20
     optional: true
 - title: RF / Sampling
@@ -2615,6 +2658,12 @@ ue:
     key: predictive_delay
     kind: bool
     comment: Enable CFO-based predictive delay compensation during alignment/tracking
+    default: true
+    optional: true
+  - type: scalar
+    key: sfo_physical_frames
+    kind: bool
+    comment: Fit the SFO slope over elapsed frames, including frames with missing peaks
     default: true
     optional: true
   - type: scalar

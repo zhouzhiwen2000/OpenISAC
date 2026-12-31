@@ -7,3 +7,4 @@ miss-hit==0.9.44
 yamllint==1.37.1
 shfmt-py==3.11.0.2
 shellcheck-py==0.10.0.1
+httpx>=0.27

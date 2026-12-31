@@ -6,7 +6,10 @@ import subprocess
 import time
 from pathlib import Path
 
+from openisac_studio.isolation import explicit_cpu_spec
 from bench_utils import (
+    benchmark_cpu_spec,
+    benchmark_role_map,
     collect_unit_logs,
     apply_fft_sample_rate_sweep,
     load_yaml,
@@ -38,58 +41,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def build_mod_role_map(mod_cfg: dict, pid: int) -> dict[tuple[int, str], str]:
-    role_map: dict[tuple[int, str], str] = {}
-    mod_cores = [int(core) for core in mod_cfg.get("downlink_cpu_cores", [])]
-    if mod_cores:
-        base_roles = ["bs:_tx_proc", "bs:_modulation_proc", "bs:_ldpc_encode_proc", "bs:_udp_recv_proc"]
-        for idx, role in enumerate(base_roles):
-            if idx < len(mod_cores) and mod_cores[idx] >= 0:
-                role_map[(pid, str(mod_cores[idx]))] = role
-    for ch_idx, channel in enumerate(mod_cfg.get("sensing_rx_channels", []) or []):
-        if not isinstance(channel, dict):
-            continue
-        for key, role in [
-            ("rx_cpu_core", f"bs:sensing_rx_loop_ch{ch_idx}"),
-            ("processing_cpu_core", f"bs:sensing_process_loop_ch{ch_idx}"),
-        ]:
-            core = int(channel.get(key, -1))
-            if core >= 0:
-                role_map[(pid, str(core))] = role
-    uplink_cores = [int(core) for core in mod_cfg.get("uplink_cpu_cores", [])]
-    uplink_roles = [
-        "bs:uplink_rx_ingest_proc",
-        "bs:uplink_signal_proc",
-        "bs:uplink_decode_proc",
-    ]
-    for idx, role in enumerate(uplink_roles):
-        if idx < len(uplink_cores) and uplink_cores[idx] >= 0:
-            role_map[(pid, str(uplink_cores[idx]))] = role
-    for key, role in [("main_cpu_core", "bs:main")]:
-        core = int(mod_cfg.get(key, -1))
-        if core >= 0:
-            role_map[(pid, str(core))] = role
-    return role_map
+    return benchmark_role_map(mod_cfg, "bs", pid)
 
 
 def build_isolated_cpu_spec(mod_cfg: dict) -> str:
-    cpus = {int(cpu) for cpu in mod_cfg.get("downlink_cpu_cores", []) if int(cpu) >= 0}
-    cpus.update(int(cpu) for cpu in mod_cfg.get("uplink_cpu_cores", []) if int(cpu) >= 0)
-    for key in ("main_cpu_core",):
-        cpu = int(mod_cfg.get(key, -1))
-        if cpu >= 0:
-            cpus.add(cpu)
-    for channel in mod_cfg.get("sensing_rx_channels", []) or []:
-        if not isinstance(channel, dict):
-            continue
-        for key in ("rx_cpu_core", "processing_cpu_core"):
-            cpu = int(channel.get(key, -1))
-            if cpu >= 0:
-                cpus.add(cpu)
-    if not cpus:
-        raise RuntimeError(
-            "BS config must define at least one non-negative module CPU entry for isolate_cpus.py"
-        )
-    return ",".join(str(cpu) for cpu in sorted(cpus))
+    return benchmark_cpu_spec(("bs", mod_cfg))
 
 
 def launch_bs_with_isolation(
@@ -106,7 +62,7 @@ def launch_bs_with_isolation(
     run_dir = run_dir.resolve()
     isolate_script = isolate_script.resolve()
     subprocess.run(
-        [str(isolate_script), isolated_cpu_spec],
+        [str(isolate_script), explicit_cpu_spec(isolated_cpu_spec)],
         cwd=run_dir,
         check=True,
     )

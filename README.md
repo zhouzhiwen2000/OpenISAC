@@ -49,7 +49,7 @@ If your goal is "idea -> OTA experiment" with a minimal and readable codebase, t
 - First end-to-end run: [First OTA Run](https://openisac.zzw123app.top/docs/getting-started/first-ota-run/)
 - Runtime configuration: [BS YAML Reference](https://openisac.zzw123app.top/docs/reference/bs-yaml/) and [UE YAML Reference](https://openisac.zzw123app.top/docs/reference/ue-yaml/)
 - USRP-free simulation: [Channel Simulator](https://openisac.zzw123app.top/docs/simulation/channel-simulator/) · [Sionna RT Simulation](https://openisac.zzw123app.top/docs/simulation/sionna-rt/)
-- Web control UI: [Web Config Console](https://openisac.zzw123app.top/docs/tools-workflows/web-config-console/)
+- Web control UI: [OpenISAC Studio](https://openisac.zzw123app.top/docs/tools-workflows/web-config-console/)
 - Recent updates: [Changelog](CHANGELOG.md)
 
 ## Repository Layout

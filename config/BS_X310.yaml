@@ -88,7 +88,7 @@ iq_recording:
   dd_mti: false
 
 sensing:
-  capture_bind: 127.0.0.1
+  capture_bind: 0.0.0.0
   capture_port: 19640
   dd:
     enabled: false

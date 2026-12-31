@@ -49,7 +49,7 @@ OpenISAC 是一个面向实时实验的 OFDM 通信感知一体化（ISAC）平�
 - 先跑起来：[首次 OTA 运行](https://openisac.zzw123app.top/zh-cn/docs/getting-started/first-ota-run/)
 - 运行参数说明：[BS YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/bs-yaml/) 和 [UE YAML 参考](https://openisac.zzw123app.top/zh-cn/docs/reference/ue-yaml/)
 - 无 USRP 仿真：[信道仿真器](https://openisac.zzw123app.top/zh-cn/docs/simulation/channel-simulator/) · [Sionna RT 信道仿真](https://openisac.zzw123app.top/zh-cn/docs/simulation/sionna-rt/)
-- 网页控制台：[Web Config Console](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/web-config-console/)
+- 网页控制台：[OpenISAC Studio](https://openisac.zzw123app.top/zh-cn/docs/tools-workflows/web-config-console/)
 - 最近更新：[更新日志](CHANGELOG.md)
 
 ## 仓库结构

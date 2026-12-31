@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import zmq
 
 from sensing_runtime_protocol import (
     PARAMS_PACKET_STRUCT,
+    PORTS_PACKET_STRUCT,
+    ViewerPorts,
+    parse_viewer_ports,
     READY_COMMAND,
     ViewerRuntimeParams,
     build_control_command,
@@ -27,6 +30,7 @@ class ViewerReconnectTest(unittest.TestCase):
         )
         self.channel = viewer.CHANNELS[0]
         self.channel.last_frame_id = 123
+        self.port_reply = None
         self.controls = []
         self.last_peer = None
 
@@ -41,6 +45,9 @@ class ViewerReconnectTest(unittest.TestCase):
                 parts = self.router.recv_multipart()
                 self.last_peer, payload = parts[0], parts[-1]
                 if payload[:4] == b"REQ ":
+                    self.assertEqual(payload, b"REQ PARMPORT")
+                    if self.port_reply is not None:
+                        self.router.send_multipart([self.last_peer, self.port_reply])
                     packet = PARAMS_PACKET_STRUCT.pack(
                         b"CTRL",
                         b"PARM",
@@ -111,12 +118,66 @@ class ViewerReconnectTest(unittest.TestCase):
             self.assertTrue(self.session.startup_sync_queue.empty())
             self.assertFalse(self.controls)
 
+    def test_discovery_replaces_saved_ports_and_refreshes_after_restart(self):
+        self.port_reply = PORTS_PACKET_STRUCT.pack(b"CTRL", b"PORT", 53320, 42000, 0, 0)
+        self.start_receiver()
+        self.pump_until(lambda: self.session.ports == ViewerPorts(53320, 42000))
+        self.assertEqual(self.channel.udp_port, 53320)
+        self.router.close(0)
+        self.router = None
+        self.pump_until(lambda: self.session.ports is None)
+        self.router = zmq.Context.instance().socket(zmq.ROUTER)
+        self.router.bind(self.endpoint)
+        self.port_reply = PORTS_PACKET_STRUCT.pack(b"CTRL", b"PORT", 11111, 0, 0, 0)
+        self.pump_until(lambda: self.session.ports == ViewerPorts(11111, 0))
+        self.assertEqual(self.channel.udp_port, 11111)
+
+    def test_invalid_port_announcements(self):
+        for packet in [
+            b"CTRLPORT",
+            PORTS_PACKET_STRUCT.pack(b"CTRL", b"PORT", 0, 123, 0, 0),
+            PORTS_PACKET_STRUCT.pack(b"CTRL", b"PORT", 8888, 65535, 0, 0),
+            PORTS_PACKET_STRUCT.pack(b"CTRL", b"PORT", 8888, 19640, 0, 1),
+        ]:
+            with self.assertRaises(ValueError):
+                parse_viewer_ports(packet)
+
+    def test_repeated_connect_refreshes_status_even_without_a_stream_gap(self):
+        self.start_receiver()
+        self.pump_until(lambda: self.last_peer is not None)
+        peer = self.last_peer
+        window = Mock(md_controls=None)
+        window.txt_backend_host.text.return_value = "127.0.0.1"
+        window.main_port.value.return_value = viewer.args.control_port
+        window._last_stream_update = time.monotonic()
+        update = viewer.MainWindow._update_stream_status
+        viewer.MainWindow.connect_backend(window)
+        self.pump_until(lambda: self.last_peer != peer)
+        window._set_status_label_text.assert_called_with(
+            window.lbl_status, "Status: Connecting to 127.0.0.1..."
+        )
+        update(window, True)
+        window._set_status_label_text.assert_called_with(
+            window.lbl_status, "Status: Receiving sensing frames"
+        )
+        viewer.MainWindow.connect_backend(window)
+        window._connecting_since -= 2.1
+        update(window, False)
+        window._set_status_label_text.assert_called_with(
+            window.lbl_status, "Status: Waiting for backend stream..."
+        )
+        update(window, True)
+        window._set_status_label_text.assert_called_with(
+            window.lbl_status, "Status: Receiving sensing frames"
+        )
+
     def test_mono_connection_only_reads_settings(self):
         self.start_receiver()
         self.pump_until(lambda: self.channel.viewer_params.version == 10)
         self.assertTrue(self.session.startup_sync_queue.empty())
         self.assertFalse(self.controls)
         self.assertFalse(hasattr(self.channel, "micro_doppler_buffer"))
+        self.assertEqual(self.session.ports, ViewerPorts(viewer.UDP_PORT, 19640))
 
     @patch.object(viewer, "IS_BI_MODE", True)
     def test_restart_replays_saved_controls_once_and_refreshes_params(self):
@@ -167,9 +228,7 @@ class ViewerReconnectTest(unittest.TestCase):
 
     def test_explicit_start_and_stop(self):
         self.assertIsNone(self.session.control_socket)
-        self.session.start(
-            viewer.control_receiver, lambda: viewer.udp_receiver(viewer.UDP_PORT), viewer.dsp_worker
-        )
+        self.session.start(viewer.control_receiver, viewer.data_receiver, viewer.dsp_worker)
         self.assertTrue(self.session.running)
         with self.assertRaises(RuntimeError):
             self.session.start(viewer.control_receiver)

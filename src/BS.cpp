@@ -19,6 +19,8 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <Common.hpp>
+#include "runtime/ModuleProfile.hpp"
+#include "runtime/StudioStatus.hpp"
 #include "AirFrameTxGate.hpp"
 #include "TimedTddTx.hpp"
 #include "runtime/DownlinkTx.hpp"
@@ -70,8 +72,7 @@ public:
           _fft_out(cfg.ofdm.fft_size), _blank_frame(cfg.samples_per_frame(), 0.0f),
           _duplex_layout(build_duplex_frame_layout(cfg)),
           _data_resource_layout(build_data_resource_grid_layout(cfg)),
-          _control_handler(cfg.network_output.mono_sensing_ip, cfg.network_output.control_port),
-          _measurement_enabled(measurement_mode_enabled(cfg)),
+          _control_handler(cfg, /*bistatic=*/false), _measurement_enabled(measurement_mode_enabled(cfg)),
           _frame_pool(32, [&cfg]() { return AlignedVector(cfg.samples_per_frame()); }),
           _symbols_pool(32,
                         [&cfg]() {
@@ -207,6 +208,7 @@ public:
 
     void start() {
         _control_handler.start();
+        _studio_status.start(_cfg, true, _shared_sensing_cfg, _shared_sensing_cfg_mutex);
         _running.store(true);
         // Claim cursor at 0 for this session; reanchor after prefill once the
         // timed start_time is known. Bump generation so any pre-start junk is
@@ -330,6 +332,7 @@ public:
     void stop() {
         if (!_running.exchange(false)) {
             _control_handler.stop();
+            _studio_status.stop();
             return;
         }
 
@@ -381,6 +384,7 @@ public:
         if (_aggregated_sensing_sender) {
             _aggregated_sensing_sender->stop();
         }
+        _studio_status.stop();
     }
 
 private:
@@ -438,6 +442,7 @@ private:
     std::atomic<int64_t> _align_target_channel{-1}; // -1 means all channels
     SharedSensingRuntime _shared_sensing_cfg;
     std::mutex _shared_sensing_cfg_mutex;
+    StudioStatus _studio_status;
     const bool _measurement_enabled;
     std::atomic<uint32_t> _measurement_requested_epoch{0};
     std::atomic<int32_t> _measurement_tx_gain_x10{0};
@@ -907,6 +912,7 @@ private:
             return false;
         }
 
+        studio_profile::Scope profile_ertm(studio_profile::Module::Ertm);
         const uint32_t seq = _ertm_payload_seq.fetch_add(1, std::memory_order_relaxed);
         // Use DUTI applied on measure frame M — never the inject-time control target.
         const int32_t duti = measurement.applied_duti_samples;
@@ -1429,7 +1435,8 @@ private:
                            << (is_sim ? "simulation"
                                       : (shared_tx_device ? "shared TX device" : "dedicated device"))
                            << ", " << _uplink_rx->uplink_layout().num_symbols << " UL symbols/frame, "
-                           << "zc_root=" << _uplink_rx->uplink_layout().zc_root;
+                           << "zc_root=" << _uplink_rx->uplink_layout().zc_root
+                           << ", bs_fft_advance_samples=" << _cfg.uplink.bs_fft_advance_samples;
     }
 
     size_t _send_frame_once(const std::complex<float>* data, size_t count, radio::TxMetadata md) {
@@ -1650,8 +1657,10 @@ private:
                 : static_cast<uint16_t>(_ldpc_packet_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu);
         const uint8_t header_flags =
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback : packet_flags);
+        studio_profile::Scope profile_ldpc_encode(studio_profile::Module::LdpcEncode);
         encode_downlink_packet(_payload_encoder, payload_data, payload_len, frame_seq, header_flags,
                                packet_qpsk_symbols, packet, profile, prof_step_start);
+        profile_ldpc_encode.finish();
 
         if (packet.size() != packet_qpsk_symbols) {
             _data_packet_pool.release(std::move(packet));
@@ -1893,11 +1902,13 @@ private:
                 meta.payload_bytes = static_cast<uint32_t>(_cfg.measurement.measurement_payload_bytes);
                 meta.prbs_seed = _cfg.measurement.measurement_prbs_seed;
                 meta.tx_gain_x10 = _measurement_tx_gain_x10.load(std::memory_order_relaxed);
+                studio_profile::Scope profile_measurement(studio_profile::Module::Measurement);
                 if (!build_measurement_payload(payload, meta)) {
                     LOG_G_ERROR_M(Config) << "Failed to build measurement payload.";
                     break;
                 }
 
+                profile_measurement.finish();
                 const int64_t pkt_ingest_ns =
                     do_latency_profile ? std::chrono::duration_cast<std::chrono::nanoseconds>(
                                              std::chrono::high_resolution_clock::now().time_since_epoch())
@@ -1994,6 +2005,7 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 continue;
             }
+            studio_profile::Scope profile_udp_input(studio_profile::Module::UdpInput);
             if (received.has_kernel_drop_count) {
                 const uint32_t dropped = received.kernel_drop_count - last_kernel_drop_count;
                 last_kernel_drop_count = received.kernel_drop_count;
@@ -2220,6 +2232,7 @@ private:
         data_pool.reserve(max_data_syms_per_frame);
 
         while (_running.load()) {
+            studio_profile::Scope profile_ofdm_mod(studio_profile::Module::OfdmMod);
             frame_start = Clock::now(); // Record frame start time
 
             // Acquire pre-allocated objects from pools (zero heap allocations)
@@ -2402,6 +2415,7 @@ private:
             prof_ifft_total += ifft_time;
             prof_cp_write_total += cp_write_time;
 
+            profile_ofdm_mod.finish();
             frame_end = Clock::now(); // Record frame end time
             double frame_time = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
             total_processing_time += frame_time;
@@ -2837,6 +2851,7 @@ private:
                     _latency_accumulator.e2e_total_ns.fetch_add(t3 - t1, std::memory_order_relaxed);
                     _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                 }
+                studio_profile::Scope profile_radio_tx(studio_profile::Module::RadioTx);
                 const auto send_token = tx_profiler.begin_send();
                 const auto& samples = frame_to_send.samples;
                 const size_t expected = burst.enabled ? burst.active_samples() : samples.size();
@@ -2847,6 +2862,7 @@ private:
                 } else {
                     sent = _send_frame_once(samples.data(), samples.size(), md);
                 }
+                profile_radio_tx.finish();
                 tx_profiler.complete_send(send_token, true, false, expected, sent, air_frame_seq);
                 if (md.start_of_burst && active_recovery_restart_time_ns >= 0) {
                     _tx_restart_gate.finish_recovery(active_recovery_restart_time_ns);

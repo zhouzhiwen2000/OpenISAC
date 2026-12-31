@@ -9,6 +9,7 @@ import yaml
 import zmq
 from PyQt6 import QtCore, QtWidgets
 
+from sensing_runtime_protocol import make_tcp_endpoint
 from viewer_panel_utils import CollapsibleSection
 from .capture_fields import CaptureFields
 from .parameter_edit import is_editing
@@ -37,7 +38,7 @@ class IqClient(QtCore.QThread):
                     continue
                 sock = ctx.socket(zmq.REQ)
                 sockets[sock] = channel
-                sock.connect(f"tcp://{self.host}:{port}")
+                sock.connect(make_tcp_endpoint(self.host, port))
                 sock.send_json(command)
                 poller.register(sock, zmq.POLLIN)
             deadline = time.monotonic() + 1
@@ -232,6 +233,13 @@ class IqPanel(CollapsibleSection, CaptureFields):
         self.client.result.connect(self.sync)
         self.client.start()
         self.selection_changed()
+
+    def unavailable(self, reason):
+        self.stop()
+        self.active.clear()
+        self.recording_indicator.hide()
+        self.selection_changed()
+        self.iq_status.setText(reason)
 
     def stop(self):
         self.timer.stop()

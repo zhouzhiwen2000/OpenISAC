@@ -352,7 +352,8 @@ function(openisac_add_fec target)
     target_compile_options(${target} PRIVATE ${COMMON_COMPILE_OPTIONS} ${ARGN})
 endfunction()
 
-add_library(openisac_capture STATIC src/sensing/DdCapture.cpp src/sensing/IqRecorder.cpp)
+add_library(openisac_capture STATIC src/sensing/DdCapture.cpp src/sensing/IqRecorder.cpp
+                                    src/sensing/StudioStatus.cpp)
 target_include_directories(openisac_capture PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
                                                     ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
 target_link_libraries(
@@ -398,6 +399,7 @@ endfunction()
 
 function(openisac_add_main target)
     add_library(${target} OBJECT src/RadioMain.cpp)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_compile_options(${target} PRIVATE ${COMMON_COMPILE_OPTIONS} ${ARGN})
 endfunction()
 
@@ -697,6 +699,70 @@ if(BUILD_TESTING)
     target_compile_options(SyncPreambleTest PRIVATE ${COMMON_COMPILE_OPTIONS})
     add_test(NAME SyncPreamble COMMAND SyncPreambleTest)
     set_tests_properties(SyncPreamble PROPERTIES LABELS "cpu;sync" TIMEOUT 30)
+
+    add_executable(UplinkFftWindowTest tests/uplink_fft_window_test.cpp)
+    target_include_directories(UplinkFftWindowTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS})
+    target_link_libraries(UplinkFftWindowTest PRIVATE ${FFTW3f_LIBRARIES})
+    add_test(NAME UplinkFftWindow COMMAND UplinkFftWindowTest)
+    set_tests_properties(UplinkFftWindow PROPERTIES LABELS "cpu;uplink" TIMEOUT 15)
+
+    add_executable(TimingConfigTest tests/timing_config_test.cpp)
+    target_include_directories(TimingConfigTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(TimingConfigTest PRIVATE openisac_config openisac_host ${OPENISAC_YAMLCPP_TARGET}
+                                                   ${YAMLCPP_LIBRARIES})
+    add_test(NAME TimingConfig COMMAND TimingConfigTest "${CMAKE_CURRENT_SOURCE_DIR}"
+                                       "${CMAKE_CURRENT_BINARY_DIR}/timing-config")
+    set_tests_properties(TimingConfig PROPERTIES LABELS "cpu;config" TIMEOUT 15)
+
+    add_executable(SfoEstimatorTest tests/sfo_estimator_test.cpp)
+    target_include_directories(SfoEstimatorTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                                                        ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(
+        SfoEstimatorTest
+        PRIVATE ${FFTW3f_LIBRARIES}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${OPENISAC_ZMQ_LINK}
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                openisac_host)
+    target_compile_options(SfoEstimatorTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    add_test(NAME SfoEstimator COMMAND SfoEstimatorTest)
+    set_tests_properties(SfoEstimator PROPERTIES LABELS "cpu;sync" TIMEOUT 15)
+
+    add_executable(UeSensingTimingTest tests/ue_sensing_timing_test.cpp)
+    target_include_directories(
+        UeSensingTimingTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                                    ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(
+        UeSensingTimingTest
+        PRIVATE ${FFTW3f_LIBRARIES}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${OPENISAC_ZMQ_LINK}
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                openisac_host)
+    target_compile_options(UeSensingTimingTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    add_test(NAME UeSensingTiming COMMAND UeSensingTimingTest)
+    set_tests_properties(UeSensingTiming PROPERTIES LABELS "cpu;sync" TIMEOUT 15)
+
+    add_executable(UeLosProtectionTest tests/ue_los_protection_test.cpp)
+    target_include_directories(
+        UeLosProtectionTest PRIVATE ${OPENISAC_INCLUDE_DIR} ${FFTW3f_INCLUDE_DIRS}
+                                    ${OPENISAC_ZMQ_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS})
+    target_link_libraries(
+        UeLosProtectionTest
+        PRIVATE ${FFTW3f_LIBRARIES}
+                Threads::Threads
+                OpenMP::OpenMP_CXX
+                ${OPENISAC_ZMQ_LINK}
+                ${OPENISAC_YAMLCPP_TARGET}
+                ${YAMLCPP_LIBRARIES}
+                openisac_host)
+    target_compile_options(UeLosProtectionTest PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    add_test(NAME UeLosProtection COMMAND UeLosProtectionTest)
+    set_tests_properties(UeLosProtection PROPERTIES LABELS "cpu;sync" TIMEOUT 15)
 
     add_executable(LDPCConfigTest tests/ldpc_config_test.cpp)
     target_include_directories(

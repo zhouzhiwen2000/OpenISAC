@@ -2,7 +2,7 @@
 #include <type_traits>
 
 #include "LDPCCodec.hpp"
-#include "runtime/Paths.hpp"
+#include "fec/LdpcMatrixPaths.hpp"
 #include "fec/LdpcDecodeConfig.hpp"
 
 #include <aff3ct.hpp>
@@ -125,11 +125,19 @@ struct LDPCCodec::Impl {
             return p.substr(0, slash);
         };
 
-        if (!cfg.h_matrix_path.empty() && cfg.h_matrix_path[0] != '/') {
-            cfg.h_matrix_path = get_executable_dir() + "/" + cfg.h_matrix_path;
-        }
-        if (!cfg.g_matrix_path.empty() && cfg.g_matrix_path[0] != '/') {
-            cfg.g_matrix_path = get_executable_dir() + "/" + cfg.g_matrix_path;
+        const auto exe_dir = get_executable_dir();
+        if (cfg.h_matrix_path == "../LDPC_504_1008.alist" &&
+            cfg.g_matrix_path == "../LDPC_504_1008_G_fromH.alist") {
+            const auto dir = ldpc_matrix_directory(exe_dir, true);
+            cfg.h_matrix_path = dir + "/LDPC_504_1008.alist";
+            cfg.g_matrix_path = dir + "/LDPC_504_1008_G_fromH.alist";
+        } else {
+            if (!cfg.h_matrix_path.empty() && cfg.h_matrix_path[0] != '/') {
+                cfg.h_matrix_path = exe_dir + "/" + cfg.h_matrix_path;
+            }
+            if (!cfg.g_matrix_path.empty() && cfg.g_matrix_path[0] != '/') {
+                cfg.g_matrix_path = exe_dir + "/" + cfg.g_matrix_path;
+            }
         }
         if (!cfg.g_matrix_path.empty() && !path_exists(cfg.g_matrix_path)) {
             const std::string g_parent = parent_dir(cfg.g_matrix_path);

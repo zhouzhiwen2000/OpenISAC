@@ -11,6 +11,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <numeric>
 #include <stdexcept>
 #include <fftw3.h>
 #include "config/FrameLayout.hpp"
@@ -2071,6 +2072,9 @@ class SFOEstimator {
 public:
     explicit SFOEstimator(size_t window_size)
         : _window_size(window_size), _delay_offsets(window_size, 0.0f), _delay_offsets_indices(window_size) {
+        if (window_size < 2) {
+            throw std::invalid_argument("SFO regression needs at least two observations");
+        }
         std::iota(_delay_offsets_indices.begin(), _delay_offsets_indices.end(), 0);
         reset();
     }
@@ -2082,45 +2086,59 @@ public:
         _cumulative_delay_offset = 0.0f;
         _cumulative_sensing_delay_offset = 0.0f;
         _sfo_per_frame = 0.0f;
+        _physical_sfo_per_frame = 0.0f;
+        _timed = {};
+        _window_has_gaps = false;
         _has_sfo_estimate = false;
         _first_delay_offset_reading = true;
         std::fill(_delay_offsets.begin(), _delay_offsets.end(), 0.0f);
     }
 
-    // Update delay offset estimation and calculate SFO/SIO
-    void update(float delay_offset_reading, float Alignment) {
-        if (!_first_delay_offset_reading) {
-            apply_alignment_without_observation(Alignment);
-            _delay_offsets[_count] = delay_offset_reading + _cumulative_delay_offset;
-            if (++_count >= _window_size) {
-                _sfo_per_frame = linearRegression(_delay_offsets_indices, _delay_offsets).first;
-                _count = 0;
-                _cumulative_delay_offset = 0.0f;
-                _has_sfo_estimate = true;
-            }
-            if (std::abs(_sfo_per_frame) > 1.0f) {
-                _sfo_per_frame = 0.0f;
-            }
-            _cumulative_sensing_delay_offset += _sfo_per_frame;
-            auto err = delay_offset_reading - _cumulative_sensing_delay_offset;
-            if (std::abs(err) > 0.1f) {
-                _err_large_count++;
-                if (_err_large_count > 100) {
-                    _pd = 1e-2;
-                }
-            } else {
-                _err_large_count = 0;
-                _pd = 1e-5;
-            }
-            _cumulative_sensing_delay_offset += _pd * err;
+    /**
+     * @brief Observe a delay peak after a known number of physical frames.
+     * @param frame_step Frames elapsed since the previous call, including this
+     * frame. Zero starts a new timeline with this reading as the first warmup.
+     */
+    void update(float delay_offset_reading, float alignment, uint64_t frame_step = 1) {
+        if (!finite_reading(delay_offset_reading)) {
+            apply_alignment_without_observation(alignment, frame_step);
+            return;
         }
+        advance_frame(alignment, frame_step);
         if (_first_delay_offset_reading) {
-            _count++;
-            if (_count >= 10) {
+            if (++_count >= 10) {
                 _first_delay_offset_reading = false;
                 _count = 0;
             }
+            return;
         }
+        const float value = delay_offset_reading + _cumulative_delay_offset;
+        _delay_offsets[_count] = value;
+        _timed.observe(value, ++_count);
+        if (_count == _window_size) {
+            // Keep the original observation-index fit and feedback loop.
+            // Clamp the two rates independently: a sparse observation stream
+            // can move >1 sample per peak but <1 sample per physical frame.
+            const float slope = linearRegression(_delay_offsets_indices, _delay_offsets).first;
+            _sfo_per_frame = finite_reading(slope) && std::abs(slope) <= 1.0f ? slope : 0.0f;
+            _window_has_gaps = _timed.gaps;
+            _physical_sfo_per_frame = _window_has_gaps ? _timed.rate() : _sfo_per_frame;
+            _timed = {};
+            _count = 0;
+            _cumulative_delay_offset = 0.0f;
+            _has_sfo_estimate = true;
+        }
+        _cumulative_sensing_delay_offset += _sfo_per_frame;
+        const float err = delay_offset_reading - _cumulative_sensing_delay_offset;
+        if (std::abs(err) > 0.1f) {
+            if (++_err_large_count > 100) {
+                _pd = 1e-2f;
+            }
+        } else {
+            _err_large_count = 0;
+            _pd = 1e-5f;
+        }
+        _cumulative_sensing_delay_offset += _pd * err;
     }
 
     /**
@@ -2129,21 +2147,75 @@ public:
      *
      * The alignment receipt must still update the accumulated coordinate, but
      * the invalid delay observation itself must not enter the SFO regression.
+     * This advances the same clock as update(), even for zero alignment.
      */
-    void apply_alignment_without_observation(float alignment) {
-        if (_first_delay_offset_reading || alignment == 0.0f) {
-            return;
+    void apply_alignment_without_observation(float alignment, uint64_t frame_step = 1) {
+        advance_frame(alignment, frame_step);
+        if (!_first_delay_offset_reading) {
+            _timed.gaps = true;
         }
-        _cumulative_delay_offset += alignment;
-        _cumulative_sensing_delay_offset -= alignment;
     }
 
+    /** Legacy rate per valid observation, also used by the delay control loop. */
     float get_sfo_per_frame() const { return _sfo_per_frame; }
+    /** Slope in samples per elapsed frame over the last complete observation window. */
+    float get_physical_sfo_per_frame() const { return _physical_sfo_per_frame; }
+    bool window_has_gaps() const { return _window_has_gaps; }
     float get_sensing_delay_offset() const { return _cumulative_sensing_delay_offset; }
     /** True after the first full regression window has produced an SFO estimate. */
     bool has_estimate() const { return _has_sfo_estimate; }
 
 private:
+    struct TimedFit {
+        double elapsed = 0, mean_x = 0, mean_y = 0, xx = 0, xy = 0;
+        float first = 0;
+        bool gaps = false;
+
+        void observe(float value, size_t count) {
+#if defined(__clang__) && defined(__FAST_MATH__)
+#pragma clang fp reassociate(off)
+#endif
+            if (count == 1) {
+                first = value;
+            }
+            // Center time and value at the first peak. Welford's sums avoid
+            // subtracting two large raw moments on irregular time grids.
+            const double y = std::fma(1.0, static_cast<double>(value), -static_cast<double>(first));
+            const double dx = elapsed - mean_x, dy = y - mean_y;
+            mean_x += dx / count;
+            mean_y += dy / count;
+            xx += dx * (elapsed - mean_x);
+            xy += dy * (elapsed - mean_x);
+        }
+
+        float rate() const {
+            const double slope = xy / xx;
+            return std::abs(slope) <= 1.0 ? static_cast<float>(slope) : 0.0f;
+        }
+    };
+
+    static bool finite_reading(float value) {
+        // The UE is built with -ffast-math.
+        uint32_t bits;
+        std::memcpy(&bits, &value, sizeof(bits));
+        return (bits & 0x7f800000u) != 0x7f800000u;
+    }
+
+    void advance_frame(float alignment, uint64_t frame_step) {
+        if (frame_step == 0 || !finite_reading(alignment)) {
+            reset();
+        }
+        if (_first_delay_offset_reading) {
+            return;
+        }
+        if (_count) {
+            _timed.elapsed += static_cast<double>(frame_step);
+        }
+        _timed.gaps |= frame_step > 1;
+        _cumulative_delay_offset += alignment;
+        _cumulative_sensing_delay_offset -= alignment;
+    }
+
     size_t _window_size;
     size_t _count = 0;
     size_t _err_large_count = 0;
@@ -2155,6 +2227,9 @@ private:
     float _cumulative_delay_offset = 0.0f;
     bool _first_delay_offset_reading = true;
     float _sfo_per_frame = 0.0f;
+    float _physical_sfo_per_frame = 0.0f;
+    TimedFit _timed;
+    bool _window_has_gaps = false;
     float _cumulative_sensing_delay_offset = 0.0f;
     bool _has_sfo_estimate = false;
 };

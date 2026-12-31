@@ -24,6 +24,8 @@
 #include <utility>
 #include <filesystem>
 #include <Common.hpp>
+#include "runtime/ModuleProfile.hpp"
+#include "runtime/StudioStatus.hpp"
 #include "CpuPayloadMapping.hpp"
 #include "link/DownlinkDecoder.hpp"
 #include "MeasurementCsv.hpp"
@@ -35,6 +37,8 @@
 #include "runtime/FftwWisdom.hpp"
 #include "radio/HardwareSyncController.hpp"
 #include "ErtmAbsoluteFrameState.hpp"
+#include "UeFrameIntervals.hpp"
+#include "UeSensingTiming.hpp"
 #include "PpsTimeAlignment.hpp"
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
@@ -122,7 +126,7 @@ public:
           _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length, zc_freq_),
           _uplink_self_zc_freq(generate_zc_freq(cfg.ofdm.fft_size, make_uplink_frame_layout(cfg).zc_root)),
           _uplink_self_debug_estimator(cfg.ofdm.fft_size, cfg.ofdm.cp_length),
-          _control_handler(cfg.network_output.bi_sensing_ip, cfg.network_output.control_port),
+          _control_handler(cfg, /*bistatic=*/true),
           channel_sender_(
               2, [this](const auto& data) { channel_pub_->send_container(data); },
               std::chrono::milliseconds(50),
@@ -198,12 +202,6 @@ public:
                                   frame.CFO = 0.0f;
                                   frame.SFO = 0.0f;
                                   frame.delay_offset = 0.0f;
-                                  frame.alignment_samples = 0;
-                                  frame.ertm_rx_alignment_shift_samples = 0;
-                                  frame.force_ertm_remeasure = false;
-                                  if (cfg.uplink.ertm_to_enable) {
-                                      frame.ertm_downlink_channel_freq.resize(cfg.ofdm.fft_size);
-                                  }
                                   return frame;
                               }),
           _rx_agc(cfg), _sync_search_gain_sweep(cfg), _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
@@ -441,6 +439,7 @@ public:
         }
 
         _control_handler.start();
+        _studio_status.start(cfg_, false, _shared_sensing_cfg, _shared_sensing_cfg_mutex);
         running_.store(true);
         rx_thread_ = std::thread(&UEEngine::rx_proc, this, stream_start_time);
         if (_uplink_tx) {
@@ -508,6 +507,7 @@ public:
         uplink_self_scan_sender_.stop();
         ertm_debug_sender_.stop();
         _control_handler.stop();
+        _studio_status.stop();
     }
 
 private:
@@ -866,18 +866,16 @@ private:
     std::atomic<bool> sensing_running_{false};
     SharedSensingRuntime _shared_sensing_cfg;
     std::mutex _shared_sensing_cfg_mutex;
+    StudioStatus _studio_status;
     std::unique_ptr<SensingChannel> _bistatic_sensing_channel;
     std::atomic<uint64_t> _next_bistatic_frame_start_symbol{0};
-    // Owned by the demod-result collector.  If the aligned sensing frame is
-    // dropped before enqueue, carry the mandatory eRTM refresh to the next
-    // frame that actually reaches the sensing consumer.
-    bool _ertm_remeasure_deferred_after_sensing_drop = false;
-
     double _freq_offset_sum = 0.0f; // Average frequency offset
     size_t _freq_offset_count = 0;  // Sensing symbol count
     double _avg_freq_offset = 0.0;
     std::vector<int> _actual_subcarrier_indices;
     SFOEstimator sfo_estimator{1000};
+    UeFrameIntervals _sfo_intervals;
+    UeSensingTiming _sensing_timing;
     bool _sync_in_progress = false;             // Flag to indicate if sync is in progress in process_proc
     uint32_t _sync_in_progress_hold_frames = 0; // Frames spent waiting for Alignment feedback
     // Alignment id process_proc is waiting on while _sync_in_progress is set.
@@ -908,7 +906,7 @@ private:
     // RX requests process-owned tracking reset (latch, SFO, OCXO age).
     std::atomic<uint64_t> _process_tracking_reset_req{0};
     uint64_t _process_tracking_reset_applied = 0;
-    // Sensing (or any non-process eRTM consumer) requests OCXO TO reanchor.
+    // Apply eRTM invalidations at the next OCXO control boundary.
     std::atomic<uint64_t> _ocxo_to_reanchor_req{0};
     uint64_t _ocxo_to_reanchor_applied = 0;
     // True while the pending alignment came from a fresh SYNC_SEARCH acquisition,
@@ -1175,7 +1173,7 @@ private:
         double remodulate_total = 0.0;
         double delay_spectrum_total = 0.0;
         double timing_sync_total = 0.0;
-        double sensing_queue_total = 0.0;
+        double timing_dispatch_total = 0.0;
         double udp_send_total = 0.0;
         double llr_total = 0.0;
         int frame_count = 0;
@@ -1572,7 +1570,7 @@ private:
     }
 
     // Fast-path classifier, called inline from the LDPC decode/bit-processing
-    // thread. Only cheap checks happen here; sensing consumes the queued report
+    // thread. The ordered demod collector consumes the queued report
     // and pairs it with the downlink channel from its current frame.
     bool _handle_ertm_payload(std::vector<uint8_t>& payload, uint8_t flags) {
         if (!LdpcPacketFraming::is_ertm_timing_flags(flags)) {
@@ -1716,6 +1714,7 @@ private:
         _preamble_bad_count = 0;
         _alignment_applied_consumed_id = 0;
         sfo_estimator.reset();
+        _sfo_intervals.reset();
         _ocxo_to_pub_known = false;
         _ocxo_to_last_pub_gen = 0;
         _ocxo_to_age_frames = 0;
@@ -1808,7 +1807,8 @@ private:
 
     void _process_ertm_report(const ErtmTimingPayloadView& bs_payload, const UlTxTimingStateEntry& state_m,
                               const AlignedVector& local_channel_freq, const AirFrameIdentity& dl_identity,
-                              int32_t a_n_samples, uint64_t sync_generation) {
+                              int32_t a_n_samples, uint64_t sync_generation, bool peak_valid) {
+        studio_profile::Scope profile_ertm(studio_profile::Module::Ertm);
         uint64_t compute_clear_gen = 0;
         if (!_ertm_state.begin_compute(compute_clear_gen)) {
             return;
@@ -1847,7 +1847,7 @@ private:
         if (!_compute_ertm_oversampled_delay_spectrum(bs_payload.channel_freq, ul_delay_shift,
                                                       _ertm_bs_uplink_delay) ||
             !_compute_ertm_oversampled_delay_spectrum(local_channel_freq, 0.0, _ertm_local_delay)) {
-            LOG_G_WARN_M(Ertm) << "[eRTM] failed to compute oversampled delay spectra; keeping previous TO";
+            _invalidate_ertm_to_available("invalid_delay_spectrum");
             return;
         }
 
@@ -1860,7 +1860,8 @@ private:
                                         cfg_.uplink.ertm_timing_metric, signed_shift_bins, metric,
                                         publish_debug ? &_ertm_correlation_spectrum : nullptr, &peak_index,
                                         &fractional_delta_bins)) {
-            LOG_G_WARN_M(Ertm) << "[eRTM] failed to evaluate timing metric; keeping previous TO"
+            _invalidate_ertm_to_available("invalid_timing_metric");
+            LOG_G_WARN_M(Ertm) << "[eRTM] failed to evaluate timing metric"
                                << ": metric=" << cfg_.uplink.ertm_timing_metric;
             return;
         }
@@ -1877,6 +1878,10 @@ private:
         const double to_bs_samples = 0.5 * (tau_c_samples + to_bs_ue_samples);
         const int64_t report_age_frames =
             static_cast<int64_t>(n_frame) - static_cast<int64_t>(bs_payload.ul_measure_frame_seq);
+        if (!ErtmAbsoluteFrameState::valid_measurement(peak_valid, metric, to_ue_samples)) {
+            _invalidate_ertm_to_available(peak_valid ? "weak_correlation" : "invalid_downlink_peak");
+            return;
+        }
         ErtmPpsPhaseObservation pps_phase;
         if (cfg_.sync_tracking.ocxo_mode == kOCXOModePpsPhase) {
             try {
@@ -1891,7 +1896,7 @@ private:
                     << "[eRTM] failed to read UE PPS timestamp; PPS phase unavailable: " << e.what();
             }
         }
-        if (std::isfinite(to_ue_samples)) {
+        {
             const ErtmAbsoluteFrameState::PublishResult publish = _ertm_state.publish(
                 compute_clear_gen, to_ue_samples, bs_payload.timeline_epoch, bs_payload.ul_measure_frame_seq,
                 dl_identity, a_n_samples, sync_generation, pps_phase.valid, pps_phase.phase_error_samples,
@@ -1997,8 +2002,6 @@ private:
      * falls back to los_tracking until a fresh pair succeeds.
      */
     void _invalidate_ertm_to_available(const char* reason) {
-        // May run on sensing thread — only touch shared eRTM atomics here.
-        // OCXO reanchor is requested for the process thread.
         _ertm_state.invalidate_to();
         _request_ocxo_to_reanchor();
         LOG_RT_WARN_HZ_M(Ertm, 2) << "[eRTM] TO marked unavailable"
@@ -2009,7 +2012,7 @@ private:
     void _update_ertm_measurement_for_downlink_frame(const AlignedVector& local_channel_freq,
                                                      bool force_remeasure, int alignment_samples,
                                                      const AirFrameIdentity& dl_identity, int32_t a_n_samples,
-                                                     uint64_t sync_generation) {
+                                                     uint64_t sync_generation, bool peak_valid) {
         if (!cfg_.uplink.ertm_to_enable) {
             return;
         }
@@ -2097,12 +2100,16 @@ private:
             return;
         }
 
+        _ertm_state.mark_attempted(*selected);
+        if (!ErtmAbsoluteFrameState::fresh(dl_identity.frame_seq, selected->view.ul_measure_frame_seq,
+                                           cfg_.uplink.ertm_report_interval_frames)) {
+            _invalidate_ertm_to_available("expired_uplink_report");
+            return;
+        }
         if (force_remeasure && LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] forced TO remeasurement after Alignment"
                                << " alignment=" << alignment_samples << " samples"
-                               << ", A_N=" << a_n_samples << ", deferred_after_sensing_drop="
-                               << (alignment_samples == 0 ? "true" : "false")
-                               << ", M=" << selected->view.ul_measure_frame_seq
+                               << ", A_N=" << a_n_samples << ", M=" << selected->view.ul_measure_frame_seq
                                << ", N=" << dl_identity.frame_seq << ", future_pending=" << future_count;
         } else if (unused_ready_report && !received_new_report && LOG_MOD_ON(Ertm)) {
             LOG_G_INFO_M(Ertm) << "[eRTM] activating previously-future UL report"
@@ -2110,26 +2117,23 @@ private:
                                << ", N=" << dl_identity.frame_seq << ", future_pending=" << future_count;
         }
         _process_ertm_report(selected->view, state_m, local_channel_freq, dl_identity, a_n_samples,
-                             sync_generation);
+                             sync_generation, peak_valid);
     }
 
-    float _select_sensing_delay_offset(float tracking_delay_offset, float user_delay_offset) {
-        float base_delay_offset = tracking_delay_offset;
-        if (cfg_.sensing.delay_correction_mode == kSensingDelayCorrectionModeErtmAbsolute) {
-            const ErtmToPublishSnapshot snap = _load_ertm_to_publish_snapshot();
-            const bool use_ertm =
-                snap.available && snap.clear_gen == snap.request_gen && std::isfinite(snap.to_ue_samples);
-            if (use_ertm) {
-                // SensingChannel::delay_offset is a frequency-domain inverse
-                // phase correction, so positive TO_UE removes positive UE delay.
-                base_delay_offset = static_cast<float>(snap.to_ue_samples);
-            } else {
+    float _select_sensing_delay_offset(const UeSensingTiming::Frame& current, float user_delay_offset) {
+        const bool absolute = cfg_.sensing.delay_correction_mode == kSensingDelayCorrectionModeErtmAbsolute;
+        ErtmToPublishSnapshot snap;
+        if (absolute) {
+            snap = _load_ertm_to_publish_snapshot();
+            if (!snap.available || snap.clear_gen != snap.request_gen) {
                 LOG_RT_WARN_HZ_M(Ertm, 1)
                     << "[eRTM] sensing.sensing_delay_correction_mode=ertm_absolute "
                     << "but no valid TO_UE estimate is available yet; using los_tracking delay";
             }
         }
-        return base_delay_offset + user_delay_offset;
+        return _sensing_timing.select(cfg_, _duplex_layout, _rx_rate_hz(), current,
+                                      absolute ? &snap : nullptr) +
+               user_delay_offset;
     }
 
     void _log_arq_profile_if_due(const char* reason, int64_t now_ms) {
@@ -3277,6 +3281,7 @@ private:
         _preamble_bad_count = 0;
         adjust_rx_freq(0.0, true);
         sfo_estimator.reset();
+        _sfo_intervals.reset();
         _cfo_ewma.reset();
         _ocxo_cfo_quality_gate.reset();
         _normal_cfo_tracker.reset();
@@ -3517,7 +3522,9 @@ private:
         const uint64_t batch_generation = _sync_generation.load(std::memory_order_acquire);
 
         int64_t first_time_ns = -1;
+        studio_profile::Scope profile_radio_rx(studio_profile::Module::RadioRx);
         size_t received = rx_stream_->recv(target_buffer.data(), cfg_.sync_samples(), md);
+        profile_radio_rx.finish(received > 0);
         bool restart_read = false;
         if (_handle_rx_metadata_error(md, "sync search", &restart_read) && restart_read) {
             received = 0;
@@ -3576,7 +3583,9 @@ private:
         const size_t total_read = frame_samples + positive_shift - negative_shift;
         AlignedVector temp_buf(total_read);
         int64_t frame_time_ns = -1;
+        studio_profile::Scope profile_radio_rx(studio_profile::Module::RadioRx);
         size_t received = rx_stream_->recv(temp_buf.data(), total_read, md);
+        profile_radio_rx.finish(received > 0);
         bool restart_read = false;
         if (_handle_rx_metadata_error(md, "alignment", &restart_read) && restart_read) {
             received = 0;
@@ -3706,7 +3715,9 @@ private:
         frame.generation = _sync_generation.load(std::memory_order_acquire);
         frame.ertm_rx_alignment_shift_samples = 0;
         int64_t raw_first_ns = -1;
+        studio_profile::Scope profile_radio_rx(studio_profile::Module::RadioRx);
         size_t received = rx_stream_->recv(frame.frame_data.data(), cfg_.samples_per_frame(), md);
+        profile_radio_rx.finish(received > 0);
         bool restart_read = false;
         if (_handle_rx_metadata_error(md, "normal", &restart_read) && restart_read) {
             received = 0;
@@ -3757,6 +3768,7 @@ private:
      * Also estimates coarse Carrier Frequency Offset (CFO) using Cyclic Prefix (CP) correlation.
      */
     void process_sync_data(const AlignedVector& sync_data, int64_t sync_time_ns) {
+        studio_profile::Scope profile_sync(studio_profile::Module::Sync);
         const size_t symbol_len = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
         const bool allow_freq_adjust = _control_time_gates.allow_freq_adjust(sync_time_ns);
         // Acquisition must describe IQ captured after the latest RX retune.
@@ -4427,6 +4439,7 @@ private:
     }
 
     void _run_cpu_demod_task(CpuDemodWorkerContext& ctx, CpuDemodTask&& task, CpuDemodResult& result) {
+        studio_profile::Scope profile_ofdm_demod(studio_profile::Module::OfdmDemod);
         using ProfileClock = std::chrono::high_resolution_clock;
         result.frame = std::move(task.frame);
         result.generation = result.frame.generation;
@@ -4676,6 +4689,7 @@ private:
 
         prof_step_start = ProfileClock::now();
         if (sensing_enabled) {
+            studio_profile::Scope profile_reference(studio_profile::Module::Reference);
             for (size_t i = 0; i < cfg_.ofdm.num_symbols; ++i) {
                 if (is_zc_sync_symbol(cfg_, i)) {
                     result.sense_frame.tx_symbols[i] = zc_freq_;
@@ -4841,7 +4855,7 @@ private:
         acc.remodulate_total += src.remodulate_total;
         acc.delay_spectrum_total += src.delay_spectrum_total;
         acc.timing_sync_total += src.timing_sync_total;
-        acc.sensing_queue_total += src.sensing_queue_total;
+        acc.timing_dispatch_total += src.timing_dispatch_total;
         acc.udp_send_total += src.udp_send_total;
         acc.llr_total += src.llr_total;
         acc.frame_count += src.frame_count;
@@ -4965,12 +4979,19 @@ private:
             (result.delay_average_mag > 0.0f) ? (result.delay_max_mag / result.delay_average_mag) : 0.0f;
         const bool bad_peak = (result.delay_average_mag > 0.0f) && (peak_ratio < 20.0f);
         const bool delay_peak_valid = (result.delay_average_mag > 0.0f) && !bad_peak;
+        const bool physical = cfg_.sync_tracking.sfo_physical_frames;
+        const uint64_t step =
+            physical ? _sfo_intervals.step(frame.identity, frame.generation, effective_alignment,
+                                           _rx_rate_hz(), cfg_.samples_per_frame(), cfg_.ofdm.cp_length)
+                     : 1;
         if (delay_peak_valid) {
-            sfo_estimator.update(adjusted_index + fractional_delay, static_cast<float>(effective_alignment));
+            sfo_estimator.update(adjusted_index + fractional_delay, static_cast<float>(effective_alignment),
+                                 step);
         } else {
-            sfo_estimator.apply_alignment_without_observation(static_cast<float>(effective_alignment));
+            sfo_estimator.apply_alignment_without_observation(static_cast<float>(effective_alignment), step);
         }
-        const auto sfo_per_frame = sfo_estimator.get_sfo_per_frame();
+        const float sfo_per_frame =
+            physical ? sfo_estimator.get_physical_sfo_per_frame() : sfo_estimator.get_sfo_per_frame();
         const float delay_offset = sfo_estimator.get_sensing_delay_offset();
 
         return {effective_alignment, adjusted_index, fractional_delay, peak_ratio, bad_peak,
@@ -5442,59 +5463,37 @@ private:
 
     void _dispatch_demod_sensing(CpuDemodResult& result, const DelayObservation& delay) {
         const auto& frame = result.frame;
-        const auto effective_alignment = delay.effective_alignment;
-        const auto delay_offset = delay.delay_offset;
-        const auto sfo_per_frame = delay.sfo_per_frame;
-        // Without the bistatic sensing pipeline, keep eRTM/debug functionality
-        // by consuming reports here.  With sensing enabled, that thread is the
-        // sole consumer of both the report queue and the eRTM FFT plans.
-        // A_N comes from the RxFrame freeze at RX enqueue, not the live atomic
-        // (which process may already have updated via schedule_receive_alignment).
-        const int32_t a_n_samples = frame.ertm_rx_alignment_shift_samples;
-        const bool force_ertm_from_align = (effective_alignment != 0);
-        if (!_bistatic_sensing_channel) {
-            _update_ertm_measurement_for_downlink_frame(result.h_est, force_ertm_from_align,
-                                                        effective_alignment, frame.identity, a_n_samples,
-                                                        frame.generation);
+        // The ordered collector owns the eRTM cache and FFT plans. Consume H_DL[N]
+        // and the alignment frozen at RX enqueue before any lossy sensing handoff.
+        _update_ertm_measurement_for_downlink_frame(
+            result.h_est, delay.effective_alignment != 0, delay.effective_alignment, frame.identity,
+            frame.ertm_rx_alignment_shift_samples, frame.generation, delay.delay_peak_valid);
+        if (!result.has_sensing) {
+            return;
         }
-        if (result.has_sensing) {
-            result.sense_frame.CFO = result.alpha;
-            if (sfo_per_frame != 0.0f) {
-                result.sense_frame.SFO =
-                    -sfo_per_frame * (2 * M_PI) / (cfg_.ofdm.fft_size * cfg_.ofdm.num_symbols);
-            } else {
-                result.sense_frame.SFO = result.beta;
+
+        auto& sensing = result.sense_frame;
+        sensing.CFO = result.alpha;
+        sensing.SFO = delay.sfo_per_frame != 0.0f
+                          ? -delay.sfo_per_frame * (2 * M_PI) / (cfg_.ofdm.fft_size * cfg_.ofdm.num_symbols)
+                          : result.beta;
+        sensing.identity = frame.identity;
+        sensing.generation = frame.generation;
+        // Freeze the display shift and the corrected delay together. A newer
+        // report must never be applied retrospectively to a queued sensing frame.
+        sensing.user_delay_offset = _user_delay_offset.load(std::memory_order_relaxed);
+        sensing.delay_offset = _select_sensing_delay_offset(
+            {frame.identity, frame.generation, frame.ertm_rx_alignment_shift_samples,
+             delay.effective_alignment, delay.delay_offset, sensing.SFO,
+             delay.adjusted_index + delay.fractional_delay, delay.delay_peak_valid},
+            sensing.user_delay_offset);
+        if (!sensing_queue_.try_push(std::move(sensing))) {
+            if (running_.load(std::memory_order_relaxed)) {
+                LOG_RT_WARN_HZ(5) << "Bistatic sensing queue full; dropping newest sensing frame";
             }
-            result.sense_frame.delay_offset = delay_offset;
-            result.sense_frame.alignment_samples = effective_alignment;
-            result.sense_frame.identity = frame.identity;
-            result.sense_frame.ertm_rx_alignment_shift_samples = a_n_samples;
-            result.sense_frame.force_ertm_remeasure =
-                force_ertm_from_align || _ertm_remeasure_deferred_after_sensing_drop;
-            if (cfg_.uplink.ertm_to_enable) {
-                if (result.sense_frame.ertm_downlink_channel_freq.size() != result.h_est.size()) {
-                    result.sense_frame.ertm_downlink_channel_freq.resize(result.h_est.size());
-                }
-                std::copy(result.h_est.begin(), result.h_est.end(),
-                          result.sense_frame.ertm_downlink_channel_freq.begin());
-            }
-            result.sense_frame.generation = frame.generation;
-            const bool force_ertm_remeasure = result.sense_frame.force_ertm_remeasure;
-            if (sensing_queue_.try_push(std::move(result.sense_frame))) {
-                if (force_ertm_remeasure) {
-                    _ertm_remeasure_deferred_after_sensing_drop = false;
-                }
-            } else {
-                if (force_ertm_remeasure) {
-                    _ertm_remeasure_deferred_after_sensing_drop = true;
-                }
-                if (running_.load(std::memory_order_relaxed)) {
-                    LOG_RT_WARN_HZ(5) << "Bistatic sensing queue full; dropping newest sensing frame";
-                }
-                _sensing_frame_pool.release(std::move(result.sense_frame));
-            }
-            result.has_sensing = false;
+            _sensing_frame_pool.release(std::move(sensing));
         }
+        result.has_sensing = false;
     }
 
     void _dispatch_demod_debug(CpuDemodResult& result) {
@@ -5571,6 +5570,7 @@ private:
         auto prof_step_start = ProfileClock::now();
         auto prof_step_end = prof_step_start;
         const bool do_latency_profile = LOG_MOD_ON(DemodProfiling);
+        studio_profile::Scope profile_sync(studio_profile::Module::Sync);
         const auto frequency = _observe_frequency(result);
         _apply_frequency_correction(frequency.correction_hz);
         prof_step_end = ProfileClock::now();
@@ -5591,13 +5591,14 @@ private:
             return false;
         }
         prof_step_end = ProfileClock::now();
+        profile_sync.finish();
         result.profile.timing_sync_total +=
             std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
         _dispatch_demod_sensing(result, delay);
         prof_step_end = ProfileClock::now();
-        result.profile.sensing_queue_total +=
+        result.profile.timing_dispatch_total +=
             std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
@@ -5763,7 +5764,7 @@ private:
         }
         const double total = prof.fft_total + prof.channel_est_total + prof.cfo_sfo_est_total +
                              prof.equalization_total + prof.noise_est_total + prof.remodulate_total +
-                             prof.delay_spectrum_total + prof.timing_sync_total + prof.sensing_queue_total +
+                             prof.delay_spectrum_total + prof.timing_sync_total + prof.timing_dispatch_total +
                              prof.udp_send_total + prof.llr_total;
         const double n = static_cast<double>(prof.frame_count);
         const double avg_eq_symbols = static_cast<double>(prof.eq_data_symbols_total) / n;
@@ -5792,7 +5793,7 @@ private:
             << "Remodulation:         " << prof.remodulate_total / n << " us\n"
             << "Delay Spectrum:       " << prof.delay_spectrum_total / n << " us\n"
             << "Timing Sync:          " << prof.timing_sync_total / n << " us\n"
-            << "Sensing Queue:        " << prof.sensing_queue_total / n << " us\n"
+            << "eRTM + sensing:       " << prof.timing_dispatch_total / n << " us\n"
             << "Debug Publish:        " << prof.udp_send_total / n << " us\n"
             << "LLR Calculation:      " << prof.llr_total / n << " us\n"
             << "TOTAL:                " << total / n << " us\n"
@@ -5828,13 +5829,6 @@ private:
                 continue;
             }
             if (_bistatic_sensing_channel) {
-                _update_ertm_measurement_for_downlink_frame(
-                    frame.ertm_downlink_channel_freq, frame.force_ertm_remeasure, frame.alignment_samples,
-                    frame.identity, frame.ertm_rx_alignment_shift_samples, frame.generation);
-                // One snapshot ties the reference coordinate to the applied display shift.
-                frame.user_delay_offset = _user_delay_offset.load(std::memory_order_relaxed);
-                frame.delay_offset =
-                    _select_sensing_delay_offset(frame.delay_offset, frame.user_delay_offset);
                 const uint64_t frame_symbol_count = static_cast<uint64_t>(frame.rx_symbols.size());
                 // Prefer absolute air-frame identity when locked; otherwise fall
                 // back to the local monotonic symbol counter.
@@ -5968,6 +5962,7 @@ private:
         LOG_G_WARN_M(AirFrame) << "[AirFrame] applying BS timeline SFO/sync reset"
                                << " on process thread gen=" << live;
         sfo_estimator.reset();
+        _sfo_intervals.reset();
         _sync_in_progress = false;
         _sync_in_progress_hold_frames = 0;
         _sync_in_progress_expect_id = 0;
@@ -6066,6 +6061,7 @@ private:
                 if (_measurement_enabled) {
                     MeasurementPayloadMetadata meta;
                     if (parse_measurement_payload(udp_data.data(), udp_data.size(), meta)) {
+                        studio_profile::Scope profile_measurement(studio_profile::Module::Measurement);
                         handled_measurement_payload = true;
                         const uint32_t active_epoch =
                             _measurement_active_epoch_id.load(std::memory_order_relaxed);
@@ -6333,9 +6329,11 @@ private:
                     << ", current_generation=" << _sync_generation.load(std::memory_order_relaxed);
                 result->dropped = true; // stale after resync; token keeps order
             } else if (task.is_i16) {
+                studio_profile::Scope profile_ldpc_decode(studio_profile::Module::LdpcDecode);
                 decode_downlink_frame(_payload_mapping, task.llr_i16, ctx.deint_scratch_i16,
                                       ctx.payload_llr_i16, ctx.short_batch, ctx, *result, task.iq_scale);
             } else {
+                studio_profile::Scope profile_ldpc_decode(studio_profile::Module::LdpcDecode);
                 decode_downlink_frame(_payload_mapping, task.llr, ctx.deint_scratch, ctx.payload_llr,
                                       ctx.float_batch, ctx, *result, task.iq_scale);
             }

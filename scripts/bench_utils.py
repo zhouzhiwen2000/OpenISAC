@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import csv
 import datetime as dt
 import math
@@ -11,6 +12,68 @@ from pathlib import Path
 from typing import Iterable
 
 import yaml
+
+if __package__:
+    from .openisac_studio.threads import thread_layout
+else:
+    from openisac_studio.threads import thread_layout
+
+
+# Benchmark sweeps work with scalar overrides. Keep this adapter at their I/O
+# boundary so the generated files use the same sections as ConfigLoader.cpp.
+_SWEEP_FIELDS = {
+    "rf_sampling": ("sample_rate", "bandwidth", "rx_gain", "rx_agc_enable"),
+    "downlink": ("tx_gain",),
+    "ofdm_frame": ("fft_size", "cp_length", "num_symbols", "sensing_symbol_num", "pilot_positions"),
+    "sync_tracking": ("desired_peak_pos",),
+    "sensing": ("range_fft_size", "doppler_fft_size"),
+    "network_output": ("control_port", "udp_input_port", "mono_sensing_output_enabled"),
+    "measurement": (
+        "measurement_enable",
+        "measurement_mode",
+        "measurement_run_id",
+        "measurement_output_dir",
+        "measurement_payload_bytes",
+        "measurement_prbs_seed",
+        "measurement_packets_per_point",
+    ),
+}
+
+
+def benchmark_cpu_spec(*configs: tuple[str, dict]) -> str:
+    """Benchmarks reserve every explicitly bound role, including compute workers."""
+    cpus = {t.core for side, cfg in configs for t in thread_layout(cfg, side=side) if t.core >= 0}
+    if not cpus:
+        raise RuntimeError("Benchmark configs must define at least one non-negative module CPU entry.")
+    return ",".join(str(cpu) for cpu in sorted(cpus))
+
+
+def benchmark_role_map(cfg: dict, side: str, pid: int) -> dict[tuple[int, str], str]:
+    """Keep existing CSV role names. A shared affinity cannot identify one thread."""
+    labels = {
+        "bs.tx_proc": "bs:_tx_proc",
+        "bs.modulation": "bs:_modulation_proc",
+        "bs.ldpc_encode": "bs:_ldpc_encode_proc",
+        "bs.udp_recv": "bs:_udp_recv_proc",
+        "bs.rx_ingest": "bs:uplink_rx_ingest_proc",
+        "bs.signal": "bs:uplink_signal_proc",
+        "bs.decode": "bs:uplink_decode_proc",
+        "ue.tx_encode": "debs:uplink_ldpc_encode_proc",
+        "ue.tx_mod": "debs:uplink_mod_proc",
+        "ue.tx_send": "debs:uplink_tx_proc",
+        "ue.udp_recv": "debs:uplink_udp_recv_proc",
+    }
+    by_core: dict[int, list[str]] = {}
+    for thread in thread_layout(cfg, side=side):
+        if thread.core < 0:
+            continue
+        if thread.channels:
+            loop = "sensing_rx" if thread.module == "sensing_rx" else "sensing_process"
+            name = f"bs:{loop}_loop_ch{thread.channels[0]}"
+        else:
+            name = labels.get(thread.role, thread.role.replace("ue.", "debs:").replace("bs.", "bs:"))
+        by_core.setdefault(thread.core, []).append(name)
+    return {(pid, str(core)): "+".join(names) for core, names in by_core.items()}
 
 
 def generate_uniform_pilot_positions(fft_size: int, num_pilots: int = 16) -> list[int]:
@@ -25,13 +88,37 @@ def generate_uniform_pilot_positions(fft_size: int, num_pilots: int = 16) -> lis
 
 def load_yaml(path: Path) -> dict:
     with path.open("r", encoding="utf-8") as handle:
-        data = yaml.safe_load(handle)
-    return data or {}
+        data = yaml.safe_load(handle) or {}
+    # Older benchmark presets placed affinity vectors in their processing sections.
+    for section, keys in (
+        (
+            "downlink",
+            ("downlink_cpu_cores", "sensing_cpu_cores", "demod_worker_cpu_cores", "ldpc_worker_cpu_cores"),
+        ),
+        ("uplink", ("uplink_cpu_cores",)),
+        ("runtime", ("main_cpu_core",)),
+    ):
+        for key in keys:
+            if key in data.get(section, {}):
+                data.setdefault("cpu_cores", {}).setdefault(key, data[section].pop(key))
+    rf = data.get("rf_sampling", {})
+    if "center_freq" in rf:
+        data.setdefault("downlink", {}).setdefault("center_freq", rf.pop("center_freq"))
+    for section, keys in _SWEEP_FIELDS.items():
+        for key in keys:
+            if key in data.get(section, {}):
+                data[key] = data[section].pop(key)
+    return data
 
 
 def save_yaml(path: Path, data: dict) -> None:
+    sections = copy.deepcopy(data)
+    for section, keys in _SWEEP_FIELDS.items():
+        for key in keys:
+            if key in sections:
+                sections.setdefault(section, {})[key] = sections.pop(key)
     with path.open("w", encoding="utf-8") as handle:
-        yaml.safe_dump(data, handle, sort_keys=False)
+        yaml.safe_dump(sections, handle, sort_keys=False)
 
 
 def configure_logging(

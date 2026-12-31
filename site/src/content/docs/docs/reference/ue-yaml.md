@@ -164,7 +164,7 @@ See [rate matching and decoding](/docs/signal-processing/ue-reception/#soft-info
 | `ldpc.fixed_point` | `bool` | `false` | Use int16/Q16 CPU LDPC decode path. With `nr_bg2`, this quantizes the input LLRs. Internal iterations use float32. |
 | `ldpc.fixed_point_scale` | `int` | `16` | LLR scale before int16 saturation. |
 
-These fields configure CPU decoding on the UE downlink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [Web Config Console](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
+These fields configure CPU decoding on the UE downlink, for both float32 and Q16. GPU decoders also use these settings with long LDPC or an outer code. Omitting them selects 12 iterations and a factor of 0.75. Explicit YAML values remain in effect; update both fields to use these defaults in an existing config. Edit them under **LDPC** in the [OpenISAC Studio](/docs/tools-workflows/web-config-console/), save, and restart the backend. Q16 supports `0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0`; the LLR scale applies only when `fixed_point: true`. More iterations may improve error correction while increasing computation for weak signals.
 
 ### `downlink`
 
@@ -205,7 +205,7 @@ These fields configure CPU decoding on the UE downlink, for both float32 and Q16
 | `uplink.ertm_dl_rf_delay_samples` | `float` / samples | `67.0` | Calibrated downlink RF-chain delay for eRTM equations. |
 | `uplink.ertm_ul_rf_delay_samples` | `float` / samples | `67.0` | Calibrated uplink RF-chain delay for eRTM equations. |
 | `uplink.ertm_debug_output_enabled` | `bool` | `false` | Enable UE-side eRTM debug ZMQ spectra. |
-| `uplink.ertm_report_interval_frames` | `int` / frames | `32` | BS eRTM report cadence; keep matched with BS. |
+| `uplink.ertm_report_interval_frames` | `int` / frames | `32` | Match the BS eRTM report period. Sensing falls back to LoS tracking when the age since the uplink measurement exceeds the larger of four report periods and 64 frames. |
 | `uplink.arq_enabled` | `bool` | `false` | Enable uplink ARQ on the UE transmitter. |
 | `uplink.arq_window_packets` | `int` | `256` | Uplink ARQ outstanding packet window; valid range `1`–`32767`. |
 | `uplink.arq_retransmit_timeout_ms` | `int` / ms | `100` | Uplink ARQ retransmission timeout. |
@@ -225,6 +225,7 @@ requires both directions to use the same sample-time grid.
 | `sync_tracking.reset_hold_s` | `float` / s | `0.5` | Consecutive invalid-delay or preamble-mismatch duration before a hard reset to sync search. |
 | `sync_tracking.software_sync` | `bool` | `true` | Enable software sync tracking. |
 | `sync_tracking.predictive_delay` | `bool` | `true` | Use CFO-based predictive delay compensation. Disable when external frequency converters introduce CFO that does not follow the sample-clock error. |
+| `sync_tracking.sfo_physical_frames` | `bool` | `true` | By default, fit the sampling frequency offset (SFO) against elapsed frames, preserving gaps between valid delay peaks. Set `false` to fit against consecutive valid observations. |
 | `sync_tracking.hardware_sync` | `bool` | `false` | Enable hardware OCXO discipline. |
 | `sync_tracking.hardware_sync_tty` | `string` | `/dev/ttyUSB0` | Serial device for the OCXO DAC controller. |
 | `sync_tracking.ocxo_mode` | `string` | `auto` | `auto`, `freq`, and `phase` retain the legacy TO-based behavior; `pps_phase` explicitly selects PPS phase locking. |
@@ -311,6 +312,8 @@ reuse the same AP request.
 | Path | Type/Unit | Typical Value | Description |
 | :--- | :--- | :--- | :--- |
 | `sensing.sensing_delay_correction_mode` | `string` | `los_tracking` | Bistatic sensing delay correction source: `los_tracking` or `ertm_absolute`. |
+| `sensing.ertm_clock_compensate` | `bool` | `true` | In `ertm_absolute` mode, project the offset from the measurement midpoint to the current frame, then accumulate clock drift frame by frame. Set `false` to use the valid offset directly. An invalid downlink delay peak or a normalized correlation peak below 0.25 triggers LoS tracking until a new valid measurement arrives. |
+| `sensing.los_limit_samples` | `float` / samples | `-1` | The default `-1` disables protection. With a finite nonnegative threshold, sensing uses the measured LoS peak when its absolute difference from the tracked delay exceeds the threshold. |
 | `sensing.bi_enabled` | `bool` | `true` | Enable bistatic sensing processing. |
 | `sensing.bistatic_phase_reference` | `bool` | `false` | LoS phase reference; improves sensing with less stable clocks. Requires LoS and a transmitter/receiver pair stationary relative to each other; restart UE to apply. |
 | `sensing.phase_reference_min_coherence` | `float` | `0.05` | Minimum reference coherence in `(0, 1]`; effective when phase reference is enabled. |
@@ -329,6 +332,12 @@ reuse the same AP request.
 | `sensing.frame_decimation` | `int` | `1` | Process/output one complete sensing frame out of N (`1..1000`), preserving within-frame STRD. Set live with the viewer’s `Frame every N` control. |
 
 
+#### Bistatic delay correction
+
+To use `ertm_absolute` in `UE.yaml`, enable `uplink.ertm_to_enable` at both ends. Clock compensation starts at the midpoint between the uplink and downlink sync symbol measurements. It corrects the sensing delay and preserves the reported eRTM offset. The UE uses local LoS tracking in `los_tracking` mode or when no usable eRTM measurement is available.
+
+For occasional jumps in the LoS peak, set `sensing.los_limit_samples` to `0.5`. If a valid peak differs from the tracked delay by more than 0.5 samples and the next consecutive frames lack valid peaks, the UE updates the peak position using clock drift and frame alignment. Restart the UE to apply the settings.
+
 #### LoS phase reference
 
 This option can improve bistatic sensing coherence and Doppler stability when independent or less stable transmitter/receiver clocks leave residual common phase drift after synchronization. **It requires a stable line-of-sight (LoS) path between the transmitter and receiver, and the two radios must remain stationary relative to each other.** Sensing targets may still move. Do not enable it for NLoS-only links or when the transmitter and receiver move relative to each other: motion of the reference path would also be subtracted from the measured Doppler.
@@ -344,7 +353,7 @@ sensing:
   phase_reference_min_coherence: 0.05
 ```
 
-This is a **startup YAML option**, also editable in the Web Config Console. Save the YAML and restart the UE to apply it; there is currently no online enable/disable command for this option.
+This is a **startup YAML option**, also editable in the OpenISAC Studio. Save the YAML and restart the UE to apply it; there is currently no online enable/disable command for this option.
 
 The correction removes residual common phase from bistatic CSI in `dense` output mode after CFO/SFO/delay and system-response correction, before MTI.
 

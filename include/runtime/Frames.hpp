@@ -353,18 +353,10 @@ struct RxFrame {
 struct SensingFrame {
     std::vector<AlignedVector> rx_symbols; // Received symbol collection
     std::vector<AlignedVector> tx_symbols; // Corresponding transmitted symbol collection
-    // The local downlink estimate produced from the same received frame.  eRTM
-    // consumes it on the sensing thread so the TO measurement and the sensing
-    // correction share one downlink-frame coordinate system.
-    AlignedVector ertm_downlink_channel_freq;
     float CFO;
     float SFO;
     float delay_offset;
     float user_delay_offset = 0.0f; // Known display shift included in delay_offset
-    int alignment_samples = 0;
-    /// Cumulative UL-TX mirror of RX Alignment at DL frame N (not a live atomic).
-    int32_t ertm_rx_alignment_shift_samples = 0;
-    bool force_ertm_remeasure = false;
     uint64_t generation = 0;
     AirFrameIdentity identity; ///< Absolute air-frame id + UE boundary time for this frame
 };

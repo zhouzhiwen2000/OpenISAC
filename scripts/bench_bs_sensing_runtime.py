@@ -276,8 +276,9 @@ def main() -> None:
     mod_cfg["range_fft_size"] = int(args.fft_size)
     configure_logging(mod_cfg, {"sensing_profiling": "info"})
     mod_cfg["mono_sensing_output_enabled"] = False
-    if isinstance(mod_cfg.get("sensing_rx_channels"), list):
-        for ch in mod_cfg["sensing_rx_channels"]:
+    channels = mod_cfg.get("sensing", {}).get("rx_channels", [])
+    if isinstance(channels, list):
+        for ch in channels:
             if isinstance(ch, dict):
                 ch["enable_sensing_output"] = False
 

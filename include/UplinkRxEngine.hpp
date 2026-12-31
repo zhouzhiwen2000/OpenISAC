@@ -32,7 +32,9 @@
 #include <vector>
 
 #include <fftw3.h>
+#include "runtime/ModuleProfile.hpp"
 #include "RadioBackend.hpp"
+#include "UplinkFftWindow.hpp"
 #include "UplinkRxTiming.hpp"
 
 #include "Common.hpp"
@@ -100,6 +102,7 @@ public:
     /** @brief The session owns the timing target and must outlive this engine. */
     UplinkRxEngine(const Config& link_cfg, const UplinkTimingControl& target)
         : _duti(target), _link_cfg(link_cfg), _ul_frame(make_uplink_frame_layout(link_cfg)),
+          _fft_window(_ul_frame.fft_size, _ul_frame.cp_length, link_cfg.uplink.bs_fft_advance_samples),
           _duplex(build_duplex_frame_layout(link_cfg)), _layout(build_data_resource_grid_layout(_ul_frame)),
           _zc_freq(generate_zc_freq(_ul_frame.fft_size, _ul_frame.zc_root)),
           _link_zc_freq(generate_zc_freq(link_cfg.ofdm.fft_size, link_cfg.ofdm.zc_root)),
@@ -416,7 +419,9 @@ private:
         if (first_idx) {
             *first_idx = std::numeric_limits<int64_t>::min();
         }
+        studio_profile::Scope profile_radio_rx(studio_profile::Module::RadioRx);
         const size_t got = _rx_stream->recv(out, count, md, 1.0, false);
+        profile_radio_rx.finish(got > 0);
         if (md.error_code != radio::RxError::None && md.error_code != radio::RxError::Timeout) {
             _rx_error_count.fetch_add(1, std::memory_order_relaxed);
             LOG_RT_WARN_M(UlRx) << "[UL-RX] RX metadata error: " << md.strerror();
@@ -822,6 +827,7 @@ private:
 
     void _process_frame(const AlignedVector& frame, uint64_t generation, uint64_t frame_index,
                         int32_t applied_duti_samples, const AirFrameIdentity& identity = {}) {
+        studio_profile::Scope profile_ofdm_demod(studio_profile::Module::OfdmDemod);
         const std::complex<float>* win = frame.data() + _window_offset;
         const size_t sym_len = _ul_frame.fft_size + _ul_frame.cp_length;
 
@@ -829,7 +835,7 @@ private:
         //    config sets pilot_symbol_pos relative to the uplink window, avoiding a
         //    hard-coded symbol-0 assumption.
         const size_t sync_pos = _ul_frame.pilot_symbol_pos;
-        _fft_symbol(win + sync_pos * sym_len + _ul_frame.cp_length, _sync_freq_buf);
+        _fft_symbol(win + sync_pos * sym_len, _sync_freq_buf);
         _estimate_sync_channel_ls_wiener(_sync_freq_buf, _zc_freq, _h_est);
 
         // 2) FFT every data symbol (scaled, pre-equalization). The frequency-domain
@@ -839,7 +845,7 @@ private:
         for (size_t sym = 0; sym < _ul_frame.num_symbols; ++sym) {
             if (is_zc_sync_symbol(_ul_frame, sym))
                 continue;
-            _fft_symbol(win + sym * sym_len + _ul_frame.cp_length, _data_symbols[data_idx]);
+            _fft_symbol(win + sym * sym_len, _data_symbols[data_idx]);
             ++data_idx;
         }
 
@@ -1016,8 +1022,8 @@ private:
         _run_agc(frame);
     }
 
-    void _fft_symbol(const std::complex<float>* time_in, AlignedVector& freq_out) {
-        std::memcpy(_fft_in.data(), time_in, _ul_frame.fft_size * sizeof(std::complex<float>));
+    void _fft_symbol(const std::complex<float>* symbol, AlignedVector& freq_out) {
+        _fft_window.copy_symbol(symbol, _fft_in.data());
         fftwf_execute(_fft_plan);
         freq_out.resize(_ul_frame.fft_size);
         const float s = 1.0f / std::sqrt(static_cast<float>(_ul_frame.fft_size));
@@ -1121,6 +1127,7 @@ private:
                             uint64_t ul_rx_generation, int32_t applied_duti_samples,
                             const AlignedVector& channel_freq, const AirFrameIdentity& air_identity,
                             float iq_scale) {
+        studio_profile::Scope profile_ldpc_decode(studio_profile::Module::LdpcDecode);
         auto deliver = [&](const LdpcMiniHeader& hdr, const uint8_t* payload_ptr) {
             // ARQ intercept: if callback set and returns true, skip UDP output
             if (!_arq_payload_intercept ||
@@ -1417,6 +1424,7 @@ private:
     const UplinkTimingControl& _duti;
     const Config _link_cfg;
     const UplinkFrameLayout _ul_frame;
+    const UplinkFftWindow _fft_window;
     const DigitalModulation _payload_modulation{_link_cfg.modulation.scheme};
     const CpuPayloadMapping _payload_mapping{_link_cfg.ldpc, _payload_modulation};
     const DuplexFrameLayout _duplex;

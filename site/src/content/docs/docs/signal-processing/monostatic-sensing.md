@@ -217,12 +217,12 @@ $|G[u,k_f]|^2$ shows fine motion over time. Beamforming before the STFT can supp
 
 ## 7. Independent micro-Doppler acquisition and multipoint IQ recording
 
-Select a display channel in the monostatic viewer. Expand **Micro-Doppler** and choose **rolling** or **burst** under **Mode**. Use **Connection → Capture connection** to change the capture host and base port. A blank host follows the main connection. By default, channel $k$ listens on localhost at port $19640+2k$ and the following port. Forward both TCP ports over SSH for remote access. Independent micro-Doppler (DD) and IQ recording both default to off. Select points under **IQ Recording** in the web editor or merge these settings into `BS.yaml`. Use **IQ Recorder** in the viewer for live changes. Click **Trigger IQ recording** to record 500 ms of RD receive symbols and DD gates before and after filtering together.
+Select a display channel in the monostatic viewer. Expand **Micro-Doppler** and choose **rolling** or **burst** under **Mode**. The viewer discovers the capture ports through the BS main port. For channel $k$, indexed from zero, the default TCP control port is $19640+2k$. The next port carries micro-Doppler data. Independent micro-Doppler (DD) and IQ recording both default to off. Select points under **IQ Recording** in the web editor or merge these settings into `BS.yaml`. Use **IQ Recorder** in the viewer for live changes. Click **Trigger IQ recording** to record 500 ms of RD receive symbols and DD gates before and after filtering together.
 
 ```yaml
 sensing:
   output_mode: dense
-  capture_bind: 127.0.0.1
+  capture_bind: 0.0.0.0
   capture_port: 19640
   dd:
     enabled: true

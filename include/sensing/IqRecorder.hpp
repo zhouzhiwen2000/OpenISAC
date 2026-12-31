@@ -43,6 +43,14 @@ public:
     /** @brief Append recording status to a control reply. */
     void status(YAML::Node& result) const;
 
+    struct Snapshot {
+        const char* state = nullptr;
+        std::string mode;
+        uint32_t points = 0;
+    };
+    /** @brief Read a channel's recording state without touching its data or writer queues. */
+    static Snapshot snapshot(const Config& cfg, uint32_t channel);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> _impl;

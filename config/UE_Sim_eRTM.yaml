@@ -85,6 +85,7 @@ sync_tracking:
   reset_hold_s: 0.5  # Persistent invalid-delay duration before forcing a hard reset (s)
   software_sync: true  # Enable software sync tracking
   predictive_delay: false  # Isolate eRTM timing from CFO-based predictive delay compensation
+  sfo_physical_frames: true  # Fit the SFO slope over elapsed frames, including frames with missing peaks
   hardware_sync: false  # Enable hardware sync mode
   cfo_ewma_enable: true  # Enable Mode A EWMA pre-filter on residual CFO ppm
   cfo_ewma_alpha: 0.02  # EWMA weight on new residual_ppm samples (0..1; higher = faster)
@@ -95,7 +96,9 @@ sensing:
   bistatic_phase_reference: false  # dense los_tracking; requires LoS and no relative TX/RX motion; restart to apply
   phase_reference_min_coherence: 0.05  # Reject weak reference batches, (0, 1]
   sensing_delay_correction_mode: ertm_absolute  # Correct bistatic sensing delay with the absolute eRTM TO estimate
+  ertm_clock_compensate: true  # Project the latest valid eRTM offset to the current sensing frame using clock drift
   bi_enabled: true  # Enable bistatic sensing processing pipeline
+  los_limit_samples: -1.0  # Use the observed LoS peak when tracking error exceeds this many samples (-1 disables)
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask

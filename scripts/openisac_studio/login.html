@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenISAC Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <style>
+      body {
+        font: 15px system-ui;
+        color-scheme: light dark;
+        display: grid;
+        place-items: center;
+        min-height: 94vh;
+      }
+      form {
+        display: grid;
+        gap: 18px;
+        padding: 32px;
+        width: min(76vw, 320px);
+        border: 1px solid #8886;
+        border-radius: 14px;
+      }
+      input,
+      button {
+        padding: 12px;
+        border: 1px solid #8887;
+        border-radius: 7px;
+        font: inherit;
+      }
+      button {
+        background: #4f46e5;
+        color: white;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <form>
+      <strong>OpenISAC Studio</strong><label for="secret">Password</label
+      ><input type="password" id="secret" required autocomplete="current-password" /><button>Sign in</button
+      ><output></output>
+    </form>
+    <script>
+      const zh = navigator.language.startsWith("zh");
+      if (zh) {
+        document.querySelector("label").textContent = "登录密码";
+        document.querySelector("button").textContent = "登录";
+      }
+      document.querySelector("form").onsubmit = async (e) => {
+        e.preventDefault();
+        const r = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: document.querySelector("#secret").value }),
+        });
+        if (r.ok) location.reload();
+        else document.querySelector("output").textContent = zh ? "登录失败" : "Sign-in failed";
+      };
+    </script>
+  </body>
+</html>

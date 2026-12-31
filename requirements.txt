@@ -13,3 +13,6 @@ PyOpenGL>=3.1.6  # Desktop Sionna RT scene
 PyYAML>=6.0
 pyzmq>=24.0  # Backend<->Frontend transport (sensing streams + control channel)
 markdown-it-py>=3.0.0  # README-to-Astro docs sync
+fastapi>=0.115
+uvicorn>=0.30
+websockets>=13

@@ -1,3 +1,4 @@
+#include "runtime/ModuleProfile.hpp"
 #include "sensing/DdCapture.hpp"
 #include "PpsTimeAlignment.hpp"
 #include "SensingChannel.hpp"
@@ -1011,6 +1012,7 @@ bool SensingChannel::enqueue_tx_symbols(const std::shared_ptr<const SymbolVector
 }
 
 void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index) {
+    studio_profile::Scope profile_sensing(studio_profile::Module::Sensing);
     if (!_compute.bistatic_active) {
         return;
     }
@@ -1608,6 +1610,7 @@ std::optional<size_t> SensingChannel::_resolve_core(size_t hint) const {
 void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
     async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
     radio::set_thread_priority(1.0f, true);
+    name_runtime_thread("rx", _rx_io.logical_id);
     bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.rx_cpu_core));
     prefault_thread_stack();
 
@@ -1720,7 +1723,9 @@ void SensingChannel::_handle_alignment() {
     bool have_first_time = false;
     radio::TimeSpec first_time_spec(0.0);
 
+    studio_profile::Scope profile_sensing_rx(studio_profile::Module::SensingRx);
     const size_t received = _rx_io.rx_stream->recv(temp_buf.data(), total_read, md, 1.0, false);
+    profile_sensing_rx.finish(received > 0);
     if (md.error_code != radio::RxError::None) {
         if (md.error_code != radio::RxError::Timeout) {
             LOG_RT_WARN_M(Sensing) << "RX alignment error: " << md.strerror();
@@ -1793,7 +1798,9 @@ void SensingChannel::_handle_normal_rx() {
     bool have_first_time = false;
     radio::TimeSpec first_time_spec(0.0);
 
+    studio_profile::Scope profile_sensing_rx(studio_profile::Module::SensingRx);
     const size_t received = _rx_io.rx_stream->recv(rx_frame.data(), _cfg.samples_per_frame(), md, 2.0, false);
+    profile_sensing_rx.finish(received > 0);
     if (md.error_code != radio::RxError::None) {
         if (md.error_code != radio::RxError::Timeout) {
             LOG_RT_WARN_M(Sensing) << "RX error: " << md.strerror();
@@ -1885,6 +1892,7 @@ void SensingChannel::_reset_monostatic_accumulators() {
 void SensingChannel::_sensing_loop() {
     async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
     radio::set_thread_priority(0.6f, true);
+    name_runtime_thread("dsp", _rx_io.logical_id);
     bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.processing_cpu_core));
     prefault_thread_stack();
 
@@ -1906,6 +1914,7 @@ void SensingChannel::_sensing_loop() {
             break;
         }
         // A gap must end the current CPI at the consumer, after queued pre-gap frames.
+        studio_profile::Scope profile_sensing(studio_profile::Module::Sensing);
         const bool gap = _cfg.sensing.joint_rx && tx_frame.frame_seq != expected_joint_seq;
         expected_joint_seq = tx_frame.frame_seq + 1;
         if (gap)
@@ -2336,6 +2345,7 @@ void SensingChannel::_process_regular_compact_buffer(const std::vector<AlignedVe
         return;
     }
 
+    studio_profile::Scope profile_rd(studio_profile::Module::Rd, backend_processing);
     compact_core.apply_windows(channel_buf, _compute.compact_range_window, _compute.compact_doppler_window,
                                symbol_count);
     const bool range_zoom_enabled =
@@ -2509,6 +2519,7 @@ void SensingChannel::_sensing_process_finalize(uint64_t first_symbol_index, doub
     size_t doppler_input_cols = _compute.sensing_core.params().range_fft_size;
     AlignedVector* post_doppler_buf = &channel_buf;
     if (!_compute.active_skip_sensing_fft) {
+        studio_profile::Scope profile_rd(studio_profile::Module::Rd, backend_processing);
         const auto fft_start = ProfileClock::now();
         _compute.sensing_core.apply_windows(channel_buf, _compute.range_window, _compute.doppler_window,
                                             symbol_count);

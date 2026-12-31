@@ -67,15 +67,14 @@ sudo ../scripts/isolate_cpus.py run ./BS
 
 默认命令会询问本机角色是 BS、UE 还是 BS+UE。只要存在内核隔离 CPU 就会显示网卡 IRQ 二级菜单；至少有两个可用的隔离物理核心时才显示双队列 RX/TX 分流。`run` 允许 YAML 关键线程使用指定 CPU，同时会从进程中排除专用网卡 IRQ 核。
 
-## 网页配置台
+## OpenISAC Studio
 
 ```bash
 python3 scripts/config_web_editor.py --host 127.0.0.1 --port 8765
 ```
 
-浏览器打开 `http://127.0.0.1:8765/`。该工具编辑当前 `build/BS.yaml` 和 `build/UE.yaml`，并提供后端启停与 CPU 隔离操作。具体使用方法见[网页配置台](/zh-cn/docs/tools-workflows/web-config-console/)。
+浏览器打开 `http://127.0.0.1:8765/`。该工具编辑当前 `build/BS.yaml` 和 `build/UE.yaml`，并提供后端启停与 CPU 隔离操作。具体使用方法见 [OpenISAC Studio](/zh-cn/docs/tools-workflows/web-config-console/)。
 
-`config_web_editor_schema.yaml`、`config_web_editor.js` 和相关 HTML/CSS 是网页配置台的内部组成文件，不需要单独执行。
 
 ## 文档站
 
